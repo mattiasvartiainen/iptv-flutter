@@ -7,25 +7,30 @@ import '../../../services/settings/settings_repository.dart';
 import '../../../services/sources/playlist_pairing_server.dart';
 import '../../../state/playlists_controller.dart';
 
-class _PlaylistPairingDialog extends StatefulWidget {
-  const _PlaylistPairingDialog({
+class PlaylistPairingScreen extends StatefulWidget {
+  const PlaylistPairingScreen({
+    super.key,
     required this.controller,
     required this.pairingService,
-    this.initialSession,
-    this.initialError,
+    required this.onBack,
   });
 
   final PlaylistsController controller;
   final PlaylistPairingService pairingService;
-  final PlaylistPairingSession? initialSession;
-  final String? initialError;
+  final VoidCallback onBack;
 
   @override
-  State<_PlaylistPairingDialog> createState() => _PlaylistPairingDialogState();
+  State<PlaylistPairingScreen> createState() => _PlaylistPairingScreenState();
 }
 
-class _PlaylistPairingDialogState extends State<_PlaylistPairingDialog> {
+class _PlaylistPairingScreenState extends State<PlaylistPairingScreen> {
   final _confirmFocusNode = FocusNode();
+  final _pageFocusScope = FocusScopeNode(
+    debugLabel: 'Playlist phone pairing page',
+    traversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
+    directionalTraversalEdgeBehavior: TraversalEdgeBehavior.parentScope,
+  );
+  final _scrollController = ScrollController();
   PlaylistPairingSession? _session;
   PlaylistSourceConfig? _draft;
   Uri? _selectedAddress;
@@ -36,15 +41,14 @@ class _PlaylistPairingDialogState extends State<_PlaylistPairingDialog> {
   @override
   void initState() {
     super.initState();
-    _session = widget.initialSession;
-    _selectedAddress = widget.initialSession?.addresses.first;
-    _error = widget.initialError;
-    if (_session case final session?) unawaited(_waitForSubmission(session));
+    unawaited(_startPairing());
   }
 
   @override
   void dispose() {
     _confirmFocusNode.dispose();
+    _pageFocusScope.dispose();
+    _scrollController.dispose();
     unawaited(widget.pairingService.close());
     super.dispose();
   }
@@ -82,7 +86,13 @@ class _PlaylistPairingDialogState extends State<_PlaylistPairingDialog> {
       final draft = await session.submission;
       if (!mounted || draft == null) return;
       setState(() => _draft = draft);
-      WidgetsBinding.instance.addPostFrameCallback((_) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        if (!mounted || !_scrollController.hasClients) return;
+        await _scrollController.animateTo(
+          _scrollController.position.maxScrollExtent,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOut,
+        );
         if (mounted) _confirmFocusNode.requestFocus();
       });
     } on TimeoutException {
@@ -111,7 +121,7 @@ class _PlaylistPairingDialogState extends State<_PlaylistPairingDialog> {
       final saved = await widget.controller.savePlaylistConfig(draft);
       if (!mounted) return;
       if (saved) {
-        Navigator.of(context).pop(true);
+        widget.onBack();
       } else {
         setState(() {
           _error =
@@ -138,156 +148,150 @@ class _PlaylistPairingDialogState extends State<_PlaylistPairingDialog> {
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) unawaited(widget.pairingService.close());
       },
-      child: Dialog(
-        insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            maxWidth: 620,
-            maxHeight: MediaQuery.sizeOf(context).height * 0.9,
-          ),
-          child: Padding(
-            padding: const EdgeInsets.all(20),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'Pair with phone',
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 12),
-                Flexible(
-                  child: SingleChildScrollView(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (session != null && selectedAddress != null) ...[
-                          Text(
-                            _draft == null
-                                ? 'Scan this code with your phone. The pairing link expires in 5 minutes and works once.'
-                                : 'Playlist received. Confirm it on this TV.',
-                            textAlign: TextAlign.center,
-                          ),
-                          const SizedBox(height: 16),
-                          Container(
-                            padding: const EdgeInsets.all(12),
-                            color: Colors.white,
-                            child: Semantics(
-                              label: 'One-time playlist pairing QR code',
-                              child: ExcludeSemantics(
-                                child: QrImageView(
-                                  key: const ValueKey('playlist-pairing-qr'),
-                                  data: selectedAddress.toString(),
-                                  size: 220,
-                                  backgroundColor: Colors.white,
-                                  errorCorrectionLevel: QrErrorCorrectLevel.M,
-                                ),
+      child: FocusScope(
+        node: _pageFocusScope,
+        child: FocusTraversalGroup(
+          child: Scaffold(
+            appBar: AppBar(
+              leading: IconButton(
+                tooltip: 'Back',
+                onPressed: widget.onBack,
+                icon: const Icon(Icons.arrow_back),
+              ),
+              title: const Text('Pair with phone'),
+            ),
+            body: SafeArea(
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 620),
+                  child: ListView(
+                    controller: _scrollController,
+                    key: const ValueKey('playlist-pairing-scroll'),
+                    padding: const EdgeInsets.all(20),
+                    children: [
+                      const Text(
+                        'Scan this code to enter playlist details from your phone.',
+                        textAlign: TextAlign.center,
+                      ),
+                      if (session != null && selectedAddress != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          color: Colors.white,
+                          child: Semantics(
+                            label: 'One-time playlist pairing QR code',
+                            child: ExcludeSemantics(
+                              child: QrImageView(
+                                key: const ValueKey('playlist-pairing-qr'),
+                                data: selectedAddress.toString(),
+                                size: 220,
+                                backgroundColor: Colors.white,
+                                errorCorrectionLevel: QrErrorCorrectLevel.M,
                               ),
                             ),
                           ),
-                          const SizedBox(height: 12),
-                          if (session.addresses.length > 1)
-                            DropdownButton<Uri>(
-                              value: selectedAddress,
-                              isExpanded: true,
-                              items: session.addresses
-                                  .map(
-                                    (address) => DropdownMenuItem(
-                                      value: address,
-                                      child: Text(address.host),
-                                    ),
-                                  )
-                                  .toList(growable: false),
-                              onChanged: (address) {
-                                if (address != null) {
-                                  setState(() => _selectedAddress = address);
-                                }
-                              },
-                            )
-                          else
-                            SelectableText(selectedAddress.toString()),
-                          const SizedBox(height: 12),
-                          if (_draft case final draft?) ...[
-                            const SizedBox(height: 12),
-                            const Icon(Icons.verified_outlined, size: 40),
-                            const SizedBox(height: 8),
-                            Text(
-                              'Add "${draft.name}"?',
-                              style: Theme.of(context).textTheme.titleLarge,
-                              textAlign: TextAlign.center,
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              draft.kind == PlaylistSourceKind.url
-                                  ? 'M3U playlist'
-                                  : 'Xtream Codes account',
-                            ),
-                            const SizedBox(height: 8),
-                            Text('Source: ${draft.summary}'),
-                            const SizedBox(height: 8),
-                            const Text(
-                              'Credentials stay on this TV and are saved only after you confirm.',
-                              textAlign: TextAlign.center,
-                            ),
-                          ] else ...[
-                            const SizedBox(height: 12),
-                            const Text(
-                              'Phone and TV must be on the same Wi-Fi. Details are sent over unencrypted local HTTP, so use a trusted network.',
-                              textAlign: TextAlign.center,
-                            ),
-                          ],
-                        ] else if (_error == null) ...[
-                          const CircularProgressIndicator(),
-                          const SizedBox(height: 12),
-                          const Text('Starting one-time pairing...'),
-                        ],
-                        if (_error case final error?) ...[
-                          const SizedBox(height: 12),
+                        ),
+                        const SizedBox(height: 12),
+                        if (session.addresses.length > 1)
+                          DropdownButton<Uri>(
+                            value: selectedAddress,
+                            isExpanded: true,
+                            items: session.addresses
+                                .map(
+                                  (address) => DropdownMenuItem(
+                                    value: address,
+                                    child: Text(address.host),
+                                  ),
+                                )
+                                .toList(growable: false),
+                            onChanged: (address) {
+                              if (address != null) {
+                                setState(() => _selectedAddress = address);
+                              }
+                            },
+                          )
+                        else
+                          SelectableText(selectedAddress.toString()),
+                        const SizedBox(height: 12),
+                        if (_draft case final draft?) ...[
+                          const Icon(Icons.verified_outlined, size: 40),
+                          const SizedBox(height: 8),
                           Text(
-                            error,
+                            'Add "${draft.name}"?',
+                            style: Theme.of(context).textTheme.titleLarge,
                             textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Theme.of(context).colorScheme.error,
-                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          Text(
+                            draft.kind == PlaylistSourceKind.url
+                                ? 'M3U playlist'
+                                : 'Xtream Codes account',
+                          ),
+                          const SizedBox(height: 8),
+                          Text('Source: ${draft.summary}'),
+                          const SizedBox(height: 8),
+                          const Text(
+                            'Credentials stay on this TV and are saved only after you confirm.',
+                            textAlign: TextAlign.center,
+                          ),
+                        ] else ...[
+                          const Text(
+                            'Phone and TV must be on the same Wi-Fi. Details are sent over unencrypted local HTTP, so use a trusted network.',
+                            textAlign: TextAlign.center,
                           ),
                         ],
+                      ] else if (_error == null) ...[
+                        const CircularProgressIndicator(),
+                        const SizedBox(height: 12),
+                        const Text('Starting one-time pairing...'),
                       ],
-                    ),
+                      if (_error case final error?) ...[
+                        const SizedBox(height: 12),
+                        Text(
+                          error,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: Theme.of(context).colorScheme.error,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 20),
+                      Wrap(
+                        alignment: WrapAlignment.end,
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          OutlinedButton(
+                            onPressed: _saving ? null : widget.onBack,
+                            child: const Text('Cancel'),
+                          ),
+                          if (session == null || _error != null)
+                            OutlinedButton(
+                              onPressed: _starting ? null : _startPairing,
+                              child: Text(
+                                _starting ? 'Starting...' : 'Try again',
+                              ),
+                            ),
+                          if (_draft != null)
+                            FilledButton(
+                              focusNode: _confirmFocusNode,
+                              onPressed: _saving ? null : _save,
+                              child: _saving
+                                  ? const SizedBox(
+                                      width: 18,
+                                      height: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Text('Add playlist'),
+                            ),
+                        ],
+                      ),
+                    ],
                   ),
                 ),
-                const SizedBox(height: 12),
-                Wrap(
-                  alignment: WrapAlignment.end,
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    TextButton(
-                      onPressed: _saving
-                          ? null
-                          : () => Navigator.of(context).pop(false),
-                      child: const Text('Cancel'),
-                    ),
-                    if (session == null || _error != null)
-                      OutlinedButton(
-                        onPressed: _starting ? null : _startPairing,
-                        child: Text(_starting ? 'Starting...' : 'Try again'),
-                      ),
-                    if (_draft != null)
-                      FilledButton(
-                        focusNode: _confirmFocusNode,
-                        onPressed: _saving ? null : _save,
-                        child: _saving
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Text('Add playlist'),
-                      ),
-                  ],
-                ),
-              ],
+              ),
             ),
           ),
         ),
@@ -301,31 +305,13 @@ Future<void> showPlaylistPairing(
   required PlaylistsController controller,
   required PlaylistPairingService pairingService,
 }) async {
-  PlaylistPairingSession? session;
-  String? startError;
-  try {
-    session = await pairingService.start();
-  } catch (_) {
-    startError = 'Could not start pairing. Check the TV network connection.';
-  }
-  if (!context.mounted) {
-    await pairingService.close();
-    return;
-  }
-  final saved = await showDialog<bool>(
-    context: context,
-    builder: (_) => _PlaylistPairingDialog(
-      controller: controller,
-      pairingService: pairingService,
-      initialSession: session,
-      initialError: startError,
+  await Navigator.of(context).push<void>(
+    MaterialPageRoute<void>(
+      builder: (routeContext) => PlaylistPairingScreen(
+        controller: controller,
+        pairingService: pairingService,
+        onBack: () => Navigator.of(routeContext).pop(),
+      ),
     ),
   );
-  if (saved == true && context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('Playlist saved. Select it to import the catalog.'),
-      ),
-    );
-  }
 }

@@ -176,6 +176,7 @@ final class WebOsProfile extends _PlatformProfile {
           hasHardwareBack: false,
           supportsHover: false,
           supportsLocalPlaylistPairing: true,
+          remoteUiScale: 1.35,
         ),
       );
 

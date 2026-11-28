@@ -78,6 +78,7 @@ void main() {
     );
     await tester.tap(find.text('Groups: Choose a group'));
     await tester.pumpAndSettle();
+    expect(find.text('Choose group'), findsOneWidget);
     await tester.tap(find.widgetWithText(ListTile, 'All groups'));
     await tester.pumpAndSettle();
     expect(find.text('Restricted channel'), findsOneWidget);
@@ -142,32 +143,26 @@ void main() {
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
-    expect(find.text('Groups'), findsOneWidget);
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('Choose group'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    expect(find.text('Groups'), findsNothing);
+    expect(find.text('Choose group'), findsNothing);
     expect(find.text('Welcome channel'), findsOneWidget);
     expect(Focus.of(tester.element(selector)).hasFocus, isTrue);
 
     await tester.tap(selector);
     await tester.pumpAndSettle();
-    expect(find.text('Groups'), findsOneWidget);
-    expect(find.byType(AlertDialog), findsOneWidget);
+    expect(find.text('Choose group'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
     final otherGroup = find.text('Alpha Live');
     expect(otherGroup, findsOneWidget);
-    expect(
-      Focus.of(
-        tester.element(
-          find.descendant(
-            of: find.byType(AlertDialog),
-            matching: find.text('Favourites'),
-          ),
-        ),
-      ).hasFocus,
-      isTrue,
+    final favoriteOption = find.descendant(
+      of: find.byKey(const ValueKey('compact-group-options')),
+      matching: find.text('Favourites'),
     );
+    expect(Focus.of(tester.element(favoriteOption)).hasFocus, isTrue);
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
@@ -231,6 +226,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Groups: Favourites'));
     await tester.pumpAndSettle();
+    expect(find.text('Choose group'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
     expect(
       tester.getTopLeft(find.widgetWithText(ListTile, 'Favourites')).dy,
       lessThan(
@@ -240,19 +237,14 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(find.text('Groups: Favourites'), findsOneWidget);
+    expect(find.text('Choose group'), findsNothing);
     await tester.tap(find.text('Groups: Favourites'));
     await tester.pumpAndSettle();
-    expect(
-      Focus.of(
-        tester.element(
-          find.descendant(
-            of: find.byType(AlertDialog),
-            matching: find.text('Favourites'),
-          ),
-        ),
-      ).hasFocus,
-      isTrue,
+    final favoriteOption = find.descendant(
+      of: find.byKey(const ValueKey('compact-group-options')),
+      matching: find.text('Favourites'),
     );
+    expect(Focus.of(tester.element(favoriteOption)).hasFocus, isTrue);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
     expect(find.text('Groups: Favourites'), findsOneWidget);

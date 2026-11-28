@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../platform/app_environment.dart';
 import '../theme/app_tokens.dart';
 import 'media_artwork.dart';
 
@@ -99,6 +100,7 @@ class _MediaTileState extends State<MediaTile>
     super.build(context);
     final theme = Theme.of(context);
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
+    final remoteScale = AppEnvironment.maybeOf(context)?.remoteUiScale ?? 1.0;
     final subtitle = widget.subtitle;
     final imageUrl = widget.imageUrl?.trim();
     final fallback = Icon(widget.icon ?? Icons.ondemand_video, size: 24);
@@ -140,9 +142,9 @@ class _MediaTileState extends State<MediaTile>
           excludeFromSemantics: true,
           onTap: widget.onActivate,
           child: ConstrainedBox(
-            constraints: const BoxConstraints(
-              minWidth: AppTokens.remoteTargetSize,
-              minHeight: AppTokens.remoteTargetSize,
+            constraints: BoxConstraints(
+              minWidth: AppTokens.remoteTargetSize * remoteScale,
+              minHeight: AppTokens.remoteTargetSize * remoteScale,
             ),
             child: Padding(
               padding: const EdgeInsets.all(AppTokens.tileFocusInset),
@@ -164,7 +166,7 @@ class _MediaTileState extends State<MediaTile>
                       color: _showFocus
                           ? AppTokens.focusRing
                           : Colors.transparent,
-                      width: AppTokens.focusRingWidth,
+                      width: AppTokens.focusRingWidth * remoteScale,
                     ),
                   ),
                   child: Padding(

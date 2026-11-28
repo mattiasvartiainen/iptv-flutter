@@ -14,8 +14,11 @@ import 'features/details/series_details_screen.dart';
 import 'features/home/home_screen.dart';
 import 'features/player/player_controller.dart';
 import 'features/player/player_screen.dart';
+import 'features/player/player_track_screen.dart';
 import 'features/search/search_screen.dart';
 import 'features/settings/settings_screen.dart';
+import 'features/settings/widgets/playlist_editor_dialog.dart';
+import 'features/settings/widgets/playlist_pairing_dialog.dart';
 import 'platform/app_environment.dart';
 import 'services/playback/playback_contract.dart';
 import 'state/app_controller.dart';
@@ -31,7 +34,7 @@ class IptvApp extends StatefulWidget {
   State<IptvApp> createState() => _IptvAppState();
 }
 
-class _IptvAppState extends State<IptvApp> {
+class _IptvAppState extends State<IptvApp> with WidgetsBindingObserver {
   final ValueNotifier<bool> _rootModalActive = ValueNotifier(false);
   late final NavigatorObserver _rootFocusObserver = _RootModalFocusObserver(
     _rootModalActive,
@@ -44,6 +47,7 @@ class _IptvAppState extends State<IptvApp> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     FocusManager.instance.addHighlightModeListener(_highlightModeChanged);
     widget.dependencies.preferencesController.addListener(_syncDebugKeyLogger);
     _syncDebugKeyLogger();
@@ -57,6 +61,7 @@ class _IptvAppState extends State<IptvApp> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _rootModalActive.dispose();
     FocusManager.instance.removeHighlightModeListener(_highlightModeChanged);
     widget.dependencies.preferencesController.removeListener(
@@ -67,6 +72,13 @@ class _IptvAppState extends State<IptvApp> {
     }
     unawaited(widget.dependencies.dispose());
     super.dispose();
+  }
+
+  @override
+  Future<bool> didPopRoute() async {
+    if (!widget.dependencies.capabilities.isRemoteFirst) return false;
+    await _handleBack(controller);
+    return true;
   }
 
   void _highlightModeChanged(FocusHighlightMode mode) {
@@ -113,6 +125,8 @@ class _IptvAppState extends State<IptvApp> {
 
   @override
   Widget build(BuildContext context) {
+    final remoteFirst = widget.dependencies.capabilities.isRemoteFirst;
+    final remoteUiScale = widget.dependencies.capabilities.remoteUiScale;
     return MaterialApp(
       title: 'IPTV',
       navigatorKey: _rootNavigatorKey,
@@ -121,28 +135,41 @@ class _IptvAppState extends State<IptvApp> {
         extraShortcuts: widget.dependencies.extraShortcuts,
       ),
       theme: AppTheme.dark(
-        remoteFirst: widget.dependencies.capabilities.isRemoteFirst,
+        remoteFirst: remoteFirst,
+        remoteUiScale: remoteUiScale,
       ),
-      builder: (context, child) => Actions(
-        actions: {
-          BackIntent: CallbackAction<BackIntent>(
-            onInvoke: (_) {
-              unawaited(_handleBack(controller));
-              return null;
+      builder: (context, child) {
+        final mediaQuery = MediaQuery.of(context);
+        return MediaQuery(
+          data: mediaQuery.copyWith(
+            textScaler: _ScaledTextScaler(
+              mediaQuery.textScaler,
+              remoteFirst ? remoteUiScale : 1,
+            ),
+          ),
+          child: Actions(
+            actions: {
+              BackIntent: CallbackAction<BackIntent>(
+                onInvoke: (_) {
+                  unawaited(_handleBack(controller));
+                  return null;
+                },
+              ),
             },
+            child: Theme(
+              data: AppTheme.dark(
+                remoteFirst: remoteFirst,
+                remoteUiScale: remoteUiScale,
+                traditionalFocus:
+                    FocusManager.instance.highlightMode ==
+                    FocusHighlightMode.traditional,
+                disableAnimations: MediaQuery.disableAnimationsOf(context),
+              ),
+              child: child!,
+            ),
           ),
-        },
-        child: Theme(
-          data: AppTheme.dark(
-            remoteFirst: widget.dependencies.capabilities.isRemoteFirst,
-            traditionalFocus:
-                FocusManager.instance.highlightMode ==
-                FocusHighlightMode.traditional,
-            disableAnimations: MediaQuery.disableAnimationsOf(context),
-          ),
-          child: child!,
-        ),
-      ),
+        );
+      },
       home: ValueListenableBuilder<bool>(
         valueListenable: _rootModalActive,
         builder: (context, modalActive, child) =>
@@ -167,6 +194,29 @@ class _IptvAppState extends State<IptvApp> {
       ),
     );
   }
+}
+
+class _ScaledTextScaler extends TextScaler {
+  const _ScaledTextScaler(this.base, this.factor);
+
+  final TextScaler base;
+  final double factor;
+
+  @override
+  double scale(double fontSize) => base.scale(fontSize) * factor;
+
+  @override
+  double get textScaleFactor => scale(14) / 14;
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _ScaledTextScaler &&
+          other.base == base &&
+          other.factor == factor;
+
+  @override
+  int get hashCode => Object.hash(base, factor);
 }
 
 class _RootModalFocusObserver extends NavigatorObserver {
@@ -234,7 +284,10 @@ class AppShell extends StatelessWidget {
           child: Focus(
             autofocus: true,
             child: PopScope(
-              canPop: routes.length == 1,
+              key: const ValueKey('app-shell-back-boundary'),
+              canPop:
+                  routes.length == 1 &&
+                  !AppEnvironment.of(context).isRemoteFirst,
               onPopInvokedWithResult: (didPop, _) {
                 if (!didPop) {
                   final player = AppScope.playerControllerOf(context);
@@ -250,7 +303,7 @@ class AppShell extends StatelessWidget {
                     MaterialPage<void>(
                       key: ValueKey<AppRoute>(route),
                       arguments: route,
-                      child: _screenForRoute(route),
+                      child: _screenForRoute(context, route),
                     ),
                 ],
                 onDidRemovePage: (page) {
@@ -313,16 +366,33 @@ class AppShell extends StatelessWidget {
     };
   }
 
-  Widget _screenForRoute(AppRoute route) => switch (route) {
-    HomeRoute() => const HomeScreen(),
-    CatalogRoute() ||
-    SeriesRoute() ||
-    SeasonsRoute() ||
-    EpisodesRoute() => CatalogScreen(route: route),
-    SeriesDetailsRoute(:final series) => SeriesDetailsScreen(series: series),
-    DetailsRoute(:final item) => DetailsScreen(item: item),
-    PlayerRoute(:final item) => PlayerScreen(item: item),
-    SearchRoute() => const SearchScreen(),
-    SettingsRoute() => const SettingsScreen(),
-  };
+  Widget _screenForRoute(BuildContext context, AppRoute route) =>
+      switch (route) {
+        HomeRoute() => const HomeScreen(),
+        CatalogRoute() ||
+        SeriesRoute() ||
+        SeasonsRoute() ||
+        EpisodesRoute() => CatalogScreen(route: route),
+        SeriesDetailsRoute(:final series) => SeriesDetailsScreen(
+          series: series,
+        ),
+        DetailsRoute(:final item) => DetailsScreen(item: item),
+        PlayerRoute(:final item) => PlayerScreen(item: item),
+        SearchRoute() => const SearchScreen(),
+        SettingsRoute() => const SettingsScreen(),
+        PlaylistEditorRoute(:final playlist) => PlaylistEditorScreen(
+          controller: AppScope.playlistsControllerOf(context),
+          playlist: playlist,
+          onBack: AppScope.navigationControllerOf(context).pop,
+        ),
+        PlaylistPairingRoute() => PlaylistPairingScreen(
+          controller: AppScope.playlistsControllerOf(context),
+          pairingService: AppScope.playlistPairingServiceOf(context)!,
+          onBack: AppScope.navigationControllerOf(context).pop,
+        ),
+        PlayerTrackSelectionRoute(:final subtitle) => PlayerTrackScreen(
+          player: AppScope.playerControllerOf(context),
+          subtitle: subtitle,
+        ),
+      };
 }

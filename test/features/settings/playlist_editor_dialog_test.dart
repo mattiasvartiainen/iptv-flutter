@@ -3,16 +3,23 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'package:iptv_flutter/app.dart';
+import 'package:iptv_flutter/app/app_dependencies.dart';
+import 'package:iptv_flutter/app/navigation/app_route.dart';
 import 'package:iptv_flutter/app/navigation/navigation_controller.dart';
+import 'package:iptv_flutter/features/player/player_controller.dart';
 import 'package:iptv_flutter/features/settings/widgets/playlist_editor_dialog.dart';
 import 'package:iptv_flutter/features/settings/widgets/playlist_error_details.dart';
 import 'package:iptv_flutter/features/settings/widgets/playlist_pairing_dialog.dart';
 import 'package:iptv_flutter/features/settings/widgets/playlist_section.dart';
 import 'package:iptv_flutter/services/catalog/catalog_repository.dart';
+import 'package:iptv_flutter/services/playback/fake_playback.dart';
 import 'package:iptv_flutter/services/settings/settings_repository.dart';
 import 'package:iptv_flutter/services/sources/playlist_pairing_server.dart';
 import 'package:iptv_flutter/services/sources/source_contracts.dart';
 import 'package:iptv_flutter/services/sources/source_verifier.dart';
+import 'package:iptv_flutter/state/app_controller.dart';
 import 'package:iptv_flutter/state/app_preferences_controller.dart';
 import 'package:iptv_flutter/state/catalog_view_state.dart';
 import 'package:iptv_flutter/state/playlists_controller.dart';
@@ -68,8 +75,11 @@ void main() {
     expect(find.text('Source: provider.test'), findsOneWidget);
     _expectSafeStatus(tester);
     expect(fixture.settings.saved, isEmpty);
-    final add = find.widgetWithText(FilledButton, 'Add playlist');
-    expect(tester.widget<FilledButton>(add).focusNode!.hasFocus, isTrue);
+    final add = find.text('Add playlist');
+    await tester.ensureVisible(add);
+    await tester.pumpAndSettle();
+    expect(add, findsOneWidget);
+    expect(Focus.of(tester.element(add)).hasFocus, isTrue);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);
     await tester.pumpAndSettle();
 
@@ -130,7 +140,7 @@ void main() {
         await _enter(tester, 'Playlist URL', _url);
         await _tap(tester, find.text('Save'));
         await tester.pumpAndSettle();
-        expect(find.byType(AlertDialog), findsOneWidget);
+        expect(find.byType(PlaylistEditorScreen), findsOneWidget);
         expect(
           find.byType(PlaylistErrorDetails),
           verbose ? findsOneWidget : findsNothing,
@@ -149,7 +159,7 @@ void main() {
         fixture.settings.fail = false;
         await _tap(tester, find.text('Save'));
         await tester.pumpAndSettle();
-        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.byType(PlaylistEditorScreen), findsNothing);
         expect(fixture.playlists.errorDiagnostics, isNull);
       });
     }
@@ -244,7 +254,7 @@ void main() {
       expect(fixture.verifier.requests, isEmpty);
       expect(fixture.settings.saved.single.name, 'Plain');
       expect(fixture.catalog.loads, 0);
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(PlaylistEditorScreen), findsNothing);
     },
   );
 
@@ -457,7 +467,7 @@ void main() {
         );
         fixture.verifier.requests.single.result.complete(_verified);
         await tester.pumpAndSettle();
-        expect(find.byType(AlertDialog), findsNothing);
+        expect(find.byType(PlaylistEditorScreen), findsNothing);
         expect(tester.takeException(), isNull);
         expect(fixture.settings.saved, isEmpty);
       },
@@ -475,7 +485,7 @@ void main() {
       await _enter(tester, 'Playlist URL', _url);
       await _tap(tester, find.text('Save'));
       await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.byType(PlaylistEditorScreen), findsOneWidget);
       expect(_text(tester, 'Name'), 'Still here');
       expect(_text(tester, 'Playlist URL'), _url);
       expect(find.textContaining('Could not'), findsWidgets);
@@ -483,7 +493,7 @@ void main() {
       fixture.settings.fail = false;
       await _tap(tester, find.text('Save'));
       await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(PlaylistEditorScreen), findsNothing);
       expect(fixture.verifier.requests, isEmpty);
       expect(fixture.catalog.loads, 0);
     },
@@ -513,7 +523,7 @@ void main() {
       expect(tester.takeException(), isNull);
       await _tap(tester, find.text('Cancel'));
       await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(PlaylistEditorScreen), findsNothing);
     });
   }
 }
@@ -565,6 +575,14 @@ class _Fixture {
   final verifier = _Verifier();
   final view = CatalogViewState();
   final navigation = NavigationController();
+  late final app = AppController(
+    catalogView: view,
+    navigationController: navigation,
+  );
+  late final player = PlayerController(
+    playbackAdapter: FakePlaybackAdapter(),
+    navigationController: navigation,
+  );
   late final AppPreferencesController preferences;
   late final PlaylistsController playlists;
 
@@ -574,32 +592,26 @@ class _Fixture {
     ManagedPlaylist? playlist,
   }) async {
     await tester.pumpWidget(
-      MaterialApp(
-        builder: (context, child) => MediaQuery(
-          data: MediaQuery.of(
-            context,
-          ).copyWith(textScaler: TextScaler.linear(textScale)),
-          child: child!,
+      MediaQuery(
+        data: const MediaQueryData().copyWith(
+          textScaler: TextScaler.linear(textScale),
         ),
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => showPlaylistEditor(
-                context,
-                controller: playlists,
-                playlist: playlist,
-              ),
-              child: const Text('Open editor'),
-            ),
+        child: IptvApp(
+          dependencies: AppDependencies.forTesting(
+            appController: app,
+            playerController: player,
+            playlistsController: playlists,
+            preferencesController: preferences,
           ),
         ),
       ),
     );
-    await tester.tap(find.text('Open editor'));
+    navigation.push(PlaylistEditorRoute(playlist: playlist));
     await tester.pumpAndSettle();
   }
 
   void dispose() {
+    player.dispose();
     playlists.dispose();
     preferences.dispose();
     view.dispose();

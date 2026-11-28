@@ -1,7 +1,9 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
+import '../../../platform/app_environment.dart';
 import '../../../services/catalog/catalog_query.dart';
 import '../../../state/catalog_view_state.dart';
 import '../../../ui/theme/app_tokens.dart';
@@ -36,6 +38,7 @@ class _GroupSidebarLayoutState extends State<GroupSidebarLayout> {
   @override
   Widget build(BuildContext context) {
     final view = AppScope.appControllerOf(context).catalogView;
+    final remoteScale = AppEnvironment.maybeOf(context)?.remoteUiScale ?? 1.0;
     return LayoutBuilder(
       builder: (context, constraints) {
         if (constraints.maxWidth < GroupSidebarLayout._sidebarBreakpoint) {
@@ -66,7 +69,7 @@ class _GroupSidebarLayoutState extends State<GroupSidebarLayout> {
           children: [
             FocusTraversalGroup(
               child: SizedBox(
-                width: GroupSidebarLayout._sidebarWidth,
+                width: GroupSidebarLayout._sidebarWidth * remoteScale,
                 child: ListenableBuilder(
                   listenable: Listenable.merge([
                     view,
@@ -114,11 +117,26 @@ class _CompactGroupSelector extends StatefulWidget {
 
 class _CompactGroupSelectorState extends State<_CompactGroupSelector> {
   final _focus = FocusNode(debugLabel: 'Catalog group selector');
+  final _firstGroupFocus = FocusNode(debugLabel: 'First catalog group');
+  bool _expanded = false;
 
   @override
   void dispose() {
     _focus.dispose();
+    _firstGroupFocus.dispose();
     super.dispose();
+  }
+
+  void _toggleExpanded() {
+    final expanding = !_expanded;
+    setState(() => _expanded = expanding);
+    if (expanding) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted && _expanded) _firstGroupFocus.requestFocus();
+      });
+    } else {
+      _focus.requestFocus();
+    }
   }
 
   @override
@@ -139,20 +157,62 @@ class _CompactGroupSelectorState extends State<_CompactGroupSelector> {
     final selected = view.browseGroups
         .where((group) => group.id == view.selectedGroupId)
         .firstOrNull;
-    return Align(
-      alignment: AlignmentDirectional.centerStart,
-      child: TextButton.icon(
-        focusNode: _focus,
-        onPressed: () async {
-          final route = DialogRoute<void>(
-            context: context,
-            builder: (dialogContext) => LayoutBuilder(
-              builder: (context, constraints) => AlertDialog(
-                title: const Text('Groups'),
-                content: SizedBox(
-                  width: 420,
-                  height: constraints.maxHeight * 0.6,
+    final height = MediaQuery.sizeOf(context).height;
+    return PopScope<Object?>(
+      canPop: !_expanded,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _expanded) {
+          setState(() => _expanded = false);
+          _focus.requestFocus();
+        }
+      },
+      child: Focus(
+        onKeyEvent: (_, event) {
+          if (event is KeyDownEvent &&
+              (event.logicalKey == LogicalKeyboardKey.escape ||
+                  event.logicalKey == LogicalKeyboardKey.goBack ||
+                  event.logicalKey == LogicalKeyboardKey.browserBack) &&
+              _expanded) {
+            setState(() => _expanded = false);
+            _focus.requestFocus();
+            return KeyEventResult.handled;
+          }
+          return KeyEventResult.ignored;
+        },
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: TextButton.icon(
+                focusNode: _focus,
+                onPressed: _toggleExpanded,
+                icon: Icon(_expanded ? Icons.close : Icons.filter_list),
+                label: Text(
+                  'Groups: ${view.favoriteGroupSelected ? 'Favourites' : selected?.title ?? (view.awaitingGroupSelection ? 'Choose a group' : 'All groups')}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+            ),
+            if (_expanded) ...[
+              const SizedBox(height: 8),
+              Text(
+                'Choose group',
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                height: (height * 0.38).clamp(160.0, 360.0),
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    border: Border.all(
+                      color: Theme.of(context).colorScheme.outline,
+                    ),
+                    borderRadius: BorderRadius.circular(AppTokens.cardRadius),
+                  ),
                   child: ListView.builder(
+                    key: const ValueKey('compact-group-options'),
                     itemCount: view.browseGroups.length + 2,
                     itemBuilder: (context, index) {
                       final isFavorite = index == 0;
@@ -160,7 +220,7 @@ class _CompactGroupSelectorState extends State<_CompactGroupSelector> {
                           ? null
                           : view.browseGroups[index - 2];
                       return ListTile(
-                        autofocus: index == 0,
+                        focusNode: index == 0 ? _firstGroupFocus : null,
                         selected: isFavorite
                             ? view.favoriteGroupSelected
                             : !view.favoriteGroupSelected &&
@@ -174,33 +234,23 @@ class _CompactGroupSelectorState extends State<_CompactGroupSelector> {
                           overflow: TextOverflow.ellipsis,
                         ),
                         onTap: () {
-                          Navigator.of(dialogContext).pop();
+                          setState(() => _expanded = false);
                           if (isFavorite) {
                             unawaited(view.selectFavorites());
                           } else {
                             unawaited(view.selectBrowseGroup(group?.id));
                           }
+                          WidgetsBinding.instance.addPostFrameCallback((_) {
+                            if (mounted) _focus.requestFocus();
+                          });
                         },
                       );
                     },
                   ),
                 ),
               ),
-            ),
-          );
-          await Navigator.of(context, rootNavigator: true).push(route);
-          await route.completed;
-          if (context.mounted &&
-              ModalRoute.of(context)?.isCurrent == true &&
-              !Navigator.of(context, rootNavigator: true).canPop()) {
-            _focus.requestFocus();
-          }
-        },
-        icon: const Icon(Icons.filter_list),
-        label: Text(
-          'Groups: ${view.favoriteGroupSelected ? 'Favourites' : selected?.title ?? (view.awaitingGroupSelection ? 'Choose a group' : 'All groups')}',
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+            ],
+          ],
         ),
       ),
     );

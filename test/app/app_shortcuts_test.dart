@@ -10,6 +10,7 @@ import 'package:iptv_flutter/app/navigation/app_route.dart';
 import 'package:iptv_flutter/app/navigation/navigation_controller.dart';
 import 'package:iptv_flutter/features/player/player_controller.dart';
 import 'package:iptv_flutter/models/content_item.dart';
+import 'package:iptv_flutter/platform/platform_capabilities.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
 import 'package:iptv_flutter/services/playback/fake_playback.dart';
 import 'package:iptv_flutter/services/playback/playback_adapter.dart';
@@ -72,6 +73,11 @@ void _disposeControllers(_Controllers controllers) {
 Future<_Controllers> _pumpLoadedApp(
   WidgetTester tester, {
   PlaybackAdapter? playbackAdapter,
+  PlatformCapabilities capabilities = const PlatformCapabilities(
+    primaryInput: PrimaryInput.touch,
+    hasHardwareBack: true,
+    supportsHover: false,
+  ),
   Map<ShortcutActivator, Intent> extraShortcuts = const {},
 }) async {
   final settings = InMemorySettingsRepository();
@@ -102,6 +108,7 @@ Future<_Controllers> _pumpLoadedApp(
         playerController: controllers.player,
         playlistsController: controllers.playlists,
         preferencesController: controllers.preferences,
+        capabilities: capabilities,
         extraShortcuts: extraShortcuts,
       ),
     ),
@@ -186,7 +193,7 @@ void main() {
     tester,
   ) async {
     final controllers = await _pumpLoadedApp(tester);
-    final popScope = find.byWidgetPredicate((widget) => widget is PopScope);
+    final popScope = find.byKey(const ValueKey('app-shell-back-boundary'));
     expect((tester.widget(popScope) as PopScope).canPop, isTrue);
 
     controllers.app.openLiveTv();
@@ -198,6 +205,103 @@ void main() {
     expect(controllers.app.navigationController.currentRoute, isA<HomeRoute>());
     expect(find.byType(IptvApp), findsOneWidget);
   });
+
+  testWidgets('webOS system Back leaves player but never exits the app', (
+    tester,
+  ) async {
+    final controllers = await _pumpLoadedApp(
+      tester,
+      capabilities: const PlatformCapabilities(
+        primaryInput: PrimaryInput.remote,
+        hasHardwareBack: false,
+        supportsHover: false,
+        remoteUiScale: 1.35,
+      ),
+    );
+    expect(
+      MediaQuery.textScalerOf(tester.element(find.byType(AppShell))).scale(16),
+      closeTo(21.6, 0.01),
+    );
+    final popScope = find.byKey(const ValueKey('app-shell-back-boundary'));
+    expect((tester.widget(popScope) as PopScope).canPop, isFalse);
+    controllers.app.navigationController.push(
+      PlayerRoute(
+        const ContentItem(
+          group: 'Live',
+          id: 'back-test',
+          title: 'Back test',
+          type: ContentType.live,
+          streamUrl: 'https://example.invalid/live.m3u8',
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(
+      controllers.app.navigationController.currentRoute,
+      isA<PlayerRoute>(),
+    );
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(controllers.app.navigationController.currentRoute, isA<HomeRoute>());
+
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(IptvApp), findsOneWidget);
+    expect(controllers.app.navigationController.currentRoute, isA<HomeRoute>());
+    expect((tester.widget(popScope) as PopScope).canPop, isFalse);
+  });
+
+  testWidgets(
+    'webOS remote Back shortcut dismisses player and is consumed at root',
+    (tester) async {
+      final controllers = await _pumpLoadedApp(
+        tester,
+        capabilities: const PlatformCapabilities(
+          primaryInput: PrimaryInput.remote,
+          hasHardwareBack: false,
+          supportsHover: false,
+        ),
+      );
+      controllers.app.navigationController.push(
+        PlayerRoute(
+          const ContentItem(
+            group: 'Live',
+            id: 'key-back-test',
+            title: 'Key back test',
+            type: ContentType.live,
+            streamUrl: 'https://example.invalid/live.m3u8',
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(
+        controllers.app.navigationController.currentRoute,
+        isA<PlayerRoute>(),
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(
+        controllers.app.navigationController.currentRoute,
+        isA<HomeRoute>(),
+      );
+
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(IptvApp), findsOneWidget);
+      expect(
+        controllers.app.navigationController.currentRoute,
+        isA<HomeRoute>(),
+      );
+    },
+  );
 
   testWidgets('profile shortcut overrides are installed at the app root', (
     tester,

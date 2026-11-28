@@ -68,6 +68,8 @@ void main() {
     expect(webOs.capabilities.isRemoteFirst, isTrue);
     expect(webOs.capabilities.supportsLocalPlaylistPairing, isTrue);
     expect(windows.capabilities.supportsLocalPlaylistPairing, isFalse);
+    expect(webOs.capabilities.remoteUiScale, 1.35);
+    expect(windows.capabilities.remoteUiScale, 1);
   });
 
   test('profiles resolve playback backend by target platform', () {

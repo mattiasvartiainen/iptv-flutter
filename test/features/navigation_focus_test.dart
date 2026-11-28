@@ -8,6 +8,7 @@ import 'package:iptv_flutter/app/app_dependencies.dart';
 import 'package:iptv_flutter/app/navigation/app_route.dart';
 import 'package:iptv_flutter/app/navigation/navigation_controller.dart';
 import 'package:iptv_flutter/features/player/player_controller.dart';
+import 'package:iptv_flutter/features/settings/widgets/playlist_editor_dialog.dart';
 import 'package:iptv_flutter/platform/platform_capabilities.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
@@ -196,89 +197,89 @@ void main() {
   });
 
   for (final platform in [TargetPlatform.windows, TargetPlatform.linux]) {
-    testWidgets(
-      '$platform keyboard-only Settings and editor journey',
-      (tester) async {
-        final harness = await _pumpRemoteFirstApp(
-          tester,
-          input: PrimaryInput.pointer,
-        );
-        tester.view.physicalSize = const Size(1440, 900);
+    testWidgets('$platform keyboard-only Settings and editor journey', (
+      tester,
+    ) async {
+      final harness = await _pumpRemoteFirstApp(
+        tester,
+        input: PrimaryInput.pointer,
+      );
+      tester.view.physicalSize = const Size(1440, 900);
+      await tester.pumpAndSettle();
+      final settingsLabel = find.descendant(
+        of: find.byType(NavigationRail),
+        matching: find.text('Settings'),
+      );
+      final settingsFocus = Focus.of(tester.element(settingsLabel));
+      for (var step = 0; step < 80 && !settingsFocus.hasPrimaryFocus; step++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         await tester.pumpAndSettle();
-        final settingsLabel = find.descendant(
-          of: find.byType(NavigationRail),
-          matching: find.text('Settings'),
-        );
-        final settingsFocus = Focus.of(tester.element(settingsLabel));
-        for (
-          var step = 0;
-          step < 80 && !settingsFocus.hasPrimaryFocus;
-          step++
-        ) {
-          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-          await tester.pumpAndSettle();
-        }
-        expect(settingsFocus.hasPrimaryFocus, isTrue);
-        expect(harness.navigation.currentRoute, isA<HomeRoute>());
-        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-        await tester.pumpAndSettle();
-        expect(harness.navigation.currentRoute, isA<SettingsRoute>());
+      }
+      expect(settingsFocus.hasPrimaryFocus, isTrue);
+      expect(harness.navigation.currentRoute, isA<HomeRoute>());
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(harness.navigation.currentRoute, isA<SettingsRoute>());
 
-        final addFocus = Focus.of(tester.element(find.text('Add playlist')));
-        for (var step = 0; step < 80 && !addFocus.hasPrimaryFocus; step++) {
-          await tester.sendKeyEvent(LogicalKeyboardKey.tab);
-          await tester.pumpAndSettle();
-        }
-        expect(addFocus.hasPrimaryFocus, isTrue);
-        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      final addFocus = Focus.of(tester.element(find.text('Add playlist')));
+      for (var step = 0; step < 80 && !addFocus.hasPrimaryFocus; step++) {
+        await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         await tester.pumpAndSettle();
-        expect(find.byType(AlertDialog), findsOneWidget);
-        final nameField = find
-            .descendant(
-              of: find.byType(AlertDialog),
-              matching: find.byType(EditableText),
-            )
-            .first;
-        final name = tester.widget<EditableText>(nameField);
-        expect(name.focusNode.hasPrimaryFocus, isTrue);
-        await tester.enterText(nameField, 'Keyboard name');
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
-        await tester.pumpAndSettle();
-        expect(
-          name.controller.selection.baseOffset,
-          'Keyboard name'.length - 1,
-        );
-        expect(name.focusNode.hasPrimaryFocus, isTrue);
-        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-        await tester.pumpAndSettle();
-        expect(find.byType(AlertDialog), findsNothing);
-        expect(addFocus.hasPrimaryFocus, isTrue);
-        expect(harness.navigation.currentRoute, isA<SettingsRoute>());
-        expect(tester.takeException(), isNull);
-      },
-      variant: TargetPlatformVariant({platform}),
-    );
+      }
+      expect(addFocus.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      final editor = find.byType(PlaylistEditorScreen);
+      expect(editor, findsOneWidget);
+      final nameField = find
+          .descendant(of: editor, matching: find.byType(EditableText))
+          .first;
+      final name = tester.widget<EditableText>(nameField);
+      expect(name.focusNode.hasPrimaryFocus, isTrue);
+      await tester.enterText(nameField, 'Keyboard name');
+      await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
+      await tester.pumpAndSettle();
+      expect(name.controller.selection.baseOffset, 'Keyboard name'.length - 1);
+      expect(name.focusNode.hasPrimaryFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.byType(PlaylistEditorScreen), findsNothing);
+      expect(addFocus.hasPrimaryFocus, isTrue);
+      expect(harness.navigation.currentRoute, isA<SettingsRoute>());
+      expect(tester.takeException(), isNull);
+    }, variant: TargetPlatformVariant({platform}));
   }
 
   testWidgets('nested root dialogs keep focus until the last dialog closes', (
     tester,
   ) async {
-    final harness = await _pumpRemoteFirstApp(tester);
+    final harness = await _pumpRemoteFirstApp(
+      tester,
+      input: PrimaryInput.pointer,
+    );
     harness.app.openSettings();
     await tester.pumpAndSettle();
     final addFocus = Focus.of(tester.element(find.text('Add playlist')));
     addFocus.requestFocus();
     await tester.pump();
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
-
-    final navigator = tester.state<NavigatorState>(
-      find.byType(Navigator).first,
-    );
+    final rootContext = tester.element(find.byType(AppShell));
+    final navigator = Navigator.of(rootContext, rootNavigator: true);
     unawaited(
       navigator.push(
         DialogRoute<void>(
-          context: tester.element(find.byType(AlertDialog)),
+          context: rootContext,
+          builder: (_) => const AlertDialog(
+            title: Text('Outer dialog'),
+            content: TextField(autofocus: true),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    unawaited(
+      navigator.push(
+        DialogRoute<void>(
+          context: rootContext,
           builder: (_) => const AlertDialog(
             title: Text('Nested dialog'),
             content: TextField(autofocus: true),
@@ -303,35 +304,46 @@ void main() {
     expect(addFocus.hasPrimaryFocus, isFalse);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    expect(addFocus.hasPrimaryFocus, isTrue);
+    expect(
+      addFocus.hasPrimaryFocus,
+      isTrue,
+      reason:
+          'Invoker is $addFocus; primary focus is ${FocusManager.instance.primaryFocus}',
+    );
   });
 
   testWidgets('reopened root dialog prevents stale focus restoration', (
     tester,
   ) async {
-    final harness = await _pumpRemoteFirstApp(tester);
+    final harness = await _pumpRemoteFirstApp(
+      tester,
+      input: PrimaryInput.pointer,
+    );
     harness.app.openSettings();
     await tester.pumpAndSettle();
     final add = find.text('Add playlist');
     final addContext = tester.element(add);
-    final addFocus = Focus.of(addContext);
+    final addFocus = Focus.of(tester.element(add));
     addFocus.requestFocus();
     await tester.pump();
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
 
-    final navigator = tester.state<NavigatorState>(
-      find.byType(Navigator).first,
-    );
-    navigator.pop();
     unawaited(
-      navigator.push(
-        DialogRoute<void>(
-          context: addContext,
-          builder: (_) => const AlertDialog(
-            title: Text('Reopened dialog'),
-            content: TextField(autofocus: true),
-          ),
+      showDialog<void>(
+        context: addContext,
+        builder: (_) => const AlertDialog(
+          title: Text('Initial dialog'),
+          content: TextField(autofocus: true),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    Navigator.of(addContext, rootNavigator: true).pop();
+    unawaited(
+      showDialog<void>(
+        context: addContext,
+        builder: (_) => const AlertDialog(
+          title: Text('Reopened dialog'),
+          content: TextField(autofocus: true),
         ),
       ),
     );
@@ -348,24 +360,41 @@ void main() {
     expect(addFocus.hasPrimaryFocus, isFalse);
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    expect(addFocus.hasPrimaryFocus, isTrue);
+    expect(
+      addFocus.hasPrimaryFocus,
+      isTrue,
+      reason:
+          'Invoker is $addFocus; primary focus is ${FocusManager.instance.primaryFocus}',
+    );
   });
 
   testWidgets('closing a dialog does not restore focus to a covered page', (
     tester,
   ) async {
-    final harness = await _pumpRemoteFirstApp(tester);
+    final harness = await _pumpRemoteFirstApp(
+      tester,
+      input: PrimaryInput.pointer,
+    );
     harness.app.openSettings();
     await tester.pumpAndSettle();
     final addFocus = Focus.of(tester.element(find.text('Add playlist')));
     addFocus.requestFocus();
     await tester.pump();
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
 
-    final navigator = tester.state<NavigatorState>(
-      find.byType(Navigator).first,
+    final rootContext = tester.element(find.byType(AppShell));
+    final navigator = Navigator.of(rootContext, rootNavigator: true);
+    unawaited(
+      navigator.push(
+        DialogRoute<void>(
+          context: rootContext,
+          builder: (_) => const AlertDialog(
+            title: Text('Focus dialog'),
+            content: TextField(autofocus: true),
+          ),
+        ),
+      ),
     );
+    await tester.pumpAndSettle();
     navigator.pop();
     harness.app.openMovies();
     await tester.pumpAndSettle();

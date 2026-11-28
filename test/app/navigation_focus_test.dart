@@ -6,6 +6,7 @@ import 'package:iptv_flutter/app/app_dependencies.dart';
 import 'package:iptv_flutter/app/navigation/app_route.dart';
 import 'package:iptv_flutter/app/navigation/navigation_controller.dart';
 import 'package:iptv_flutter/features/player/player_controller.dart';
+import 'package:iptv_flutter/features/settings/widgets/playlist_editor_dialog.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
 import 'package:iptv_flutter/services/playback/fake_playback.dart';
 import 'package:iptv_flutter/services/settings/settings_repository.dart';
@@ -107,7 +108,7 @@ MediaTile? _focusedTile() => FocusManager.instance.primaryFocus?.context
     ?.findAncestorWidgetOfExactType<MediaTile>();
 
 void main() {
-  for (final operation in ['Add playlist', 'Edit', 'Delete']) {
+  for (final operation in ['Add playlist', 'Edit']) {
     testWidgets('$operation contains traversal, resize and foreground focus', (
       tester,
     ) async {
@@ -117,25 +118,24 @@ void main() {
       await tester.ensureVisible(find.text(operation).first);
       await tester.tap(find.text(operation).first);
       await tester.pumpAndSettle();
-      final dialogRoute = ModalRoute.of(
-        tester.element(find.byType(AlertDialog)),
-      );
-      void expectModalFocus() {
+      final editorScreen = find.byType(PlaylistEditorScreen);
+      final editorRoute = ModalRoute.of(tester.element(editorScreen));
+      void expectEditorFocus() {
         final focusedContext = FocusManager.instance.primaryFocus?.context;
         expect(focusedContext, isNotNull);
-        expect(ModalRoute.of(focusedContext!), same(dialogRoute));
+        expect(ModalRoute.of(focusedContext!), same(editorRoute));
       }
 
       for (var step = 0; step < 20; step++) {
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         await tester.pumpAndSettle();
-        expectModalFocus();
+        expectEditorFocus();
       }
       await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
       for (var step = 0; step < 20; step++) {
         await tester.sendKeyEvent(LogicalKeyboardKey.tab);
         await tester.pumpAndSettle();
-        expectModalFocus();
+        expectEditorFocus();
       }
       await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
       for (final key in [
@@ -147,29 +147,56 @@ void main() {
         for (var step = 0; step < 5; step++) {
           await tester.sendKeyEvent(key);
           await tester.pumpAndSettle();
-          expectModalFocus();
+          expectEditorFocus();
         }
       }
       tester.view.physicalSize = const Size(800, 600);
       await tester.pumpAndSettle();
-      expectModalFocus();
+      expectEditorFocus();
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       FocusManager.instance.primaryFocus!.unfocus();
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
-      expectModalFocus();
+      expectEditorFocus();
       await tester.sendKeyEvent(LogicalKeyboardKey.tab);
       await tester.pumpAndSettle();
-      expectModalFocus();
+      expectEditorFocus();
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
-      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(PlaylistEditorScreen), findsNothing);
       expect(
         harness.app.navigationController.currentRoute,
         isA<SettingsRoute>(),
       );
     });
   }
+
+  testWidgets('playlist delete expands inline and Back cancels it', (
+    tester,
+  ) async {
+    final harness = await _pumpLoadedApp(tester);
+    harness.app.openSettings();
+    await tester.pumpAndSettle();
+    final deleteAction = find.text('Delete').first;
+    await tester.ensureVisible(deleteAction);
+    await tester.tap(deleteAction);
+    await tester.pumpAndSettle();
+
+    expect(find.text('Delete "Fixture" and its catalog?'), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.text('Delete "Fixture" and its catalog?'), findsNothing);
+    expect(find.text('Fixture'), findsOneWidget);
+
+    await tester.tap(find.text('Delete').first);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Delete playlist'));
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('Fixture'), findsNothing);
+    expect(find.byType(AlertDialog), findsNothing);
+  });
 
   testWidgets('late Home data focus cannot steal an open root modal', (
     tester,
@@ -208,7 +235,7 @@ void main() {
     expect(harness.app.navigationController.currentRoute, isA<SearchRoute>());
   });
 
-  testWidgets('text Done never hands modal focus to the Settings page', (
+  testWidgets('text Next moves focus within the playlist editor page', (
     tester,
   ) async {
     final harness = await _pumpLoadedApp(tester);
@@ -216,32 +243,31 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Add playlist'));
     await tester.pumpAndSettle();
+    final editor = find.byType(PlaylistEditorScreen);
+    final editorRoute = ModalRoute.of(tester.element(editor));
     final field = find
-        .descendant(
-          of: find.byType(AlertDialog),
-          matching: find.byType(EditableText),
-        )
+        .descendant(of: editor, matching: find.byType(EditableText))
         .first;
     await tester.enterText(field, 'TV playlist');
-    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.testTextInput.receiveAction(TextInputAction.next);
     await tester.pumpAndSettle();
     final focusedContext = FocusManager.instance.primaryFocus?.context;
     expect(focusedContext, isNotNull);
     expect(
       ModalRoute.of(focusedContext!),
-      same(ModalRoute.of(tester.element(find.byType(AlertDialog)))),
-      reason: 'An open modal must own focus after virtual-keyboard Done',
+      same(editorRoute),
+      reason: 'Text-field actions must keep focus on the playlist editor page',
     );
     await tester.sendKeyEvent(LogicalKeyboardKey.tab);
     await tester.pumpAndSettle();
     expect(
       FocusManager.instance.primaryFocus?.context
-          ?.findAncestorWidgetOfExactType<AlertDialog>(),
+          ?.findAncestorWidgetOfExactType<PlaylistEditorScreen>(),
       isNotNull,
     );
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
-    expect(find.byType(AlertDialog), findsNothing);
+    expect(find.byType(PlaylistEditorScreen), findsNothing);
     expect(harness.app.navigationController.currentRoute, isA<SettingsRoute>());
   });
 
@@ -378,58 +404,58 @@ void main() {
     expect(_focusedTile()?.title, focusedItem.title);
   });
 
-  testWidgets(
-    'Search focuses its field and settings dialogs focus their entry action',
-    (tester) async {
-      final harness = await _pumpLoadedApp(tester);
-      harness.app.openSearch();
-      await tester.pumpAndSettle();
-      final searchField = find.byType(EditableText);
-      expect(
-        identical(
-          FocusManager.instance.primaryFocus?.context
-              ?.findAncestorWidgetOfExactType<EditableText>(),
-          tester.widget<EditableText>(searchField),
-        ),
-        isTrue,
-      );
+  testWidgets('Search and playlist editor routes focus their primary actions', (
+    tester,
+  ) async {
+    final harness = await _pumpLoadedApp(tester);
+    harness.app.openSearch();
+    await tester.pumpAndSettle();
+    final searchField = find.byType(EditableText);
+    expect(
+      identical(
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<EditableText>(),
+        tester.widget<EditableText>(searchField),
+      ),
+      isTrue,
+    );
 
-      harness.app.openSettings();
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Add playlist'));
-      await tester.pumpAndSettle();
-      final nameField = find
-          .descendant(
-            of: find.byType(AlertDialog).last,
-            matching: find.byType(EditableText),
-          )
-          .first;
-      expect(
-        identical(
-          FocusManager.instance.primaryFocus?.context
-              ?.findAncestorWidgetOfExactType<EditableText>(),
-          tester.widget<EditableText>(nameField),
-        ),
-        isTrue,
-        reason:
-            'Primary focus is ${FocusManager.instance.primaryFocus}; '
-            'context widget is '
-            '${FocusManager.instance.primaryFocus?.context?.widget.runtimeType}.',
-      );
+    harness.app.openSettings();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Add playlist'));
+    await tester.pumpAndSettle();
+    final editorScreen = find.byType(PlaylistEditorScreen);
+    expect(editorScreen, findsOneWidget);
+    final nameField = find
+        .descendant(of: editorScreen, matching: find.byType(EditableText))
+        .first;
+    expect(
+      identical(
+        FocusManager.instance.primaryFocus?.context
+            ?.findAncestorWidgetOfExactType<EditableText>(),
+        tester.widget<EditableText>(nameField),
+      ),
+      isTrue,
+      reason:
+          'Primary focus is ${FocusManager.instance.primaryFocus}; '
+          'context widget is '
+          '${FocusManager.instance.primaryFocus?.context?.widget.runtimeType}.',
+    );
 
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      expect(find.text('Add playlist'), findsOneWidget);
-      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
-      await tester.pumpAndSettle();
-      expect(harness.app.navigationController.currentRoute, isA<SearchRoute>());
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(editorScreen, findsNothing);
+    expect(harness.app.navigationController.currentRoute, isA<SettingsRoute>());
+    expect(find.text('Add playlist'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(harness.app.navigationController.currentRoute, isA<SearchRoute>());
 
-      harness.app.openSettings();
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Delete').first);
-      await tester.pumpAndSettle();
-      final deleteAction = find.text('Delete').last;
-      expect(Focus.of(tester.element(deleteAction)).hasPrimaryFocus, isTrue);
-    },
-  );
+    harness.app.openSettings();
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Delete').first);
+    await tester.pumpAndSettle();
+    final deleteAction = find.text('Delete playlist');
+    expect(Focus.of(tester.element(deleteAction)).hasPrimaryFocus, isTrue);
+  });
 }

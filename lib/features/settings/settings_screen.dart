@@ -1,10 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 
+import '../../app/navigation/app_route.dart';
 import '../../ui/theme/app_tokens.dart';
 import '../../ui/widgets/app_scope.dart';
 import '../../ui/widgets/app_shell_scaffold.dart';
-import 'widgets/playlist_editor_dialog.dart';
-import 'widgets/playlist_pairing_dialog.dart';
 import 'widgets/playlist_section.dart';
 import 'widgets/telemetry_section.dart';
 
@@ -16,6 +17,7 @@ class SettingsScreen extends StatelessWidget {
     final playlists = AppScope.playlistsControllerOf(context);
     final preferences = AppScope.preferencesControllerOf(context);
     final app = AppScope.appControllerOf(context);
+    final navigation = AppScope.navigationControllerOf(context);
     final pairingService = AppScope.playlistPairingServiceOf(context);
     return ListenableBuilder(
       listenable: Listenable.merge([playlists, preferences]),
@@ -41,21 +43,16 @@ class SettingsScreen extends StatelessWidget {
                         spacing: 12,
                         runSpacing: 8,
                         children: [
-                          if (pairingService case final service?)
+                          if (pairingService != null)
                             OutlinedButton.icon(
-                              onPressed: () => showPlaylistPairing(
-                                context,
-                                controller: playlists,
-                                pairingService: service,
-                              ),
+                              onPressed: () =>
+                                  navigation.push(const PlaylistPairingRoute()),
                               icon: const Icon(Icons.qr_code_2),
                               label: const Text('Pair with phone'),
                             ),
                           FilledButton.icon(
-                            onPressed: () => showPlaylistEditor(
-                              context,
-                              controller: playlists,
-                            ),
+                            onPressed: () =>
+                                navigation.push(const PlaylistEditorRoute()),
                             icon: const Icon(Icons.add),
                             label: const Text('Add playlist'),
                           ),
@@ -69,13 +66,10 @@ class SettingsScreen extends StatelessWidget {
               PlaylistSection(
                 controller: playlists,
                 preferencesController: preferences,
-                onEdit: (playlist) => showPlaylistEditor(
-                  context,
-                  controller: playlists,
-                  playlist: playlist,
-                ),
+                onEdit: (playlist) =>
+                    navigation.push(PlaylistEditorRoute(playlist: playlist)),
                 onDelete: (playlist) =>
-                    confirmPlaylistDelete(context, playlists, playlist),
+                    unawaited(playlists.deletePlaylist(playlist.playlistId)),
               ),
               const SizedBox(height: 20),
               Card(

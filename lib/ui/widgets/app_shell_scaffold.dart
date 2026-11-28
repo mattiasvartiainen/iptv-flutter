@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 
 import '../../app/navigation/app_route.dart';
 import '../../app/navigation/navigation_controller.dart';
+import '../../platform/app_environment.dart';
 import '../../services/catalog/catalog_query.dart';
 import '../../state/app_controller.dart';
 import '../../state/catalog_view_state.dart';
@@ -419,6 +420,7 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
     required bool extended,
   }) {
     final navigation = AppScope.navigationControllerOf(context);
+    final remoteScale = AppEnvironment.maybeOf(context)?.remoteUiScale ?? 1.0;
     final selectedIndex = navigation.currentRoute is SettingsRoute
         ? 5
         : switch (controller.activeNavItem) {
@@ -430,12 +432,12 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
           };
     return NavigationRail(
       extended: extended,
-      minWidth: 72,
-      minExtendedWidth: 190,
+      minWidth: 72.0 * remoteScale,
+      minExtendedWidth: 190.0 * remoteScale,
       labelType: extended ? null : NavigationRailLabelType.selected,
       leading: extended
           ? Padding(
-              padding: const EdgeInsets.symmetric(vertical: 16),
+              padding: EdgeInsets.symmetric(vertical: 16.0 * remoteScale),
               child: Text(
                 'IPTV',
                 style: Theme.of(

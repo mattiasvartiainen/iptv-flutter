@@ -11,6 +11,8 @@ class AppEnvironment extends InheritedWidget {
 
   final PlatformCapabilities capabilities;
 
+  double get remoteUiScale => capabilities.remoteUiScale;
+
   static PlatformCapabilities? maybeOf(BuildContext context) => context
       .dependOnInheritedWidgetOfExactType<AppEnvironment>()
       ?.capabilities;

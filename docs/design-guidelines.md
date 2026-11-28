@@ -53,6 +53,8 @@ Navigation composition was approved under D-10 and implemented by WP-4.7. Keep a
 - Android phones and tablets default to touch and the platform text keyboard. Android TV is remote-first; external keyboards, switches, and accessibility services remain supported on either form factor. Do not disable key navigation based on Android identity.
 - Desktop applications must support complete keyboard operation, including Tab and Shift+Tab traversal, activation, dismissal, and text editing.
 - TV and other remote-first environments must support directional navigation, activation, and Back using the available remote controls. Pointer support must not be a prerequisite for using the application.
+- Remote-first sizing comes from platform capabilities, not display resolution or OS-name checks in widgets. LG webOS applies a profile-owned 1.35 text/target scale on top of the user's system text scale. Validate distant readability and fit on the actual TV before changing that value.
+- Do not use modal dialogs for essential workflows in remote-first environments. Use a typed child screen or expand the relevant section in place so focus remains in the normal page hierarchy and can be restored predictably. This includes playlist setup, group selection, player track selection, and destructive confirmation; provide an explicit Back/Cancel path and preserve the invoking context.
 - Mouse and pointer interaction must remain efficient. Keyboard focus must not interfere with ordinary pointer use, and pointer hover must not be required to reveal an essential action.
 - Assistive technologies must be able to discover controls, understand their purpose and state, and operate them through supported accessibility actions.
 
@@ -83,7 +85,7 @@ Use Flutter's standard focus and keyboard mechanisms as the foundation. Define e
 - Rail Up/Down moves among destinations; Right enters remembered content, falling back to an available control. Content Left moves to a meaningful sidebar neighbor or rail at the left edge. Compact bottom destinations use Left/Right within the bar and Up to re-enter content. Do not activate routes merely to move focus.
 - Nested content must also permit directional traversal into adjacent regions. Use `FocusScopeNode.directionalTraversalEdgeBehavior` where needed; verify all four directions instead of adding global arrow-key handlers.
 - Within a grid, Left/Right follows columns and Up/Down follows rows; within a horizontal strip, Left/Right follows items and Up/Down changes meaningful sections. At the outer page boundary, stop rather than wrapping to an unrelated distant control. Explicitly test ambiguous geometry and adapt local policies when defaults fail.
-- Opening a dialog starts a separate modal cycle; dismissal restores its invoker. Native text fields retain caret movement, selection, input methods, and platform keyboard dismissal. Pointer hover must not move keyboard focus or execute a command.
+- Opening a dialog on pointer-first platforms starts a separate modal cycle; dismissal restores its invoker. Remote-first workflows use a child screen or inline expansion instead. Native text fields retain caret movement, selection, input methods, and platform keyboard dismissal. Pointer hover must not move keyboard focus or execute a command.
 
 #### Directional navigation for TVs and D-pads
 
@@ -124,6 +126,7 @@ Use Flutter's standard focus and keyboard mechanisms as the foundation. Define e
 - Consume a keyboard event only when the application has intentionally handled it. Otherwise, allow normal Flutter event propagation and default behavior.
 - Map platform-specific remote keys to the intended actions through a documented, testable layer. Do not assume that all remotes send identical key codes or that all platforms deliver events through identical APIs.
 - For LG webOS, verify that the Flutter engine receives directional and activation key events when the Magic Remote switches from pointer mode to directional navigation. Do not assume that browser-specific JavaScript APIs or webOS system UI events are directly available in Dart.
+- On LG webOS, system Back is an in-app navigation command and must never pop the root app route into the TV's exit confirmation. At the root it is consumed; on nested routes it returns one route, with the player applying its controls-first Back behavior.
 - If the platform does not deliver the expected events, investigate the engine, runtime, application configuration, and key mapping before rewriting the application's navigation UI.
 - Treat Back, Escape, Select/OK, Enter, Space, and directional keys as distinct actions unless the platform contract explicitly defines equivalent behavior.
 - Avoid hard-coding physical key codes when Flutter's logical key abstractions or a tested platform adapter can express the intended action more reliably.
@@ -133,7 +136,7 @@ Use Flutter's standard focus and keyboard mechanisms as the foundation. Define e
 - Target WCAG 2.2 AA interaction principles where applicable to native Flutter: keyboard access, no keyboard traps, meaningful order, visible and unobscured focus, accessible names/states, and status announcements. This is a design target, not a compliance certification.
 - Measure actual text contrast at 4.5:1 or 3:1 for qualifying large text, and meaningful control boundaries/focus indicators at 3:1 against adjacent surfaces. Do not rely only on color, motion, pointer precision, or timing.
 - Use familiar tool icons, labeled destinations, tooltips for unfamiliar icon commands, switches for binary settings, and menus or segmented controls for option sets.
-- Back dismisses the topmost modal or local transient UI before popping one route; preserve root exit and player stop-on-exit behavior.
+- On pointer-first platforms, Back dismisses the topmost modal or local transient UI before popping one route. On remote-first platforms, Back collapses an inline choice before popping one route; at the webOS root it never requests app exit. Preserve player stop-on-exit behavior.
 
 - Focus is a shared, first-class semantic design token with a high-contrast visual treatment. Focus and selection remain separate states and may coexist.
 - Every interactive control must expose a visible focus indicator when reached through keyboard or remote navigation. Pointer hover must not be the only visible interaction feedback.

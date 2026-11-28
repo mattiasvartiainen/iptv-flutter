@@ -27,7 +27,10 @@ class NavigationController extends ChangeNotifier {
         CatalogRoute() ||
         DetailsRoute() ||
         PlayerRoute() ||
-        SettingsRoute() => null,
+        SettingsRoute() ||
+        PlaylistEditorRoute() ||
+        PlaylistPairingRoute() ||
+        PlayerTrackSelectionRoute() => null,
       };
       if (item != null) return item;
     }

@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../app/app_shortcuts.dart';
+import '../../app/navigation/app_route.dart';
 import '../../models/content_item.dart';
+import '../../platform/app_environment.dart';
 import '../../services/playback/playback_contract.dart';
 import '../../ui/theme/player_theme.dart';
 import '../../ui/widgets/app_scope.dart';
@@ -369,6 +371,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
     PlayerController player, {
     required bool subtitle,
   }) async {
+    if (AppEnvironment.of(context).isRemoteFirst) {
+      AppScope.navigationControllerOf(
+        context,
+      ).push(PlayerTrackSelectionRoute(subtitle: subtitle));
+      return;
+    }
     if (_chooserOpen) return;
     final session = player.playbackSession;
     final restoreFocus = FocusManager.instance.primaryFocus;

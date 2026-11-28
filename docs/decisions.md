@@ -116,6 +116,16 @@ Default is Skia. Evaluate enabling Impeller via `webos/meta/flutter-conf.json` a
 during on-device testing; not a day-one change.
 - Affects: `webos/meta/flutter-conf.json`.
 
+### LG webOS remote UX (2026-11-28)
+
+The user approved larger LG remote-first text and controls, full-page playlist
+entry/pairing/track selection, inline group and delete choices, and consuming
+system Back instead of allowing the TV to offer app exit from the root. The
+webOS profile uses a 1.35 scale while preserving the operating-system text
+scale. Remote workflows must not use modal dialogs; Back collapses inline
+choices before navigating a route. The scale, focus model, root Back behavior,
+and native key delivery still require LG TV validation.
+
 ## Architecture Work Package Decisions
 
 ### Content activation and details planning (2026-11-25)

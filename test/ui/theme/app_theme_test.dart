@@ -39,6 +39,24 @@ void main() {
     }
   });
 
+  test(
+    'webOS remote scale enlarges targets and icons without changing desktop',
+    () {
+      final webOs = AppTheme.dark(remoteFirst: true, remoteUiScale: 1.35);
+      final desktop = AppTheme.dark(remoteFirst: true);
+
+      final webOsSize = webOs.filledButtonTheme.style?.minimumSize?.resolve({});
+      expect(webOsSize?.width, closeTo(75.6, 0.001));
+      expect(webOsSize?.height, closeTo(75.6, 0.001));
+      expect(webOs.iconTheme.size, closeTo(32.4, 0.001));
+      expect(
+        desktop.filledButtonTheme.style?.minimumSize?.resolve({}),
+        const Size(56, 56),
+      );
+      expect(desktop.iconTheme.size, 24);
+    },
+  );
+
   test('focus styling is distinct and respects input and reduced motion', () {
     final theme = AppTheme.dark(disableAnimations: true);
     final style = theme.filledButtonTheme.style!;

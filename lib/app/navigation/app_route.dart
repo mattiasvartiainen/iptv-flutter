@@ -1,5 +1,6 @@
 import '../../models/content_item.dart';
 import '../../services/catalog/catalog_query.dart';
+import '../../services/settings/settings_repository.dart';
 
 sealed class AppRoute {
   const AppRoute();
@@ -55,4 +56,20 @@ final class SearchRoute extends AppRoute {
 
 final class SettingsRoute extends AppRoute {
   const SettingsRoute();
+}
+
+final class PlaylistEditorRoute extends AppRoute {
+  const PlaylistEditorRoute({this.playlist});
+
+  final ManagedPlaylist? playlist;
+}
+
+final class PlaylistPairingRoute extends AppRoute {
+  const PlaylistPairingRoute();
+}
+
+final class PlayerTrackSelectionRoute extends AppRoute {
+  const PlayerTrackSelectionRoute({required this.subtitle});
+
+  final bool subtitle;
 }

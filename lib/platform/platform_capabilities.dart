@@ -9,12 +9,14 @@ class PlatformCapabilities {
     required this.hasHardwareBack,
     required this.supportsHover,
     this.supportsLocalPlaylistPairing = false,
+    this.remoteUiScale = 1,
   });
 
   final PrimaryInput primaryInput;
   final bool hasHardwareBack;
   final bool supportsHover;
   final bool supportsLocalPlaylistPairing;
+  final double remoteUiScale;
 
   bool get isRemoteFirst => primaryInput == PrimaryInput.remote;
 
@@ -25,7 +27,8 @@ class PlatformCapabilities {
           primaryInput == other.primaryInput &&
           hasHardwareBack == other.hasHardwareBack &&
           supportsHover == other.supportsHover &&
-          supportsLocalPlaylistPairing == other.supportsLocalPlaylistPairing;
+          supportsLocalPlaylistPairing == other.supportsLocalPlaylistPairing &&
+          remoteUiScale == other.remoteUiScale;
 
   @override
   int get hashCode => Object.hash(
@@ -33,5 +36,6 @@ class PlatformCapabilities {
     hasHardwareBack,
     supportsHover,
     supportsLocalPlaylistPairing,
+    remoteUiScale,
   );
 }

@@ -6,6 +6,7 @@ import 'player_theme.dart';
 abstract final class AppTheme {
   static ThemeData dark({
     bool remoteFirst = false,
+    double remoteUiScale = 1,
     bool traditionalFocus = true,
     bool disableAnimations = false,
   }) {
@@ -15,15 +16,16 @@ abstract final class AppTheme {
         ? AppTokens.remoteBodySize
         : AppTokens.compactBodySize;
     final targetSize = remoteFirst
-        ? AppTokens.remoteTargetSize
+        ? AppTokens.remoteTargetSize * remoteUiScale
         : AppTokens.compactTargetSize;
+    final remoteScale = remoteFirst ? remoteUiScale : 1.0;
     final focusSide = WidgetStateProperty.resolveWith<BorderSide?>((states) {
       if (!states.contains(WidgetState.disabled) &&
           states.contains(WidgetState.focused) &&
           traditionalFocus) {
-        return const BorderSide(
+        return BorderSide(
           color: AppTokens.focusRing,
-          width: AppTokens.focusRingWidth,
+          width: AppTokens.focusRingWidth * remoteScale,
         );
       }
       return null;
@@ -48,6 +50,9 @@ abstract final class AppTheme {
             : const PlayerTheme(),
       ],
       scaffoldBackgroundColor: AppTokens.background,
+      iconTheme: base.iconTheme.copyWith(
+        size: (base.iconTheme.size ?? 24) * (remoteFirst ? remoteUiScale : 1),
+      ),
       focusColor: AppTokens.focusRing.withValues(alpha: 0.16),
       visualDensity: VisualDensity.standard,
       materialTapTargetSize: MaterialTapTargetSize.padded,

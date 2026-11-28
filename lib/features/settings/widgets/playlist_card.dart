@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 
 import '../../../services/catalog/catalog_import_progress.dart';
 import '../../../services/errors/app_issue.dart';
@@ -122,34 +123,12 @@ class PlaylistCard extends StatelessWidget {
                       ],
                     ],
                   );
-                  final actions = Wrap(
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      OutlinedButton.icon(
-                        onPressed: isRefreshing ? null : onRefresh,
-                        icon: isRefreshing
-                            ? const SizedBox(
-                                width: 18,
-                                height: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
-                              )
-                            : const Icon(Icons.refresh),
-                        label: Text(isRefreshing ? 'Refreshing' : 'Refresh'),
-                      ),
-                      OutlinedButton.icon(
-                        onPressed: onEdit,
-                        icon: const Icon(Icons.edit),
-                        label: const Text('Edit'),
-                      ),
-                      TextButton.icon(
-                        onPressed: onDelete,
-                        icon: const Icon(Icons.delete_outline),
-                        label: const Text('Delete'),
-                      ),
-                    ],
+                  final actions = _PlaylistActions(
+                    playlistName: playlist.name,
+                    isRefreshing: isRefreshing,
+                    onRefresh: onRefresh,
+                    onEdit: onEdit,
+                    onDelete: onDelete,
                   );
                   final textScale =
                       MediaQuery.textScalerOf(context).scale(16) / 16;
@@ -195,4 +174,113 @@ class PlaylistCard extends StatelessWidget {
       ),
     );
   }
+}
+
+class _PlaylistActions extends StatefulWidget {
+  const _PlaylistActions({
+    required this.playlistName,
+    required this.isRefreshing,
+    required this.onRefresh,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final String playlistName;
+  final bool isRefreshing;
+  final VoidCallback onRefresh;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  State<_PlaylistActions> createState() => _PlaylistActionsState();
+}
+
+class _PlaylistActionsState extends State<_PlaylistActions> {
+  final _deleteFocusNode = FocusNode(debugLabel: 'Delete playlist');
+  bool _confirmingDelete = false;
+
+  @override
+  void dispose() {
+    _deleteFocusNode.dispose();
+    super.dispose();
+  }
+
+  void _cancelDelete() {
+    setState(() => _confirmingDelete = false);
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _deleteFocusNode.requestFocus();
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) => PopScope<Object?>(
+    canPop: !_confirmingDelete,
+    onPopInvokedWithResult: (didPop, _) {
+      if (!didPop && _confirmingDelete) _cancelDelete();
+    },
+    child: Focus(
+      onKeyEvent: (_, event) {
+        if (event is KeyDownEvent &&
+            (event.logicalKey == LogicalKeyboardKey.escape ||
+                event.logicalKey == LogicalKeyboardKey.goBack ||
+                event.logicalKey == LogicalKeyboardKey.browserBack) &&
+            _confirmingDelete) {
+          _cancelDelete();
+          return KeyEventResult.handled;
+        }
+        return KeyEventResult.ignored;
+      },
+      child: _confirmingDelete
+          ? Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text('Delete "${widget.playlistName}" and its catalog?'),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    OutlinedButton(
+                      onPressed: _cancelDelete,
+                      child: const Text('Cancel'),
+                    ),
+                    FilledButton(
+                      autofocus: true,
+                      onPressed: widget.onDelete,
+                      child: const Text('Delete playlist'),
+                    ),
+                  ],
+                ),
+              ],
+            )
+          : Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                OutlinedButton.icon(
+                  onPressed: widget.isRefreshing ? null : widget.onRefresh,
+                  icon: widget.isRefreshing
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.refresh),
+                  label: Text(widget.isRefreshing ? 'Refreshing' : 'Refresh'),
+                ),
+                OutlinedButton.icon(
+                  onPressed: widget.onEdit,
+                  icon: const Icon(Icons.edit),
+                  label: const Text('Edit'),
+                ),
+                TextButton.icon(
+                  focusNode: _deleteFocusNode,
+                  onPressed: () => setState(() => _confirmingDelete = true),
+                  icon: const Icon(Icons.delete_outline),
+                  label: const Text('Delete'),
+                ),
+              ],
+            ),
+    ),
+  );
 }

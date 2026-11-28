@@ -7,6 +7,7 @@ import 'package:iptv_flutter/app/app_dependencies.dart';
 import 'package:iptv_flutter/app/navigation/app_route.dart';
 import 'package:iptv_flutter/app/navigation/navigation_controller.dart';
 import 'package:iptv_flutter/features/player/player_controller.dart';
+import 'package:iptv_flutter/features/player/player_track_screen.dart';
 import 'package:iptv_flutter/features/player/widgets/player_header.dart';
 import 'package:iptv_flutter/features/player/widgets/player_track_dialog.dart';
 import 'package:iptv_flutter/models/content_item.dart';
@@ -407,6 +408,38 @@ void main() {
     );
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
+  });
+  testWidgets('remote track selection uses a page and returns to playback', (
+    tester,
+  ) async {
+    final harness = await _pumpPlayerApp(
+      tester,
+      playbackAdapter: _TrackingPlaybackAdapter(),
+      item: _movie,
+      capabilities: const PlatformCapabilities(
+        primaryInput: PrimaryInput.remote,
+        hasHardwareBack: false,
+        supportsHover: false,
+        remoteUiScale: 1.35,
+      ),
+    );
+
+    await tester.tap(find.byTooltip('Subtitles'));
+    await tester.pumpAndSettle();
+    expect(harness.navigation.currentRoute, isA<PlayerTrackSelectionRoute>());
+    expect(find.byType(PlayerTrackScreen), findsOneWidget);
+    expect(find.byType(AlertDialog), findsNothing);
+    expect(FocusManager.instance.primaryFocus?.context, isNotNull);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+
+    expect(harness.navigation.currentRoute, isA<PlayerRoute>());
+    expect(
+      harness.player.playbackState.value.mediaInfo.selectedSubtitleId,
+      '1',
+    );
   });
   testWidgets(
     'same-session surface changes replace or remove the visible video',
