@@ -14,6 +14,10 @@ const originalDestructor = `Log::~Log() {
   logCb_(level_,tag_.c_str(),out_.str().c_str());
 }`;
 const safeDestructor = `Log::~Log() {
+  static_cast<void>(level_);
+  // Plugin messages may contain stream URLs, credentials or media events.
+}`;
+const previousSafeDestructor = `Log::~Log() {
   // Plugin messages may contain stream URLs, credentials or media events.
 }`;
 
@@ -33,10 +37,14 @@ function blobHash(data) {
 
 function safeLogSource(original) {
   const first = original.indexOf(originalDestructor);
-  if (first < 0 || first !== original.lastIndexOf(originalDestructor)) {
-    throw new Error('unexpected native logging implementation');
+  if (first >= 0 && first === original.lastIndexOf(originalDestructor)) {
+    return original.replace(originalDestructor, safeDestructor);
   }
-  return original.replace(originalDestructor, safeDestructor);
+  const previous = original.indexOf(previousSafeDestructor);
+  if (previous >= 0 && previous === original.lastIndexOf(previousSafeDestructor)) {
+    return original.replace(previousSafeDestructor, safeDestructor);
+  }
+  throw new Error('unexpected native logging implementation');
 }
 
 function patchPlugin(repo, ref) {
@@ -55,6 +63,7 @@ function patchPlugin(repo, ref) {
 
   const original = git(repo, 'show', `${ref}:${logPath}`);
   const patched = safeLogSource(original);
+  const previousPatched = original.replace(originalDestructor, previousSafeDestructor);
   const repoReal = fs.realpathSync(repo);
   const expectedFiles = new Set(entries.map((entry) => entry.file));
   function checkUnexpectedFiles(directory, relative) {
@@ -77,7 +86,9 @@ function patchPlugin(repo, ref) {
     }
     const data = fs.readFileSync(filename);
     if (blobHash(data) !== hash &&
-        !(file === logPath && data.equals(Buffer.from(patched)))) {
+        !(file === logPath &&
+          (data.equals(Buffer.from(patched)) ||
+            data.equals(Buffer.from(previousPatched))))) {
       throw new Error(`plugin source differs from pinned commit: ${file}`);
     }
   }

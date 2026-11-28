@@ -43,8 +43,13 @@ test('isolated build verifies the pinned checkout and disables all plugin loggin
     const result = run(cache);
     assert.equal(result.status, 0, result.stderr);
     assert.equal(fs.readFileSync(log, 'utf8'), safeLogSource(original));
+    assert.match(fs.readFileSync(log, 'utf8'), /static_cast<void>\(level_\);/);
+    assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /logCb_\(/);
     assert.deepEqual(fs.readFileSync(sourceLog), sourceBefore);
     assert.equal(run(cache).status, 0);
+    fs.writeFileSync(log, safeLogSource(original).replace('  static_cast<void>(level_);\n', ''));
+    assert.equal(run(cache).status, 0);
+    assert.equal(fs.readFileSync(log, 'utf8'), safeLogSource(original));
 
     const unexpected = path.join(pluginRoot, 'webos', 'unexpected.h');
     fs.writeFileSync(unexpected, 'unexpected source');
