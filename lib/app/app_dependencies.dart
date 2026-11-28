@@ -3,16 +3,19 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../features/player/player_controller.dart';
+import '../platform/build_flags.dart';
 import '../platform/platform_capabilities.dart';
 import '../platform/platform_profile.dart';
 import '../platform/telemetry_settings_store.dart';
 import '../services/catalog/sqlite_catalog_repository.dart';
+import '../services/catalog/sqlite_playback_checkpoint_store.dart';
 import '../services/diagnostics/startup_preflight.dart';
 import '../services/logging/app_logger.dart';
 import '../services/metadata/movie_metadata.dart';
 import '../services/metadata/series_metadata.dart';
 import '../services/metadata/sqlite_movie_metadata_repository.dart';
 import '../services/metadata/sqlite_series_metadata_repository.dart';
+import '../services/playback/playback_progress_foundation.dart';
 import '../services/security/url_redaction.dart';
 import '../services/settings/app_preferences.dart';
 import '../services/settings/settings_repository.dart';
@@ -139,6 +142,11 @@ class AppDependencies {
     final playerController = PlayerController(
       favorites: userLibrary,
       userLibrary: userLibrary,
+      progressCoordinator: experimentalPlaybackProgress
+          ? PlaybackProgressCoordinator(
+              SqlitePlaybackCheckpointStore(databaseAdapter),
+            )
+          : null,
       onFavoriteChanged: catalogView.favoriteChanged,
       playbackAdapter: playbackAdapter,
       navigationController: navigationController,

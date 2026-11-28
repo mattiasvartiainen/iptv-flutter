@@ -30,9 +30,9 @@ abstract interface class PlaybackCheckpointStore {
 
 /// Serializes checkpoint writes across successive sessions.
 ///
-/// This foundation is not connected to the player. A future integration must
-/// share one coordinator across sessions and supply ordered, monotonic samples
-/// and explicit seek boundaries; raw end events are not completion evidence.
+/// The experimental player integration shares one coordinator across sessions
+/// and supplies ordered, monotonic samples and explicit seek boundaries; raw
+/// end events are not completion evidence.
 class PlaybackProgressCoordinator {
   PlaybackProgressCoordinator(this._store);
 

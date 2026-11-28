@@ -38,6 +38,16 @@ Known toolchain gotchas (from repo memory, keep in mind):
 
 ## 1. Work package status
 
+WP-continuity-preparation integrates the progress foundation behind a
+disabled-by-default experimental build flag and prepares an explicit resume
+command without UI activation; it also documents MediaKit attribution evidence.
+Dependency: WP-progress-foundation. Touches: player controller, playback
+session and progress foundation, app composition, build flags, focused
+playback/player tests, and design documentation. Skills: dart-add-unit-test,
+dart-run-static-analysis, dart-write-documentation,
+flutter-apply-architecture-best-practices. Preserve D-7 and keep DE-12/DE-13
+blocked until completion attribution and target validation are established.
+
 WP-progress-foundation prepares an inert DE-12 checkpointing foundation.
 Dependency: WP-playback-library-identity. Touches: a playback progress policy
 and serialized coordinator, an atomic SQLite checkpoint store, focused tests,
@@ -472,6 +482,7 @@ rules, flutter analyze and flutter test; update completion evidence here.
 | WP-webos-raw-completion | Expose webOS raw completion events | Design | WP-standard-raw-completion | M | DONE (2026-11-28): Local controller facade preserves pinned native plugin and logging verification; focused tests, analyzer and all 1063 Flutter tests pass. Native device behavior remains unverified. |
 | WP-standard-raw-completion | Expose standard raw completion events | Design | WP-completion-evidence | S | DONE (2026-11-27): Pinned standard controller exposes raw events; tests cover seek, unknown duration, replacement and disposal failure. Analyzer clean and all 1061 Flutter tests pass. No natural-completion inference or progress writes. |
 | WP-completion-evidence | Characterize completion signals | Testing | WP-playback-library-identity | S | DONE (2026-11-27): Both controller flags can indicate completion after a seek or unknown-duration startup; focused tests, analyzer and all 1059 Flutter tests pass. No completion signal was implemented. |
+| WP-continuity-preparation | Prepare gated continuity and resume | Design | WP-progress-foundation | L | DONE (2026-11-28): Default-off experimental checkpoint lifecycle and unused resume command prepared; analyzer clean, all 1092 Flutter tests pass. MediaKit attribution and native validation remain unresolved. |
 | WP-progress-foundation | Prepare inert progress checkpointing | Design | WP-playback-library-identity | M | DONE (2026-11-28): Inert sampled-playback policy, serialized sessions and atomic checkpoint store; analyzer clean and all 1079 Flutter tests pass. Player integration and natural completion remain blocked. |
 | WP-session-progress | Session-safe progress and history | Design | WP-playback-library-identity | L | BLOCKED (2026-11-27): Playback contract does not distinguish natural completion from stop; webOS plugin completion state is also set by seeking to duration. Resolve reliable completion signaling before recording under D-11. |
 | WP-playback-library-identity | Stable playback library identity | Design | WP-continuity-policy | M | DONE (2026-11-27): Scoped stable catalog lookup and player identity; analyzer clean, all 1055 tests pass. No progress writes. |

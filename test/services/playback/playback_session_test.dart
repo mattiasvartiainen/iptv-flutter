@@ -124,6 +124,92 @@ void main() {
     expect(() => PlaybackSession(invalid), throwsArgumentError);
   });
 
+  test('explicit resume loads first and seeks once', () async {
+    expect(
+      await session.loadAtPosition(first, const Duration(seconds: 35)),
+      isTrue,
+    );
+    expect(backend.calls, ['load:first', 'seek']);
+    expect(session.state.position, const Duration(seconds: 35));
+  });
+
+  test('resume rejects invalid input and unsupported seeking', () async {
+    await expectLater(
+      session.loadAtPosition(first, const Duration(seconds: 29)),
+      throwsArgumentError,
+    );
+    expect(backend.calls, isEmpty);
+    final unsupported = ControlledPlayback(
+      capabilities: const PlaybackCapabilities(
+        supportsPause: true,
+        supportsSeek: false,
+        supportsVolume: false,
+        supportsDrm: false,
+        supportsLiveStreams: true,
+      ),
+    );
+    final other = PlaybackSession(unsupported);
+    addTearDown(other.dispose);
+    await expectLater(
+      other.loadAtPosition(first, const Duration(seconds: 30)),
+      throwsUnsupportedError,
+    );
+    expect(unsupported.calls, isEmpty);
+  });
+
+  test('replacement cancels pending resume without seeking', () async {
+    backend.loadGate = Completer<void>();
+    final resume = session.loadAtPosition(first, const Duration(seconds: 30));
+    await flushCommands();
+    final replacement = session.load(second);
+    expect(await resume, isFalse);
+    await replacement;
+    expect(backend.calls, ['load:first', 'stop', 'load:second']);
+  });
+
+  test('resume refuses a position at or past a known duration', () async {
+    final boundedBackend = _BoundedPlayback();
+    final bounded = PlaybackSession(boundedBackend);
+    addTearDown(bounded.dispose);
+    await expectLater(
+      bounded.loadAtPosition(first, const Duration(seconds: 100)),
+      throwsArgumentError,
+    );
+    expect(boundedBackend.calls, ['load:first']);
+  });
+
+  test('resume reports a failed seek and does not retry implicitly', () async {
+    final failing = _SeekFailurePlayback();
+    final guarded = PlaybackSession(failing);
+    addTearDown(guarded.dispose);
+    await expectLater(
+      guarded.loadAtPosition(first, const Duration(seconds: 30)),
+      throwsStateError,
+    );
+    expect(failing.calls, ['load:first', 'seek']);
+  });
+
+  test('resume refuses a load that has not reached readiness', () async {
+    final notReady = _NotReadyPlayback();
+    final guarded = PlaybackSession(notReady);
+    addTearDown(guarded.dispose);
+    await expectLater(
+      guarded.loadAtPosition(first, const Duration(seconds: 30)),
+      throwsStateError,
+    );
+    expect(notReady.calls, ['load:first']);
+  });
+
+  test('same item replacement invalidates pending resume', () async {
+    backend.loadGate = Completer<void>();
+    final resume = session.loadAtPosition(first, const Duration(seconds: 30));
+    await flushCommands();
+    final replacement = session.load(first);
+    expect(await resume, isFalse);
+    await replacement;
+    expect(backend.calls, ['load:first', 'stop', 'load:first']);
+  });
+
   test('raw ends follow session generations and remain unclassified', () async {
     final events = <ContentItem>[];
     final subscription = session.rawEndEvents.listen(events.add);
@@ -437,6 +523,30 @@ void main() {
       expect(backend.calls.last, 'dispose');
     },
   );
+}
+
+class _BoundedPlayback extends ControlledPlayback {
+  @override
+  Future<void> load(ContentItem item) async {
+    await super.load(item);
+    emit(state.copyWith(duration: const Duration(seconds: 100)));
+  }
+}
+
+class _SeekFailurePlayback extends ControlledPlayback {
+  @override
+  Future<void> seek(Duration position) async {
+    calls.add('seek');
+    throw StateError('seek failed');
+  }
+}
+
+class _NotReadyPlayback extends ControlledPlayback {
+  @override
+  Future<void> load(ContentItem item) async {
+    calls.add('load:${item.id}');
+    emit(PlaybackState(status: PlaybackStatus.loading, item: item));
+  }
 }
 
 class _InvalidTrackBackend extends VideoPlayerPlaybackAdapter {

@@ -203,6 +203,37 @@ class PlaybackSession
     });
   }
 
+  /// Loads a VOD item and seeks once when the same session is ready.
+  ///
+  /// Returns `false` if the request was superseded. Invalid positions,
+  /// unsupported seeking, failed loads and unavailable readiness throw.
+  /// This preparatory command is not connected to the UI.
+  Future<bool> loadAtPosition(ContentItem item, Duration position) async {
+    if (_disposed) throw StateError('Playback session is disposed.');
+    if (item.type != ContentType.vod ||
+        position < const Duration(seconds: 30)) {
+      throw ArgumentError('Invalid resume position or content type.');
+    }
+    if (!capabilities.supportsSeek) {
+      throw UnsupportedError('Resume seeking is unavailable.');
+    }
+    final loading = load(item);
+    final generation = _generation;
+    await loading;
+    if (!_current(generation)) return false;
+    final snapshot = state;
+    if (snapshot.status != PlaybackStatus.playing &&
+        snapshot.status != PlaybackStatus.paused) {
+      throw StateError('Playback is not ready to resume.');
+    }
+    final duration = snapshot.duration;
+    if (duration != null && duration > Duration.zero && position >= duration) {
+      throw ArgumentError('Resume position exceeds the duration.');
+    }
+    await seek(position);
+    return _current(generation);
+  }
+
   Future<void> _command(
     Future<void> Function() command, {
     bool mayLoad = false,

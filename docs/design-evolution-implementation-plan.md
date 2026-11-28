@@ -406,7 +406,7 @@ device validation remains pending; DE-12 has not been implemented.
 
 **Done:** Restarting preserves genuine progress/history, stale sessions cannot corrupt it, live has no false resume progress, and D-7 behavior still passes. Failures are logged safely without raw UI exceptions.
 
-**Progress foundation (2026-11-28):** An isolated, unconnected coordinator
+**Progress foundation (2026-11-28):** A coordinator
 accepts explicitly ordered monotonic samples and seek boundaries, credits
 only bounded advancing VOD playback, and schedules checkpoints after 30 seconds
 and each subsequent 15 seconds of credited playback. Explicit checkpoint and
@@ -416,18 +416,30 @@ unknown-duration completion remains unsupported. A shared coordinator
 serializes writes across sessions, invalidates late old-session calls, and
 returns errors to the caller. A separate SQLite store atomically updates
 progress and one history row per session, rolling back if either write fails.
-No application composition creates the coordinator, so these changes do not
-enable progress recording or alter playback. Flutter analysis is clean and
-all 1079 Flutter tests pass, including the policy and SQLite rollback tests.
+The original foundation was unconnected; it is now optionally wired as
+described below. Its original validation passed Flutter analysis and all 1079
+Flutter tests, including the policy and SQLite rollback tests.
 
-Before enabling it, integrate and test lifecycle and seek ordering in the
-player, provide a monotonic clock and sufficiently frequent trustworthy
-position/buffering samples, handle write failures safely, and ensure the
-coordinator is shared for all sessions. The sampling policy is conservative,
-not proof that an unreported native seek or stale sample was playback. Design
+**Experimental lifecycle preparation:** `IPTV_EXPERIMENTAL_PLAYBACK_PROGRESS`
+defaults to false. When explicitly enabled at build time, app composition
+injects one shared checkpoint coordinator into the player. It samples playback
+states using a monotonic clock, tracks seek boundaries, and schedules snapshots
+on pause, background, replacement, exit and disposal without delaying route
+exit on storage. Storage errors are logged without content or native error
+text. Live and unidentified playback remain excluded.
+
+This flag is for controlled testing only, not a feature-ready release: it
+writes to the real library database and can record incomplete or inaccurate
+progress. In particular, unreported native seeks, late position events,
+infrequent position/buffering samples and interrupted app shutdown still
+require investigation. Use a disposable test library, not valuable viewing
+history. Natural-end handling and unknown-duration completion remain absent;
+no raw event is treated as confirmed completion. Before general enablement,
+validate backend samples and lifecycle behavior on targets. Design
 clear-history and Start Over coordination, and add confirmed natural-end
 attribution including unknown-duration and MediaKit cases. Test real backends
-and LG TV behavior before claiming DE-12 complete.
+and LG TV behavior before claiming DE-12 complete. Flutter analysis is clean
+and all 1092 Flutter tests pass; these do not establish native-device behavior.
 
 **Blocker (2026-11-27):** `PlaybackStatus` has no natural-completion event.
 The desktop adapter maps the native completion event to the same `stopped`
@@ -595,6 +607,19 @@ proof of natural completion. The MediaKit player is reused, so an observation
 cannot identify its originating resource. Device and native-backend results
 remain pending.
 
+**MediaKit investigation:** The installed `media_kit` 1.2.6 native player
+uses the `eof-reached` property for `completed=true`, and can also emit true
+when removing a playlist entry. Its public stream provides only a boolean; a
+delayed event cannot be associated safely with an earlier or current load on
+the reused player. The bundled mpv bindings describe `MPV_EVENT_END_FILE`
+with a reason and playlist-entry identifier, but MediaKit's native event
+handler leaves that path commented out under `keep-open=yes`. Even mpv's EOF
+reason can cover an interrupted or corrupted stream, and seek-to-end behavior
+has not been established. A viable next investigation is a maintained native
+event bridge or resource-per-player isolation with explicit seek/stop
+ordering, followed by real Windows seek/end/replacement tests; neither
+approach is implemented or proven here.
+
 ### DE-13 - Explicit Resume Execution
 
 **Scope:** Add an explicit start-position command to the player session, separate from any UI. Load first; seek once only when the same session is ready and the adapter supports seeking; apply the approved invalid-position policy. Keep zero-position starts as the default for existing callers.
@@ -604,6 +629,18 @@ remain pending.
 **Checks:** Seek unsupported, duration absent/shorter than stored progress, failed seek/load, delayed readiness, rapid session replacement, retry and cancellation, position applied exactly once. No focus event starts playback.
 
 **Done:** Fake-adapter tests establish command ordering and session safety. Backend resume checks are recorded per target; unverified adapters are not claimed supported.
+
+**Preparation:** The session offers an explicit, unused `loadAtPosition`
+command for VOD: it rejects unsupported seeking and positions below 30
+seconds, loads first, verifies the same generation and a playing/paused state,
+rejects positions at or beyond known positive duration, and requests one seek.
+Unknown duration is accepted. Superseded loads return false and seek/load
+errors remain observable. This is not wired to Details or ordinary playback.
+Some backends may return from load before their state reports readiness; the
+command currently rejects rather than waits in that case. Existing adapters
+may start playing before the seek, so this is not a gapless start guarantee.
+Full readiness, retries, lifecycle interaction and real backend validation
+remain pending; DE-13 still depends on DE-12.
 
 ### DE-14 - Resume Actions In Details
 

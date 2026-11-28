@@ -27,3 +27,8 @@ const bool playbackEndTraceEnabled = bool.fromEnvironment(
   'IPTV_PLAYBACK_END_TRACE',
   defaultValue: false,
 );
+
+const bool experimentalPlaybackProgress = bool.fromEnvironment(
+  'IPTV_EXPERIMENTAL_PLAYBACK_PROGRESS',
+  defaultValue: false,
+);

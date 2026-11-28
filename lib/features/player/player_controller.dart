@@ -12,6 +12,7 @@ import '../../services/catalog/user_library_repository.dart';
 import '../../services/logging/app_logger.dart';
 import '../../services/playback/playback_contract.dart';
 import '../../services/playback/playback_labels.dart';
+import '../../services/playback/playback_progress_foundation.dart';
 import '../../services/playback/playback_session.dart';
 import '../../services/security/url_redaction.dart';
 
@@ -23,8 +24,11 @@ class PlayerController extends ChangeNotifier {
     this.favorites,
     this.userLibrary,
     this.onFavoriteChanged,
+    this.progressCoordinator,
+    Duration Function()? progressElapsed,
   }) : playbackAdapter = PlaybackSession(playbackAdapter, logger: logger),
        _logger = logger,
+       _progressElapsed = progressElapsed ?? _monotonicClock(),
        _playbackState = ValueNotifier<PlaybackState>(playbackAdapter.state) {
     _observedRoute = navigationController.currentRoute;
     navigationController.addListener(_handleNavigationChanged);
@@ -46,11 +50,20 @@ class PlayerController extends ChangeNotifier {
         'Public HLS stream used to validate player integration before full catalog wiring.',
   );
 
+  static Duration Function() _monotonicClock() {
+    final clock = Stopwatch()..start();
+    return () => clock.elapsed;
+  }
+
   final PlaybackAdapter playbackAdapter;
   final NavigationController navigationController;
   final AppLogger _logger;
   final FavoriteRepository? favorites;
   final UserLibraryRepository? userLibrary;
+  final PlaybackProgressCoordinator? progressCoordinator;
+  final Duration Function() _progressElapsed;
+  PlaybackProgressSession? _progress;
+  int _progressSeeks = 0;
   LibraryIdentity? _libraryIdentity;
   LibraryIdentity? get libraryIdentity => _libraryIdentity;
   final void Function(String playlistId)? onFavoriteChanged;
@@ -114,6 +127,7 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> open(ContentItem item, {String profileId = 'default'}) async {
     if (_disposed) return;
+    _finishProgress();
     final generation = ++_playbackLoadGeneration;
     final playlistId = item.catalogPlaylistId;
     final itemKey = item.catalogItemKey;
@@ -124,6 +138,10 @@ class PlayerController extends ChangeNotifier {
             profileId: profileId,
             itemKey: itemKey,
           );
+    _progress = progressCoordinator?.begin(
+      type: item.type,
+      identity: _libraryIdentity,
+    );
     _favorite = null;
     _favoriteBusy = false;
     _favoriteLoading = false;
@@ -172,6 +190,7 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> pause() async {
     if (!capabilities.supportsPause) return;
+    _checkpointProgress();
     await _runCommand('playback_pause_failed', playbackAdapter.pause);
   }
 
@@ -181,10 +200,7 @@ class PlayerController extends ChangeNotifier {
     if (target < Duration.zero) target = Duration.zero;
     final duration = _playbackState.value.duration;
     if (duration != null && target > duration) target = duration;
-    await _runCommand(
-      'playback_seek_failed',
-      () => playbackAdapter.seek(target),
-    );
+    await _seek(target);
   }
 
   Future<void> seekTo(Duration target) async {
@@ -192,10 +208,26 @@ class PlayerController extends ChangeNotifier {
     final duration = _playbackState.value.duration;
     if (target < Duration.zero) target = Duration.zero;
     if (duration != null && target > duration) target = duration;
-    await _runCommand(
-      'playback_seek_failed',
-      () => playbackAdapter.seek(target),
-    );
+    await _seek(target);
+  }
+
+  Future<void> _seek(Duration target) async {
+    final progress = _progress;
+    if (progress != null) {
+      _progressSeeks++;
+      progress.seekStarted();
+    }
+    try {
+      await _runCommand(
+        'playback_seek_failed',
+        () => playbackAdapter.seek(target),
+      );
+    } finally {
+      if (progress != null && identical(progress, _progress)) {
+        _progressSeeks--;
+        if (_progressSeeks == 0) progress.seekFinished();
+      }
+    }
   }
 
   Future<void> _loadFavorite(ContentItem item, int generation) async {
@@ -332,13 +364,62 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> close() async {
     if (_disposed) return;
+    _finishProgress();
     _playbackLoadGeneration++;
     _libraryIdentity = null;
     await _stopPlayback();
   }
 
   void _handlePlaybackState(PlaybackState state) {
-    if (!_disposed) _playbackState.value = state;
+    if (_disposed) return;
+    _playbackState.value = state;
+    final progress = _progress;
+    if (progress != null &&
+        state.item?.catalogPlaylistId == progress.identity.playlistId &&
+        state.item?.catalogItemKey == progress.identity.itemKey) {
+      try {
+        _reportProgress(
+          progress.observe(
+            elapsed: _progressElapsed(),
+            position: state.position,
+            duration: state.duration,
+            playing: state.status == PlaybackStatus.playing,
+            buffering: state.isBuffering,
+          ),
+        );
+      } on ArgumentError catch (error) {
+        _logger.error(
+          'playback_checkpoint_invalid_sample',
+          context: {'errorType': error.runtimeType.toString()},
+        );
+      }
+    }
+  }
+
+  void _reportProgress(Future<void> work) {
+    unawaited(
+      work.then<void>(
+        (_) {},
+        onError: (Object error, StackTrace stack) {
+          _logger.error(
+            'playback_checkpoint_failed',
+            context: {'errorType': error.runtimeType.toString()},
+          );
+        },
+      ),
+    );
+  }
+
+  void _checkpointProgress() {
+    final progress = _progress;
+    if (progress != null) _reportProgress(progress.checkpoint());
+  }
+
+  void _finishProgress() {
+    final progress = _progress;
+    _progress = null;
+    _progressSeeks = 0;
+    if (progress != null) _reportProgress(progress.finish());
   }
 
   Future<void> _runCommand(
@@ -393,6 +474,7 @@ class PlayerController extends ChangeNotifier {
         state == AppLifecycleState.paused) {
       if (_isBackgrounded) return;
       _isBackgrounded = true;
+      _checkpointProgress();
       final playback = _playbackState.value;
       final item = playback.item;
       _resumeVodOnForeground =
@@ -450,6 +532,7 @@ class PlayerController extends ChangeNotifier {
   @override
   void dispose() {
     if (_disposed) return;
+    _finishProgress();
     _disposed = true;
     ++_playbackLoadGeneration;
     _libraryIdentity = null;
