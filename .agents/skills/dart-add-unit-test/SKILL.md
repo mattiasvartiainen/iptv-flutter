@@ -1,6 +1,6 @@
 ---
 name: dart-add-unit-test
-description: Write and organize unit tests for functions, methods, and classes using `package:test`. Use when creating new logic or fixing bugs to ensure code remains correct and regression-free.
+description: Write and organize Dart unit tests and Flutter widget tests. Use when adding logic, fixing bugs, testing asynchronous behavior, or validating TV navigation and playback.
 metadata:
   model: models/gemini-3.1-pro-preview
   last_modified: Mon, 03 Aug 2026 21:51:24 GMT
@@ -21,6 +21,25 @@ Organize test files to mirror the `lib` directory structure to maintain predicta
 * Append `_test.dart` to the end of all test file names (e.g., `lib/src/utils.dart` should be tested in `test/src/utils_test.dart`).
 * If writing integration tests, place them in an `integration_test` directory at the root of the package.
 
+## Repository-Specific Testing
+
+* Prefer existing fakes and controlled adapters in `test/support/`; do not add
+  Mockito or code generation unless the task specifically needs them.
+* `testWidgets` runs under FakeAsync. Advance timers with `tester.pump(duration)`;
+  use `runAsync` only for real asynchronous work, not to make fake timers pass.
+* Synchronize concurrency tests on observable gates, completers, or events.
+  Avoid fixed sleeps as proof that another operation reached a particular state.
+* Database work started without awaiting it must tolerate teardown closing the
+  database. Await owned work where the production contract allows it.
+* Run separate Flutter test processes serially on Windows: concurrent invocations
+  can collide while copying `build/native_assets/windows/sqlite3.dll`.
+* For platform flags, imports, or layer changes, run
+  `flutter test test/architecture/architecture_rules_test.dart` early.
+* Run the import benchmark with `flutter test test/benchmark/import_benchmark.dart`,
+  not `dart run`. See the [validation guide](../../../README.md#validation).
+* Test keyboard/remote focus and Back for interactive TV changes. Mock tests do
+  not prove hardware behavior.
+
 ## Writing Tests
 Utilize `package:test` as the standard testing library for Dart applications.
 
@@ -30,7 +49,7 @@ Utilize `package:test` as the standard testing library for Dart applications.
 * Validate outcomes using the `expect()` function alongside matchers (e.g., `equals()`, `isTrue`, `throwsA()`).
 * Write asynchronous tests using standard `async`/`await` syntax. The test runner automatically waits for the `Future` to complete.
 * Manage test setup and teardown using `setUp()` and `tearDown()` callbacks.
-* If testing code that relies on dependency injection, use `package:mockito` alongside `package:test` to generate mock objects, configure fixed scenarios, and verify interactions.
+* Inject existing fakes or small purpose-built test doubles for dependencies.
 
 ## Executing Tests
 Select the appropriate test runner based on the project type and test location.
@@ -77,45 +96,6 @@ void main() {
       final result = await calc.fetchRemoteValue();
       expect(result, isNotNull);
       expect(result, greaterThan(0));
-    });
-  });
-}
-```
-
-### Mocking with Mockito
-Demonstrates configuring a mock object for dependency injection testing.
-
-```dart
-import 'package:test/test.dart';
-import 'package:mockito/mockito.dart';
-import 'package:mockito/annotations.dart';
-import 'package:my_package/api_client.dart';
-import 'package:my_package/data_service.dart';
-
-// Generate the mock using build_runner: dart run build_runner build
-@GenerateNiceMocks([MockSpec<ApiClient>()])
-import 'data_service_test.mocks.dart';
-
-void main() {
-  group('DataService', () {
-    late MockApiClient mockApiClient;
-    late DataService dataService;
-
-    setUp(() {
-      mockApiClient = MockApiClient();
-      dataService = DataService(apiClient: mockApiClient);
-    });
-
-    test('returns parsed data on successful API call', () async {
-      // Configure the mock
-      when(mockApiClient.get('/data')).thenAnswer((_) async => '{"id": 1}');
-
-      // Execute the system under test
-      final result = await dataService.fetchData();
-
-      // Verify outcomes and interactions
-      expect(result.id, equals(1));
-      verify(mockApiClient.get('/data')).called(1);
     });
   });
 }

@@ -4,6 +4,7 @@
 TV-first IPTV app targeting Android (phone and TV), Windows, and LG webOS. Linux desktop is for development/testing. Preserve the current architecture; do not introduce new state-management, DI, or model-generation packages without a concrete need.
 
 ## Start Here
+- Start with the compact [agent navigation index](docs/agent-navigation.md), then read only the relevant references.
 - Before implementation, read [docs/architecture-code-improvements.md](docs/architecture-code-improvements.md) and choose one unblocked work package. Read its touched files and listed skills first.
 - Treat `test/architecture/architecture_rules_test.dart` as the executable source of truth for platform and layer boundaries; update its allowlist when a known exception is removed.
 - For Flutter or Dart work outside a listed work package, check `.agents/skills/` and read only the skill(s) relevant to the task before editing.
@@ -21,6 +22,7 @@ TV-first IPTV app targeting Android (phone and TV), Windows, and LG webOS. Linux
 
 ## Verify
 Run `flutter analyze` and `flutter test` for code changes. The analyzer baseline is clean after WP-0.2. For webOS builds, use `tool/build-webos.sh` from the supported Linux/WSL/DevContainer environment; see the plan and repo docs for platform setup.
+The optional `tool/validate.ps1` runs analysis and architecture tests first, then selected tests or the full suite. See the [validation instructions](README.md#validation).
 
 ## Test/Toolchain Notes
 - `testWidgets` uses FakeAsync: advance time with `tester.pump(duration)`; real delays/timers won't elapse on their own.

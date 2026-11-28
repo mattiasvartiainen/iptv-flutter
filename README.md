@@ -37,6 +37,33 @@ Run Linux safely in the devcontainer:
 bash tool/run-linux.sh
 ```
 
+### Validation
+
+After dependencies are available, run the PowerShell script on Windows or
+with PowerShell 7 (`pwsh`) on Linux:
+
+```powershell
+# Analysis and architecture boundary tests.
+./tool/validate.ps1
+
+# Add selected tests; paths can be files or directories.
+./tool/validate.ps1 -Tests test/services/playback/playback_session_test.dart
+
+# Required full-suite verification for code changes.
+./tool/validate.ps1 -Full
+
+# Optionally check formatting of the files you changed.
+./tool/validate.ps1 -Full -FormatPaths lib/features/player/player_controller.dart
+```
+
+The script uses `--no-pub`; if dependencies are missing, run `flutter pub get`
+first. `-Full` and `-Tests` are mutually exclusive. The script holds an
+exclusive workspace lock so its own invocations do not overlap; it cannot
+prevent a separately launched Flutter command from running concurrently.
+Run other Flutter test commands serially on Windows to avoid native-asset
+copy collisions. Analysis and architecture tests alone do not replace the full
+suite or target-device validation.
+
 Build Linux release:
 
 ```bash
