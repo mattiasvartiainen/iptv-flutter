@@ -175,6 +175,7 @@ final class WebOsProfile extends _PlatformProfile {
           primaryInput: PrimaryInput.remote,
           hasHardwareBack: false,
           supportsHover: false,
+          supportsLocalPlaylistPairing: true,
         ),
       );
 

@@ -6,9 +6,11 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/app/navigation/navigation_controller.dart';
 import 'package:iptv_flutter/features/settings/widgets/playlist_editor_dialog.dart';
 import 'package:iptv_flutter/features/settings/widgets/playlist_error_details.dart';
+import 'package:iptv_flutter/features/settings/widgets/playlist_pairing_dialog.dart';
 import 'package:iptv_flutter/features/settings/widgets/playlist_section.dart';
 import 'package:iptv_flutter/services/catalog/catalog_repository.dart';
 import 'package:iptv_flutter/services/settings/settings_repository.dart';
+import 'package:iptv_flutter/services/sources/playlist_pairing_server.dart';
 import 'package:iptv_flutter/services/sources/source_contracts.dart';
 import 'package:iptv_flutter/services/sources/source_verifier.dart';
 import 'package:iptv_flutter/state/app_preferences_controller.dart';
@@ -25,6 +27,90 @@ const _verified = XtreamAuthResult(
 );
 
 void main() {
+  testWidgets('phone pairing requires TV confirmation before saving', (
+    tester,
+  ) async {
+    final fixture = _Fixture();
+    final pairing = _Pairing();
+    addTearDown(fixture.dispose);
+    addTearDown(pairing.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showPlaylistPairing(
+                context,
+                controller: fixture.playlists,
+                pairingService: pairing,
+              ),
+              child: const Text('Pair with phone'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await _tap(tester, find.text('Pair with phone'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('playlist-pairing-qr')), findsOneWidget);
+
+    pairing.pending.complete(
+      const PlaylistSourceConfig.xtream(
+        name: 'Living room',
+        server: 'https://provider.test',
+        username: 'private-user',
+        password: 'private-pass',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Add "Living room"?'), findsOneWidget);
+    expect(find.text('Source: provider.test'), findsOneWidget);
+    _expectSafeStatus(tester);
+    expect(fixture.settings.saved, isEmpty);
+    final add = find.widgetWithText(FilledButton, 'Add playlist');
+    expect(tester.widget<FilledButton>(add).focusNode!.hasFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+
+    expect(fixture.settings.saved.single.username, 'private-user');
+    expect(fixture.settings.saved.single.password, 'private-pass');
+    expect(fixture.catalog.loads, 0);
+    expect(pairing.closed, isTrue);
+  });
+
+  testWidgets('cancelling phone pairing discards its pending submission', (
+    tester,
+  ) async {
+    final fixture = _Fixture();
+    final pairing = _Pairing();
+    addTearDown(fixture.dispose);
+    addTearDown(pairing.close);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              onPressed: () => showPlaylistPairing(
+                context,
+                controller: fixture.playlists,
+                pairingService: pairing,
+              ),
+              child: const Text('Pair with phone'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await _tap(tester, find.text('Pair with phone'));
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('Cancel'));
+    await tester.pumpAndSettle();
+
+    expect(pairing.closed, isTrue);
+    expect(fixture.settings.saved, isEmpty);
+  });
+
   for (final verbose in [false, true]) {
     for (final editing in [false, true]) {
       testWidgets('save diagnostics verbose=$verbose editing=$editing', (
@@ -518,6 +604,22 @@ class _Fixture {
     preferences.dispose();
     view.dispose();
     navigation.dispose();
+  }
+}
+
+class _Pairing implements PlaylistPairingService {
+  final pending = Completer<PlaylistSourceConfig>();
+  bool closed = false;
+
+  @override
+  Future<PlaylistPairingSession> start() async => PlaylistPairingSession(
+    addresses: [Uri.parse('http://192.168.1.25:43210/pair/test-token')],
+    submission: pending.future,
+  );
+
+  @override
+  Future<void> close() async {
+    closed = true;
   }
 }
 

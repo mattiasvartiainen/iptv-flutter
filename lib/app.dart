@@ -157,6 +157,7 @@ class _IptvAppState extends State<IptvApp> {
             appController: controller,
             playerController: widget.dependencies.playerController,
             playlistsController: widget.dependencies.playlistsController,
+            playlistPairingService: widget.dependencies.playlistPairingService,
             preferencesController: widget.dependencies.preferencesController,
             telemetryController: widget.dependencies.telemetryController,
             navigationController: controller.navigationController,

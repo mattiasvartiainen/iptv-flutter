@@ -5,6 +5,7 @@ import '../../features/player/player_controller.dart';
 import '../../services/catalog/catalog_query.dart';
 import '../../services/metadata/movie_metadata.dart';
 import '../../services/metadata/series_metadata.dart';
+import '../../services/sources/playlist_pairing_server.dart';
 import '../../state/app_controller.dart';
 import '../../state/app_preferences_controller.dart';
 import '../../state/playlists_controller.dart';
@@ -16,6 +17,7 @@ class AppScope extends InheritedWidget {
     required this.appController,
     required this.playerController,
     required this.playlistsController,
+    this.playlistPairingService,
     required this.preferencesController,
     required this.navigationController,
     this.telemetryController,
@@ -27,6 +29,7 @@ class AppScope extends InheritedWidget {
   final AppController appController;
   final PlayerController playerController;
   final PlaylistsController playlistsController;
+  final PlaylistPairingService? playlistPairingService;
   final AppPreferencesController preferencesController;
   final NavigationController navigationController;
   final TelemetryController? telemetryController;
@@ -72,6 +75,10 @@ class AppScope extends InheritedWidget {
   static PlaylistsController playlistsControllerOf(BuildContext context) =>
       _scopeOf(context).playlistsController;
 
+  static PlaylistPairingService? playlistPairingServiceOf(
+    BuildContext context,
+  ) => _scopeOf(context).playlistPairingService;
+
   static AppPreferencesController preferencesControllerOf(
     BuildContext context,
   ) => _scopeOf(context).preferencesController;
@@ -93,6 +100,7 @@ class AppScope extends InheritedWidget {
       appController != oldWidget.appController ||
       playerController != oldWidget.playerController ||
       playlistsController != oldWidget.playlistsController ||
+      playlistPairingService != oldWidget.playlistPairingService ||
       preferencesController != oldWidget.preferencesController ||
       navigationController != oldWidget.navigationController ||
       movieMetadataRepository != oldWidget.movieMetadataRepository ||

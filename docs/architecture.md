@@ -207,6 +207,13 @@ interfaces. Split persistence by sensitivity:
 
 - **Credential-bearing playlist URLs:** behind `PlaylistSecretStore`, selected
   by the platform profile. Never put them in logs, UI, analytics or plaintext preferences.
+- **Phone-assisted playlist setup:** webOS can expose a five-minute, one-use
+  pairing link over a local IPv4 listener. The QR contains only the TV address
+  and random token; playlist credentials are posted directly from the phone and
+  remain in memory until the TV confirms. Transport is unencrypted HTTP and is
+  intended only for a trusted home network. Saving still uses
+  `PlaylistsController` and `PlaylistSecretStore`; pairing does not import the
+  catalog automatically. The link closes when the dialog ends or expires.
 - **Settings/source configuration:** `SettingsRepository`; production uses the
   injected SQLite database and secret store. Separate telemetry settings also
   use an injected store with secrets kept behind the secret-store interface.

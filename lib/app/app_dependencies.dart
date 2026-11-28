@@ -19,6 +19,7 @@ import '../services/playback/playback_progress_foundation.dart';
 import '../services/security/url_redaction.dart';
 import '../services/settings/app_preferences.dart';
 import '../services/settings/settings_repository.dart';
+import '../services/sources/playlist_pairing_server.dart';
 import '../services/storage/database_adapter.dart';
 import '../services/telemetry/app_telemetry.dart';
 import '../services/telemetry/otlp_app_telemetry.dart';
@@ -39,6 +40,7 @@ class AppDependencies {
     required this.appController,
     required this.playerController,
     required this.playlistsController,
+    required this.playlistPairingService,
     required this.preferencesController,
     required this.logger,
     this.movieMetadataRepository,
@@ -133,6 +135,10 @@ class AppDependencies {
       preferencesController: preferencesController,
       logger: logger,
     );
+    final playlistPairingService =
+        profile.capabilities.supportsLocalPlaylistPairing
+        ? LocalPlaylistPairingServer()
+        : null;
     final appController = AppController(
       logger: logger,
       catalogView: catalogView,
@@ -168,6 +174,7 @@ class AppDependencies {
       appController: appController,
       playerController: playerController,
       playlistsController: playlistsController,
+      playlistPairingService: playlistPairingService,
       preferencesController: preferencesController,
       logger: logger,
       telemetryController: telemetryController,
@@ -191,6 +198,7 @@ class AppDependencies {
     AppLogger logger = const DebugAppLogger(),
     MovieMetadataRepository? movieMetadataRepository,
     SeriesMetadataRepository? seriesMetadataRepository,
+    PlaylistPairingService? playlistPairingService,
     PlatformCapabilities capabilities = const PlatformCapabilities(
       primaryInput: PrimaryInput.touch,
       hasHardwareBack: true,
@@ -201,6 +209,7 @@ class AppDependencies {
     appController: appController,
     playerController: playerController,
     playlistsController: playlistsController,
+    playlistPairingService: playlistPairingService,
     preferencesController: preferencesController,
     logger: logger,
     movieMetadataRepository: movieMetadataRepository,
@@ -217,6 +226,7 @@ class AppDependencies {
   final AppController appController;
   final PlayerController playerController;
   final PlaylistsController playlistsController;
+  final PlaylistPairingService? playlistPairingService;
   final AppPreferencesController preferencesController;
   final AppLogger logger;
   final MovieMetadataRepository? movieMetadataRepository;
@@ -262,6 +272,7 @@ class AppDependencies {
   }
 
   Future<void> _disposeOwnedResources() async {
+    await playlistPairingService?.close();
     playerController.dispose();
     try {
       await playerController.disposalComplete;

@@ -66,6 +66,8 @@ void main() {
     expect(windows.capabilities.supportsHover, isTrue);
     expect(webOs.capabilities.primaryInput, PrimaryInput.remote);
     expect(webOs.capabilities.isRemoteFirst, isTrue);
+    expect(webOs.capabilities.supportsLocalPlaylistPairing, isTrue);
+    expect(windows.capabilities.supportsLocalPlaylistPairing, isFalse);
   });
 
   test('profiles resolve playback backend by target platform', () {
