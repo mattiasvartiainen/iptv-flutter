@@ -68,7 +68,7 @@ void main() {
     expect(webOs.capabilities.isRemoteFirst, isTrue);
     expect(webOs.capabilities.supportsLocalPlaylistPairing, isTrue);
     expect(windows.capabilities.supportsLocalPlaylistPairing, isFalse);
-    expect(webOs.capabilities.remoteUiScale, 1.35);
+    expect(webOs.capabilities.remoteUiScale, 1.5);
     expect(windows.capabilities.remoteUiScale, 1);
   });
 

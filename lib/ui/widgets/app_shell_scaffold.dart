@@ -454,33 +454,57 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
       },
       destinations: [
         NavigationRailDestination(
-          icon: Icon(Icons.home_outlined),
-          selectedIcon: Icon(Icons.home),
-          label: Text('Home', key: _railLabelKeys[0]),
+          icon: Icon(Icons.home_outlined, size: 24 * remoteScale),
+          selectedIcon: Icon(Icons.home, size: 24 * remoteScale),
+          label: Text(
+            'Home',
+            key: _railLabelKeys[0],
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
         ),
         NavigationRailDestination(
-          icon: Icon(Icons.live_tv_outlined),
-          selectedIcon: Icon(Icons.live_tv),
-          label: Text('Live', key: _railLabelKeys[1]),
+          icon: Icon(Icons.live_tv_outlined, size: 24 * remoteScale),
+          selectedIcon: Icon(Icons.live_tv, size: 24 * remoteScale),
+          label: Text(
+            'Live',
+            key: _railLabelKeys[1],
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
         ),
         NavigationRailDestination(
-          icon: Icon(Icons.movie_outlined),
-          selectedIcon: Icon(Icons.movie),
-          label: Text('Movies', key: _railLabelKeys[2]),
+          icon: Icon(Icons.movie_outlined, size: 24 * remoteScale),
+          selectedIcon: Icon(Icons.movie, size: 24 * remoteScale),
+          label: Text(
+            'Movies',
+            key: _railLabelKeys[2],
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
         ),
         NavigationRailDestination(
-          icon: Icon(Icons.tv_outlined),
-          selectedIcon: Icon(Icons.tv),
-          label: Text('Series', key: _railLabelKeys[3]),
+          icon: Icon(Icons.tv_outlined, size: 24 * remoteScale),
+          selectedIcon: Icon(Icons.tv, size: 24 * remoteScale),
+          label: Text(
+            'Series',
+            key: _railLabelKeys[3],
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
         ),
         NavigationRailDestination(
-          icon: Icon(Icons.search),
-          label: Text('Search', key: _railLabelKeys[4]),
+          icon: Icon(Icons.search, size: 24 * remoteScale),
+          label: Text(
+            'Search',
+            key: _railLabelKeys[4],
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
         ),
         NavigationRailDestination(
-          icon: Icon(Icons.settings_outlined),
-          selectedIcon: Icon(Icons.settings),
-          label: Text('Settings', key: _railLabelKeys[5]),
+          icon: Icon(Icons.settings_outlined, size: 24 * remoteScale),
+          selectedIcon: Icon(Icons.settings, size: 24 * remoteScale),
+          label: Text(
+            'Settings',
+            key: _railLabelKeys[5],
+            style: Theme.of(context).textTheme.labelLarge,
+          ),
         ),
       ],
     );

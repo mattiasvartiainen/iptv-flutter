@@ -142,6 +142,7 @@ class _CompactGroupSelectorState extends State<_CompactGroupSelector> {
   @override
   Widget build(BuildContext context) {
     final view = widget.view;
+    final remoteScale = AppEnvironment.maybeOf(context)?.remoteUiScale ?? 1.0;
     final error = view.groupsFailure;
     if (error != null) {
       return TextButton.icon(
@@ -187,7 +188,10 @@ class _CompactGroupSelectorState extends State<_CompactGroupSelector> {
               child: TextButton.icon(
                 focusNode: _focus,
                 onPressed: _toggleExpanded,
-                icon: Icon(_expanded ? Icons.close : Icons.filter_list),
+                icon: Icon(
+                  _expanded ? Icons.close : Icons.filter_list,
+                  size: 24 * remoteScale,
+                ),
                 label: Text(
                   'Groups: ${view.favoriteGroupSelected ? 'Favourites' : selected?.title ?? (view.awaitingGroupSelection ? 'Choose a group' : 'All groups')}',
                   maxLines: 1,
@@ -232,6 +236,7 @@ class _CompactGroupSelectorState extends State<_CompactGroupSelector> {
                               : group?.title ?? 'All groups',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
+                          style: Theme.of(context).textTheme.bodyLarge,
                         ),
                         onTap: () {
                           setState(() => _expanded = false);
@@ -362,11 +367,15 @@ class _GroupChoice extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ListTile(
     selected: selected,
-    dense: true,
-    title: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+    title: Text(
+      label,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+      style: Theme.of(context).textTheme.bodyLarge,
+    ),
     trailing: count == null
         ? null
-        : Text('$count', style: Theme.of(context).textTheme.labelSmall),
+        : Text('$count', style: Theme.of(context).textTheme.labelMedium),
     onTap: onTap,
   );
 }

@@ -42,13 +42,13 @@ void main() {
   test(
     'webOS remote scale enlarges targets and icons without changing desktop',
     () {
-      final webOs = AppTheme.dark(remoteFirst: true, remoteUiScale: 1.35);
+      final webOs = AppTheme.dark(remoteFirst: true, remoteUiScale: 1.5);
       final desktop = AppTheme.dark(remoteFirst: true);
 
       final webOsSize = webOs.filledButtonTheme.style?.minimumSize?.resolve({});
-      expect(webOsSize?.width, closeTo(75.6, 0.001));
-      expect(webOsSize?.height, closeTo(75.6, 0.001));
-      expect(webOs.iconTheme.size, closeTo(32.4, 0.001));
+      expect(webOsSize?.width, closeTo(84, 0.001));
+      expect(webOsSize?.height, closeTo(84, 0.001));
+      expect(webOs.iconTheme.size, closeTo(36, 0.001));
       expect(
         desktop.filledButtonTheme.style?.minimumSize?.resolve({}),
         const Size(56, 56),
