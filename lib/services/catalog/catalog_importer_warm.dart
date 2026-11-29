@@ -12,7 +12,10 @@ extension _CatalogImporterWarm on CatalogImporter {
       playlistUrl: playlistUrl,
       reporter: reporter,
     ),
-    attributes: const {'import.path': 'warm'},
+    attributes: {
+      'import.path': 'warm',
+      'sourceKind': sourceKindForImportUrl(playlistUrl),
+    },
   );
 
   Future<CatalogImportResult> _importWarmBody({
@@ -177,6 +180,8 @@ extension _CatalogImporterWarm on CatalogImporter {
         attributes: {
           'playlistId': playlistId,
           'importSessionId': sessionId,
+          'importPath': 'warm',
+          'sourceKind': sourceKindForImportUrl(playlistUrl),
           'new': newCount,
           'changed': changedCount,
           'moved': movedCount,
@@ -185,6 +190,8 @@ extension _CatalogImporterWarm on CatalogImporter {
           'bytes': result.bytesReceived,
           'accepted': reconciliation.itemCount,
           'parsed': result.itemsParsed,
+          'bodyHash': result.bodyHash,
+          'elapsedMs': totalStopwatch.elapsedMilliseconds,
         },
       );
       reporter.emit(
@@ -556,22 +563,18 @@ WHERE playlist_id = ? AND series_key IN (
       where: 'id = ?',
       whereArgs: [playlistId],
     );
-    await _telemetry.measure(
-      'db.import.cleanup',
-      () async {
-        await txn.delete(
-          'import_rows',
-          where: 'import_id = ?',
-          whereArgs: [sessionId],
-        );
-        await txn.delete(
-          'import_seen',
-          where: 'import_id = ?',
-          whereArgs: [sessionId],
-        );
-      },
-      attributes: const {'db.system': 'sqlite', 'import.path': 'warm'},
-    );
+    await _telemetry.measure('db.import.cleanup', () async {
+      await txn.delete(
+        'import_rows',
+        where: 'import_id = ?',
+        whereArgs: [sessionId],
+      );
+      await txn.delete(
+        'import_seen',
+        where: 'import_id = ?',
+        whereArgs: [sessionId],
+      );
+    }, attributes: const {'db.system': 'sqlite', 'import.path': 'warm'});
     return (
       itemCount: itemCount,
       groupCount: groupCount,

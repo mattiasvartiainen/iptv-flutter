@@ -9,7 +9,8 @@ TV-first IPTV app targeting Android (phone and TV), Windows, and LG webOS. Linux
 - Treat `test/architecture/architecture_rules_test.dart` as the executable source of truth for platform and layer boundaries; update its allowlist when a known exception is removed.
 - For Flutter or Dart work outside a listed work package, check `.agents/skills/` and read only the skill(s) relevant to the task before editing.
 - Check [docs/decisions.md](docs/decisions.md) before making a choice reserved for a human. Record completed work in the plan's status table.
-- Use [docs/architecture.md](docs/architecture.md) for current architecture intent and [docs/catalog-import-and-browsing-redesign.md](docs/catalog-import-and-browsing-redesign.md) plus [docs/implementation-steps-2026-09-28.md](docs/implementation-steps-2026-09-28.md) for the catalog v9 pipeline.
+- Use [docs/architecture.md](docs/architecture.md) for current architecture intent, [docs/playlist-import-and-storage.md](docs/playlist-import-and-storage.md) for the code-correlated playlist/import/storage reference, and [docs/playlist-import-performance-implementation.md](docs/playlist-import-performance-implementation.md) for the staged performance implementation plan.
+- For import work, the source and migrations are master. Consult [docs/catalog-import-and-browsing-redesign.md](docs/catalog-import-and-browsing-redesign.md) and [docs/implementation-steps-2026-09-28.md](docs/implementation-steps-2026-09-28.md) for lineage only, not as current findings.
 
 ## Non-negotiable Rules
 - Keep platform detection and platform-specific implementation selection inside `lib/platform/` (until that package exists, don't add new scattered platform checks). Shared UI chooses layouts from constraints and available input, not OS names.

@@ -20,6 +20,12 @@ approved plans and historical evidence.
 
 ## Active plans and engineering references
 
+- [Playlist import and storage](playlist-import-and-storage.md): code-correlated
+  reference for the current download, parser, isolate, SQLite and recovery pipeline.
+  Source and migrations are authoritative; older import plans are lineage.
+- [Playlist import performance implementation](playlist-import-performance-implementation.md):
+  reviewable overview and staged work packages for measurement, short-circuits,
+  staging, atomic publication and direct Xtream strategies.
 - [Xtream and metadata](xtream-and-metadata-implementation-plan.md): mixed
   implemented/planned scope; its status and work packages distinguish them.
 - [Design evolution](design-evolution-implementation-plan.md): selected

@@ -192,11 +192,18 @@ class OtlpAppTelemetry extends AppTelemetry {
     'http.request.method',
     'http.response.status_code',
     'import.kind',
+    'import.path',
     'new',
     'changed',
     'moved',
     'removed',
     'elapsedMs',
+    'sourceKind',
+    'importPath',
+    'bodyHash',
+    'itemsParsed',
+    'itemsRejected',
+    'bytesTotal',
   };
 
   otel.Attributes _attributes(Map<String, Object?> attributes) =>
@@ -250,7 +257,8 @@ class OtlpAppTelemetry extends AppTelemetry {
         span?.end();
       } catch (_) {}
       try {
-        final dimensions = otel.OTel.attributesFromMap({
+        final dimensions = _attributes({
+          ...attributes,
           'operation': safeText(operation),
           'outcome': outcome,
         });

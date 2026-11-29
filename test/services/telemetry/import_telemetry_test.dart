@@ -167,7 +167,14 @@ void main() {
           .where((event) => event.$1 == 'playlist.import.counts')
           .toList();
       expect(counts.first.$2['new'], 24);
+      expect(counts.first.$2['sourceKind'], 'm3u');
+      expect(counts.first.$2['importPath'], 'cold');
+      expect(counts.first.$2['bodyHash'], isA<int>());
+      expect(counts.first.$2['elapsedMs'], greaterThanOrEqualTo(0));
       expect(counts[1].$2['moved'], greaterThan(0));
+      expect(counts[1].$2['sourceKind'], 'm3u');
+      expect(counts[1].$2['importPath'], 'warm');
+      expect(counts[1].$2['bodyHash'], isA<int>());
       expect(counts.last.$2['changed'], removed.changedCount);
       expect(counts.last.$2['removed'], 4);
       expect(counts.every((event) => (event.$2['bytes']! as int) > 0), isTrue);

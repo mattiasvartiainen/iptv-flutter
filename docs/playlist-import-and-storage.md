@@ -1,0 +1,415 @@
+# Playlist Import, Parsing and Storage
+
+**Status:** code-correlated implementation reference.
+
+This document describes the current playlist/import/catalog pipeline as implemented by the Dart and SQLite source in this repository. When older plans, benchmarks, or prose disagree with the code, the code and migration/tests are authoritative.
+
+Related documents:
+
+- [Playlist import performance implementation plan](playlist-import-performance-implementation.md)
+- [Current architecture](architecture.md)
+- [Import performance measurements](import-performance.md)
+- [Catalog import and browsing redesign](catalog-import-and-browsing-redesign.md)
+- [Append-only storage migrations](../lib/services/storage/storage_migrations.dart)
+- [OTLP telemetry](telemetry.md)
+
+## 1. Executive summary
+
+The current pipeline is already isolate-based and streaming:
+
+```text
+Configured M3U/Xtream source
+  -> PlaylistsController resolves credentials/URL
+  -> CatalogSyncService decides cache-first versus network refresh
+  -> CatalogImportWorker downloads and parses in a separate Dart isolate
+  -> CatalogImporter receives bounded key batches and full-row batches
+  -> SQLite writes scratch rows and reconciles the catalog
+  -> CatalogSearchIndexer builds FTS in bounded background batches
+  -> CatalogQueryService pages results for UI features
+```
+
+There are two main import modes:
+
+- **Cold:** no `items` exist for the playlist. The worker streams every accepted row directly into live `items`, `groups`, and FTS queue rows in short transactions.
+- **Warm:** an existing catalog exists. Each batch is compared with existing `item_key`, `content_hash`, and `ord` values. Only new/changed rows are staged as full rows. All seen keys are staged as seen. A final set-based transaction reconciles groups, items, removals, moved ordinals and derived series.
+
+The previous warm catalog remains available while a warm import is running. Scratch `import_rows` and `import_seen` rows are cleaned on success or cancellation. Recovery marks abandoned sessions and cleans cold/warm scratch state at startup.
+
+## 2. Implemented source flow
+
+### 2.1 Source configuration
+
+`lib/services/settings/settings_repository.dart` owns source configuration:
+
+- `PlaylistSourceKind.url`: direct M3U/M3U8 URL.
+- `PlaylistSourceKind.xtream`: server, username and password.
+- Xtream currently resolves to a combined M3U URL:
+
+```text
+{normalized-server}/get.php
+  ?username=...
+  &password=...
+  &type=m3u_plus
+  &output=m3u8
+```
+
+The plain source URL is resolved in the settings repository. Credentials remain behind `PlaylistSecretStore` and must not enter URLs/logs/OTLP attributes.
+
+Xtream metadata is a separate lazy provider path. Movie and series metadata APIs do not currently participate in the primary catalog import.
+
+### 2.2 Sync policy
+
+`lib/services/catalog/catalog_sync_service.dart` decides whether to import:
+
+1. Resolve or create the playlist ID.
+2. Count existing items.
+3. If the cache-only policy is active, return cached rows without network work.
+4. If cache-first and the catalog is populated, check refresh settings and `next_refresh_at`.
+5. A populated catalog without refresh settings or with an overdue refresh continues to network import.
+6. Manual refresh still reaches the importer.
+7. The search index is paused during import and resumed afterward.
+
+Refresh scheduling currently uses `playlist_settings.refresh_enabled`, `refresh_mode`, and `next_refresh_at`. The schema columns for conditional download metadata exist, but the worker does not currently send `If-None-Match` or `If-Modified-Since` and does not implement HTTP `304` as a catalogue short-circuit.
+
+The playlist's body metadata is stored after a completed warm import:
+
+- `source_content_hash`
+- `source_content_length`
+- `source_etag`
+- `source_last_modified`
+- `last_checked_at`
+- `last_changed_at`
+
+For cold imports, the schema stores some session and result data but the warm `playlists` snapshot fields are not updated in the same code path.
+
+### 2.3 UI/controller progress
+
+`lib/state/playlists_controller.dart` owns user-visible refresh state and friendly errors.
+
+It reports:
+
+- root import started/succeeded/failed events;
+- the current `CatalogImportProgress` callback only when verbose refresh information is enabled;
+- callback throttling of roughly 200 ms;
+- active issue and status transitions;
+- cancellation through `CatalogRepository.cancelImport`.
+
+`CatalogImportCoordinator`:
+
+- deduplicates concurrent imports for the same playlist;
+- gives subscribers one shared job;
+- exposes download, parsing, import, indexing and terminal phases;
+- invokes cancellation callbacks;
+- exports throttled progress heartbeats and completion events to OTLP when configured.
+
+The UI may display download bytes and parsed/items counts while importing. The counts are estimates or phase-specific results, not a promise that every count has completed durable publication.
+
+## 3. Worker download and parsing
+
+### 3.1 Worker lifecycle
+
+`lib/services/catalog/catalog_import_worker.dart` starts an isolate and communicates by `SendPort`/`ReceivePort`.
+
+Worker responsibilities:
+
+- construct a 1,000-row batch target;
+- create the HTTP client;
+- set User-Agent and Accept headers;
+- apply connection, request and idle timeout behavior configured by the HTTP constants;
+- decode UTF-8 streaming response chunks;
+- incrementally hash the received text;
+- feed text slices to `M3uStreamingParser`;
+- classify and normalize rows;
+- send key batches to the main isolate;
+- wait for selected row indices;
+- send only selected full rows;
+- wait for acknowledgement before advancing;
+- cancel immediately by killing the isolate and closing ports.
+
+The worker is responsible for parsing CPU, so the current production path no longer performs a single synchronous whole-playlist `M3uParser.parse()` call on the UI isolate.
+
+### 3.2 Streaming parser behavior
+
+`lib/services/catalog/m3u_parser.dart` and `M3uStreamingParser` consume incremental text.
+
+Implemented characteristics:
+
+- line scanning instead of materializing a list of every source line;
+- `#EXTINF` metadata followed by stream URL as one record;
+- quoted comma handling for the title separator;
+- retained metadata limited to `tvg-id`, `tvg-name`, `tvg-chno`, `xui-id`, `type`, and `content-type`;
+- relative URLs resolved against the playlist source URL;
+- absolute schemes detected without a full `Uri` parse on the common path;
+- live versus VOD/episode classification by hints and Xtream URL paths;
+- rejected invalid title/URL records;
+- duplicate URL occurrence tracking for stable identity.
+
+Current parser identity inputs are the source namespace, stream URL, title and duplicate occurrence. The catalog key is a 64-bit item key rather than the user's stream URL.
+
+`lib/services/catalog/catalog_hash.dart` derives:
+
+- a stable `item_key`;
+- a 64-bit `content_hash` for import comparisons;
+- a 64-bit `series_key` for episode-derived series.
+
+The content hash covers catalog fields relevant to a refresh. `ord` is tracked separately so moves can be detected without forcing a content update.
+
+### 3.3 Network and cancellation
+
+The worker reports:
+
+- HTTP status;
+- response content length;
+- ETag;
+- Last-Modified;
+- bytes received;
+- parsed item count;
+- items rejected;
+- duplicate URL count;
+- body hash;
+- network and worker diagnostics.
+
+Credential-bearing URL and native error text are redacted before telemetry. `CatalogImportWorkerException` retains sanitized network diagnostics and a redacted stack context.
+
+Cancellation kills the worker isolate, completes cancellation state, and cleans import scratch state. A cancellation that reaches SQL cleanup is marked `cancelled` rather than `failed`.
+
+## 4. Cold import behavior
+
+A cold import is selected when `items` contains no rows for the playlist ID.
+
+### 4.1 Writes
+
+`CatalogImporter._importColdBody()`:
+
+1. Verifies that existing item count is still zero.
+2. Inserts an `import_sessions` row with tier `cold_import` and state `running`.
+3. Starts the worker with every batch index selected.
+4. For each row batch, runs a short SQL transaction through `_insertBatch()`.
+5. In each batch transaction:
+   - inserts missing groups;
+   - fetches their IDs;
+   - inserts up to 40 rows per multi-row SQL statement;
+   - queues FTS upsert entries for item IDs.
+6. Updates accepted/parsed/session progress at a bounded rate.
+7. Finalizes group counts and derives `series_v8` rows in one transaction.
+8. Marks the session `done` and notifies indexing.
+
+Cold import writes catalog rows while download/parsing continues. This is visible browsing state: during a new import, the partial catalog is not independently publishable from a previous catalog because there was no previous catalog for this playlist.
+
+### 4.2 Failure or cancellation
+
+If a cold import fails or is cancelled, `_cleanupFailedColdImport()` deletes:
+
+- FTS queue rows for the playlist;
+- live `items`;
+- `series_v8`;
+- `groups`.
+
+It then marks the import session `cancelled` or `failed` and records redacted byte/item/error fields.
+
+Startup recovery also deletes the cold catalog and import scratch rows for abandoned sessions.
+
+This protection is reliable for playlists with no previous catalog, but it is not staged as a separate cold generation. A process can leave partially inserted rows until recovery; recovery removes them rather than publishing them.
+
+## 5. Warm import behavior
+
+A warm import is selected when `items` contains at least one row for the playlist ID.
+
+### 5.1 Per-batch diff
+
+For every 1,000-row key batch:
+
+1. The worker sends `itemKey`, `contentHash`, and `ord` arrays.
+2. The main isolate queries existing rows in chunks of 400 keys.
+3. It compares:
+   - missing key -> new;
+   - existing hash differs -> changed;
+   - existing ordinal differs -> moved;
+   - equal hash and ordinal -> unchanged.
+4. It inserts every seen key into `import_seen` with an optional new ordinal.
+5. It asks the worker to send full rows only for new or changed items.
+
+This avoids sending unchanged full row payloads, but it still has database round trips for every parsed batch.
+
+### 5.2 Staging
+
+Changed/full rows are inserted into `import_rows` in transactions. `import_seen` remains the set of keys that appeared in the incoming source. Staging and reconciliation are isolated by `import_id`.
+
+The scratch schema is:
+
+- `import_rows(import_id, item_key, content_hash, ord, kind, group_kind, group_title, title, sort_title, stream_url, logo_url, tvg_id, tvg_name, tvg_chno, xui_id, series_key, series_title, season_number, episode_number)`;
+- `import_seen(import_id, item_key, new_ord)`;
+- `import_sessions`.
+
+Both staging tables use `WITHOUT ROWID` and compound primary keys where appropriate.
+
+### 5.3 Final reconciliation
+
+After download and parsing finish, `_finalizeWarmImport()` runs one SQLite transaction:
+
+1. Mark the session `reconciling`.
+2. Count and classify removed rows.
+3. Determine whether episode/series derivation must rebuild.
+4. Insert/update groups from `import_rows`.
+5. Queue FTS upserts for staged rows.
+6. Queue FTS deletes for removed rows when no item was rejected.
+7. Upsert staged items.
+8. Queue FTS upserts for newly assigned item IDs.
+9. Apply changed ordinals from `import_seen`.
+10. Delete items absent from `import_seen` when no items were rejected.
+11. Recount and reorder groups.
+12. Rebuild `series_v8` if episode changes exist, or update moved series ordinals.
+13. Mark the session `done`.
+14. Store body and response metadata on `playlists`.
+15. Delete scratch `import_rows` and `import_seen`.
+
+If the source contains any rejected rows, reconciliation deliberately skips removals and stale deletion. This avoids replacing a valid catalog with a partial result from a malformed/truncated playlist.
+
+Warm reconciliation is set-based SQL and does not contain a per-row savepoint fallback. Generic fallback and silent slow-path behavior have been removed from this pipeline.
+
+### 5.4 Warm interruption
+
+On an application kill or startup recovery:
+
+- old live `items` remain unchanged;
+- warm `import_rows` and `import_seen` are deleted;
+- the import session becomes `aborted`;
+- no `playlists.source_content_*` snapshot is committed unless warm reconciliation completed;
+- FTS queue entries created before the interrupted reconciliation may remain, and search indexing can resume them.
+
+Cancelled warm imports clean the same scratch rows and mark `cancelled`.
+
+## 6. SQLite catalog model
+
+The v9 migration creates the live catalog:
+
+- `groups`: playlist, kind, title, sort title, ordinal and item count;
+- `items`: integer row ID, playlist, 64-bit item key, content hash, ordinal, kind, group, title, URLs and optional series/episode fields;
+- `series_v8`: derived series by 64-bit series key;
+- `items_fts_queue`: pending external FTS operations;
+- `import_sessions`, `import_rows`, `import_seen`: import state and scratch data;
+- favorites, playback progress and watch-history tables keyed independently by profile/playlist/item identity.
+
+Catalog browsing is paged through `CatalogQueryService` and `SqliteCatalogQueryService`. UI state does not load a production playlist into memory.
+
+`items_fts_queue` is drained by `SqliteCatalogSearchIndexer` in transactions of 2,000 rows. Queue and live item operations are paused during playlist reconciliation to reduce writer competition. FTS remains background work after the catalog is published.
+
+Database configuration:
+
+- foreign keys enabled;
+- `PRAGMA synchronous = NORMAL`;
+- `PRAGMA cache_size = -8000` (8 MiB); 
+- WAL deliberately disabled because the import benchmark showed a severe regression;
+- SQLite transactions are scoped to short batches or final reconciliation.
+
+## 7. Xtream behavior
+
+Xtream source configuration still uses its resolved `{server}/get.php` M3U URL for the primary playlist import. The current implementation does not separately download `/player_api.php?action=get_live_streams`, VOD streams and series categories for catalog import.
+
+Implemented Xtream behavior:
+
+- source verification and credential storage;
+- M3U URL resolution for bulk import;
+- lazy movie metadata through the Xtream API;
+- lazy series metadata and episode membership;
+- provider metadata caching in separate append-only migrations;
+- provider metadata excluded from primary catalog import reconciliation.
+
+A future direct Xtream importer would need to use category APIs and stream APIs while retaining credentials safely and publishing each section atomically.
+
+## 8. Telemetry
+
+The current OpenTelemetry pipeline exports traces, logs and metrics when enabled.
+
+Existing import events/spans include:
+
+- `playlist.import` root job;
+- `playlist.import.cold` / `playlist.import.warm`;
+- `http.playlist.headers`;
+- `http.playlist.status`;
+- `playlist.import.worker` parsing/selection/acknowledgement diagnostics;
+- `db.import.diff`;
+- `db.import.write`;
+- `db.import.finalize`;
+- `db.import.cleanup`;
+- `db.index.*`;
+- `playlist.import.counts`.
+
+New count records include:
+
+- sanitized source kind;
+- import path;
+- body hash;
+- elapsed milliseconds;
+- parsed/new/changed/moved/removed/rejected/accepted counts;
+- byte count.
+
+OTLP implementation uses a service/device alias and allowlisted attributes. It rejects or redacts credentials and URLs. Import work should not add provider hosts, raw stream URLs, titles or native error text as attributes.
+
+## 9. Measured historical evidence
+
+Historical measurements are evidence but not a current LG certification.
+
+Earlier developer-machine benchmarks found:
+
+- the old UI-isolate whole text parse was visible and could freeze frames;
+- FTS maintenance was previously quadratic;
+- warm and cold bulk database writes dominated wall time;
+- 200k cold and churned warm imports were roughly tens of seconds after set-based and FTS optimizations;
+- identical and 5%/reorder benchmark scenarios need to be rerun against the current worker pipeline.
+
+Run the benchmark through Flutter:
+
+```bash
+flutter test test/benchmark/import_benchmark.dart \
+  --dart-define=BENCHMARK_COUNT=50000 \
+  --dart-define=BENCHMARK_SCENARIO=all
+```
+
+Use 20k, 100k and 500k sizes only after the process and native assets are stable. The 500k real workload is not proven fast or slow until measured on webOS.
+
+## 10. Known correctness constraints
+
+- The UI never loads an entire production catalog into paged state.
+- Warm reconciliation is atomic at the transaction boundary.
+- Warm interruption preserves the previous live catalog.
+- Rejection of any parsed item disables stale-row deletion in warm reconciliation.
+- Cold cancellation deletes partial live rows.
+- Favourites/progress/history are independent enough to survive catalog row refresh.
+- Search indexing is incremental and resumable.
+- Platform-channel SQLite remains on the UI/main isolate; the worker only performs HTTP/CPU work.
+- WAL remains disabled unless a real import benchmark proves its benefit on a supported target.
+- Database changes must be append-only migrations.
+- Credential-bearing URLs and stream URLs must not be logged or exported.
+
+## 11. Current bottlenecks
+
+The code's largest likely bottlenecks, not yet proven on LG hardware, are:
+
+1. HTTP repeat: no conditional request or unchanged-body short-circuit.
+2. Batch handshake: key and selected-row acknowledgements repeatedly alternate isolate and SQLite work.
+3. Warm diff SQL: key probes are chunked and repeated for every 1,000-row batch.
+4. Scratch writes: `import_seen` and `import_rows` insert every warm batch and are cleaned during finalization.
+5. Cold import: live catalog receives one batch transaction at a time rather than one staged publication.
+6. Final warm reconciliation: set-based SQL remains one transaction and rewrites several tables/series even for smaller changes.
+7. FTS: queueing is part of reconciliation, while draining remains background work.
+8. EMMC/page-cache behavior: every separate transaction and b-tree update incurs platform-specific cost.
+9. Direct Xtream M3U: provider may return one combined 500k-item document instead of category API data.
+
+## 12. Source map
+
+- `lib/state/playlists_controller.dart`: refresh state, progress UI, friendly errors.
+- `lib/services/catalog/catalog_sync_service.dart`: cache/network policy and refresh timing.
+- `lib/services/catalog/catalog_import_coordinator.dart`: deduplication, cancellation and shared progress.
+- `lib/services/catalog/catalog_import_worker.dart`: isolate HTTP/download/parser protocol.
+- `lib/services/catalog/m3u_parser.dart`: M3U parsing and normalization.
+- `lib/services/catalog/catalog_hash.dart`: stable identity and content/series hashes.
+- `lib/services/catalog/catalog_importer.dart`: cold import and session behavior.
+- `lib/services/catalog/catalog_importer_warm.dart`: warm diff, staging and reconciliation.
+- `lib/services/catalog/catalog_search_indexer.dart`: incremental FTS queue drain.
+- `lib/services/catalog/catalog_query_service.dart` and `sqlite_catalog_query_service.dart`: paged reads.
+- `lib/services/storage/storage_migrations.dart`: executable database schema.
+- `lib/services/settings/settings_repository.dart`: source configuration and resolved URLs.
+- `lib/services/telemetry/otlp_app_telemetry.dart`: trace/log/metric export.
+- `test/benchmark/import_benchmark.dart` and `tool/benchmark_import.dart`: synthetic import benchmarks.
+- `test/services/telemetry/import_telemetry_test.dart`: import telemetry/redaction regressions.

@@ -132,6 +132,10 @@ rejected while instrumented operations are active; retry once they finish.
 - `iptv.operation.duration` and `iptv.operations` use bounded operation/outcome
   dimensions, not playlist IDs or item titles. Byte/item counts are structured
   diagnostics, not separate time-series metrics in this first implementation.
+- Cold/warm completion records include sanitized `sourceKind` (`m3u` or
+  `xtream`), `importPath`, body hash, elapsed milliseconds, and parsed/new/
+  changed/moved/removed/rejected/accepted counts. These fields are also used as
+  dimensions on import duration and operation metrics when OTLP is enabled.
 
 ## User-facing Playlist Failures
 

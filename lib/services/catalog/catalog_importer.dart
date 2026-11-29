@@ -121,7 +121,10 @@ class CatalogImporter {
       playlistUrl: playlistUrl,
       reporter: reporter,
     ),
-    attributes: const {'import.path': 'cold'},
+    attributes: {
+      'import.path': 'cold',
+      'sourceKind': sourceKindForImportUrl(playlistUrl),
+    },
   );
 
   Future<CatalogImportResult> _importColdBody({
@@ -290,6 +293,8 @@ class CatalogImporter {
         attributes: {
           'playlistId': playlistId,
           'importSessionId': sessionId,
+          'importPath': 'cold',
+          'sourceKind': sourceKindForImportUrl(playlistUrl),
           'new': acceptedItems,
           'changed': 0,
           'moved': 0,
@@ -298,6 +303,8 @@ class CatalogImporter {
           'bytes': result.bytesReceived,
           'accepted': acceptedItems,
           'parsed': result.itemsParsed,
+          'bodyHash': result.bodyHash,
+          'elapsedMs': totalStopwatch.elapsedMilliseconds,
         },
       );
       reporter.emit(
@@ -594,4 +601,11 @@ GROUP BY series_key, playlist_id, group_id
       yield values.sublist(offset, end);
     }
   }
+}
+
+String sourceKindForImportUrl(String playlistUrl) {
+  final path = Uri.tryParse(playlistUrl)?.path.toLowerCase() ?? '';
+  return path.endsWith('/get.php') || path.endsWith('/player_api.php')
+      ? 'xtream'
+      : 'm3u';
 }

@@ -115,9 +115,14 @@ owns database writes, without holding a transaction during network download.
 Cancellation/recovery use durable import sessions. Keep the last successful
 catalog visible until reconciliation commits. Never load the full production
 playlist into UI state or fetch descriptive movie/series metadata during import.
-The [catalog design](catalog-import-and-browsing-redesign.md) and
-[v9 implementation sequence](implementation-steps-2026-09-28.md) document the
-pipeline lineage; later append-only migrations extend it.
+The [playlist import and storage reference](playlist-import-and-storage.md)
+records the code-correlated current pipeline, including worker batching,
+warm/cold publication and interruption recovery. The
+[catalog design](catalog-import-and-browsing-redesign.md) and
+[v9 implementation sequence](implementation-steps-2026-09-28.md) document
+pipeline lineage; later append-only migrations extend it. Performance changes
+must follow the [import implementation plan](playlist-import-performance-implementation.md)
+and source-first validation.
 
 ## 6. State and navigation
 
