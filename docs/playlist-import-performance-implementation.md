@@ -1,6 +1,11 @@
 # Playlist Import Performance Implementation Plan
 
-**Status:** reviewable implementation plan. It does not authorize code changes.
+**Status:** the user has selected the buffered-body, in-memory-diff and bulk
+load approach below as the first solution to try. It is not implemented or
+validated yet. The later alternatives and steps remain reference material;
+where they disagree, the selected solution and its acceptance gates take
+precedence. Follow the repository work-package and human-decision rules before
+implementation.
 
 This plan follows [Playlist Import, Parsing and Storage](playlist-import-and-storage.md), which is the code-correlated reference for current behavior. It proposes alternatives for moving import speed from minutes toward seconds while preserving the previous catalog on cancellation/interruption.
 
@@ -21,15 +26,24 @@ Success means:
 
 ## Summary
 
-Recommended implementation order:
+Selected first solution: retain the complete downloaded body as bounded bytes,
+use a compact in-memory key/hash/position index for warm diffs, and use a
+dedicated bulk-load path for cold imports. Try HTTP/body-digest shortcuts and
+measure on real hardware. See [Selected first solution](#selected-first-solution-buffered-body--in-memory-diff--bulk-load)
+for the implementation sequence and gates. A full snapshot rebuild and direct
+Xtream section import remain alternatives, not prerequisites.
 
-1. **Measure and classify** the current path on LG, Android and desktop.
-2. **Add HTTP and body short-circuits** for identical refreshes.
-3. **Bulk staging** to remove key/row handshake round trips.
-4. **Atomic cold publication** through staging generations.
-5. **Warm finalization improvements** using compact set-based reconciliation.
-6. **Separate Xtream live/movie/series import** as an alternative to combined M3U.
-7. **Run hardware acceptance** and tune platform batch sizes only from measurements.
+## LG observation
+
+The user reports that importing approximately 500,000 entities into a new
+database took about **five minutes** on an LG webOS TV. This is a valuable
+real-device cold-import observation, but source, model, app/runtime version,
+network, stage timings, search readiness, memory and repeatability were not
+provided. Do not compare it as an apples-to-apples benchmark against the
+synthetic loopback numbers below, or assume where the time was spent. Reproduce
+and instrument on that device before and after the change. The user states that
+target devices have at least 1 GB physical RAM, with LG TVs at 1.5-4 GB;
+physical RAM is not an app allocation guarantee.
 
 ## Measured Linux baseline
 
@@ -65,6 +79,100 @@ refresh run is still pending; a run on LG is also required to validate TV
 storage and CPU behavior.
 
 Do not combine the steps before each has a passing benchmark and cancellation/recovery test.
+
+## Measured Windows baseline
+
+Recorded on 2026-11-29 at commit `e25dfe5`, before performance changes. This
+is a synthetic development-machine baseline, not a Windows release-build,
+real-provider, Android, or LG TV measurement.
+
+- Microsoft Surface Laptop 7th Edition; Snapdragon X Elite X1E80100, 12 cores,
+  32 GB RAM; Windows 11 Pro ARM64, version 10.0.26300, NTFS.
+- Flutter 3.38.5, Dart 3.10.4; Flutter test VM, SQLite FFI, loopback HTTP,
+  synthetic fixture seed 42. The installed Flutter test runner is `windows-x64`,
+  so these results do not represent a native ARM64 production build.
+- One measured run per refresh scenario. Each refresh is preceded by its own
+  cold import into a new database; 20k and 100k scenarios run sequentially in
+  one test process per size, whereas each 500k refresh uses a separate process.
+  The three 500k cold runs also provide a limited indication of variability.
+
+| Items | Scenario | Wall time | Process peak RSS (MiB) | High-water increase (MiB) | Result |
+|---:|---|---:|---:|---:|---|
+| 20,000 | Cold | 3.352 s | 221.9 | 60.1 | 20,000 new |
+| 20,000 | Identical refresh | 1.234 s | 237.6 | 10.7 | No changes |
+| 20,000 | 5% churn refresh | 1.422 s | 246.2 | 8.6 | 991 changed |
+| 20,000 | Reorder refresh | 1.401 s | 251.4 | 5.2 | 19,999 moved |
+| 100,000 | Cold | 16.303 s | 291.2 | 76.0 | 100,000 new |
+| 100,000 | Identical refresh | 5.683 s | 329.6 | 24.0 | No changes |
+| 100,000 | 5% churn refresh | 8.547 s | 344.2 | 14.6 | 4,886 changed |
+| 100,000 | Reorder refresh | 11.056 s | 360.7 | 16.5 | 99,998 moved |
+| 500,000 | Cold, identical seed run | 133.223 s | 628.7 | 244.6 | 500,000 new |
+| 500,000 | Identical refresh | 42.630 s | 718.2 | 89.5 | No changes |
+| 500,000 | 5% churn refresh | 65.957 s | 800.2 | 173.5 | 24,891 changed |
+| 500,000 | Reorder refresh | 80.878 s | 798.7 | 147.3 | 499,998 moved |
+
+All reported imports completed with zero rejected and removed rows. The
+additional 500k cold imports before churn and reorder took 120.172 s and
+133.620 s respectively. The 500k fixture was 68,212,937 bytes before changes.
+The benchmark's seeded title-change fixture reports changed rows in the current
+v9 pipeline; historical statements that it necessarily produces delete/insert
+counts do not describe these results.
+
+**Interpretation and limitations:**
+
+- The 500k cold result is close to the single Linux cold result of 125.009 s,
+  but machine differences, test runtime and run-to-run variance prevent a
+  meaningful platform ranking. The proposed sub-minute cold target is not met.
+- Even with no changed rows, a 500k refresh took 42.630 s on loopback. Current
+  code downloads and parses the whole body, probes existing keys and stages
+  seen keys before reconciliation; it has no HTTP 304 or body-digest shortcut.
+  This supports investigating shortcuts, but does not measure a real provider's
+  network latency or prove which stage dominates.
+- `CatalogImporter` is invoked directly with no-op telemetry. The output has no
+  download/parse/diff/finalization breakdown and stops when the import completes;
+  it queues search indexing but does not drain it. These times are not
+  end-to-end search-ready or user-interaction measurements. The older
+  [import performance history](import-performance.md) describes a superseded
+  harness and must not be used to interpret these measurements.
+- RSS includes the synthetic fixture, HTTP server and test process. Peak is the
+  process-lifetime high-water mark, and the reported increase is the change in
+  that high-water mark, not peak memory above the start of the individual
+  import. Later scenarios in a shared process inherit earlier peaks. Neither
+  number establishes production app memory use.
+- The JSON event-loop probe advances its expected deadline by one 16 ms period
+  per callback even when periodic timer ticks are skipped. Its maximum delay and
+  delayed-tick count can therefore accumulate missed periods and do not reliably
+  measure individual stalls or dropped frames. This limitation also applies to
+  the Linux results above. Use corrected instrumentation and real device frame
+  measurements before drawing responsiveness conclusions.
+- This is a baseline, not completion of WP-import-measurement: stage attribution,
+  5% removals, malformed/cancellation/recovery scenarios, reproducible LG
+  stage-level measurements and Android evidence remain outstanding.
+
+Reproduce on Windows PowerShell, running sequentially to avoid benchmark
+contention:
+
+```powershell
+foreach ($count in 20000, 100000) {
+  flutter test --no-pub test\benchmark\import_benchmark.dart `
+    --dart-define=BENCHMARK_COUNT=$count `
+    --dart-define=BENCHMARK_SCENARIO=all `
+    --dart-define=BENCHMARK_OUT=build\import-baseline-windows-$($count / 1000)k.json
+}
+foreach ($scenario in 'identical', 'churn5', 'reorder') {
+  flutter test --no-pub test\benchmark\import_benchmark.dart `
+    --dart-define=BENCHMARK_COUNT=500000 `
+    --dart-define=BENCHMARK_SCENARIO=$scenario `
+    --dart-define=BENCHMARK_OUT=build\import-baseline-windows-500k-$scenario.json
+}
+```
+
+The original machine-readable outputs are in `build/` as
+`import-baseline-windows-20k.json`, `import-baseline-windows-100k.json`,
+`import-baseline-windows-500k-identical.json`,
+`import-baseline-windows-500k-churn5.json`, and
+`import-baseline-windows-500k-reorder.json`. `build/` is gitignored and can be
+removed by cleaning the build; the table above preserves the key results.
 
 ## Proposed architecture
 
