@@ -1,4 +1,3 @@
 const playbackHttpHeaders = <String, String>{
-  'Accept': 'application/x-mpegURL,application/vnd.apple.mpegurl,*/*',
-  'User-Agent': 'IPTV-Flutter/0.1',
+  'User-Agent': 'VLC/3.0.20 LibVLC/3.0.20',
 };

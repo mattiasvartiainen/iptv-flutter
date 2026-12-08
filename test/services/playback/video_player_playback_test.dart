@@ -38,11 +38,9 @@ void main() {
     expect(platform.source?.uri, item.streamUrl);
     expect(platform.source?.sourceType, DataSourceType.network);
     expect(platform.source?.httpHeaders, playbackHttpHeaders);
-    expect(platform.source?.httpHeaders['User-Agent'], 'IPTV-Flutter/0.1');
-    expect(
-      platform.source?.httpHeaders['Accept'],
-      'application/x-mpegURL,application/vnd.apple.mpegurl,*/*',
-    );
+    expect(platform.source?.httpHeaders, const {
+      'User-Agent': 'VLC/3.0.20 LibVLC/3.0.20',
+    });
     expect(platform.playCalls, greaterThan(0));
     expect(adapter.state.status, PlaybackStatus.playing);
   });
