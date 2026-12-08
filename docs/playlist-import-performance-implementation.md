@@ -78,7 +78,7 @@ was 241.8 MB and the event loop delayed by 581 ms at maximum. A 500k identical
 refresh run is still pending; a run on LG is also required to validate TV
 storage and CPU behavior.
 
-Do not combine the steps before each has a passing benchmark and cancellation/recovery test.
+Benchmark and test cancellation/recovery at each meaningful implementation gate.
 
 ## Measured Windows baseline
 
@@ -174,7 +174,253 @@ The original machine-readable outputs are in `build/` as
 `import-baseline-windows-500k-reorder.json`. `build/` is gitignored and can be
 removed by cleaning the build; the table above preserves the key results.
 
+## Selected first solution: buffered body + in-memory diff + bulk load
+
+### Intent and scope
+
+The user wants to try keeping the complete downloaded playlist in memory and,
+for an existing catalog, reading its keys into memory before comparing the
+download. For a new catalog, skip the diff and pump SQLite as fast as safely
+possible. This applies to M3U sources, including the combined M3U currently
+used for Xtream. It does not depend on direct Xtream APIs or provider support
+for deltas. Backward compatibility is not a product requirement for this
+optimization; nevertheless, do not lose user data or silently change item
+identity, favorites, history or playback progress. Existing append-only
+migration and architecture rules still apply. Any deliberate reset or identity
+change affecting user data requires an explicit product decision.
+
+The design is a **proposal**, not a claim that the current importer behaves
+this way or that it will meet a specific speed target. Preserve paged UI reads,
+remote responsiveness, failure reporting and cancellation semantics. No full
+catalog belongs in UI state. The body and compact index belong to the import
+job, have explicit lifetimes, and are released on every completion path.
+
+```text
+warm: snapshot compact existing keys/hashes/ordinals
+       -> conditional request -> collect bounded raw bytes + strong digest
+       -> 304 / equal digest: validated no-op
+       -> otherwise parse bytes in bounded batches + compare in memory
+       -> stage additions/changes/moves/removals -> validate -> atomic apply
+cold:  conditional request is not applicable without a valid local catalog
+       -> collect bounded raw bytes -> parse batches -> dedicated bulk load
+       -> validate/finalize -> catalog ready; background search indexing
+oversize/resource limit: bounded disk spool or existing streaming path,
+       with the same correctness/cancellation guarantees and explicit telemetry
+```
+
+Preloading the warm index before downloading is the initial design. Measure
+its cost even when HTTP returns 304; an implementation may defer loading the
+index until a changed body is known if that is faster and preserves the same
+consistency guarantees. An unchanged body cannot skip index loading unless the
+persisted digest and current catalog can be trusted as described below.
+
+### Memory budget and data representation
+
+- The Windows synthetic 500k fixture is 68,212,937 UTF-8 bytes, approximately
+  65.1 MiB. Real playlists can be substantially larger. Do not equate file
+  size with total app peak, or physical device RAM with the process limit.
+- Use a raw byte buffer or bounded byte chunks, not a full decoded string,
+  `List<String>` of all lines, and 500,000 parsed Dart objects simultaneously.
+  Avoid hidden copies when growing or transferring buffers across isolates;
+  include any unavoidable transient copy in the measured peak.
+- A compact warm snapshot has 8-byte key, 8-byte content hash and a 4-byte
+  ordinal per item: 500,000 x 20 bytes is about 9.54 MiB of raw fields; a
+  500,000-bit seen bitmap adds about 0.06 MiB. This excludes hash-table
+  capacity, slot/index arrays, alignment, duplicates, temporary SQL results,
+  batches, parser state, bytes, isolate transfers, SQLite and all other app
+  memory. It is not a measured total. Use typed arrays and a compact lookup
+  structure; size ordinals safely and do not reserve a valid signed key as an
+  unambiguous empty-slot sentinel. Compare a compact hash table with sorted
+  arrays/binary search before choosing.
+- Read the existing snapshot in bounded database pages or chunks into the
+  compact representation; a single query returning 500,000 boxed maps can
+  erase the memory benefit. Do not expose it through `CatalogQueryService` UI
+  state. Record snapshot-load time and actual allocated/peak memory.
+- Set explicit configurable limits for buffered body, total import memory,
+  item count, parser/batch queues and temp disk. Choose and document initial
+  values only after measuring the lowest supported target's **app** budget;
+  1 GB physical RAM is not a safe default allocation. Account for compressed
+  and decompressed sizes and enforce limits during streaming even with missing
+  or dishonest Content-Length. Backpressure must bound in-flight batches.
+- If buffering cannot stay inside the budget, switch deterministically before
+  exceeding it to a bounded spool/streaming path; never drop items, truncate,
+  or report success. The fallback must support the same diff, validation,
+  cancellation and reporting semantics. Treat temporary playlist bytes as
+  sensitive: app-private storage, no raw URLs/content in logs, deletion on
+  success, failure and cancellation, and recovery cleanup after process death.
+  Surface disk-full, permission and cleanup failures using existing error
+  reporting; do not silently produce a partial catalog.
+- Do not rely on catching out-of-memory after allocation as the budget policy.
+  Verify process survival, peak memory and cleanup on LG as well as desktops.
+
+### Warm refresh algorithm
+
+1. Acquire the existing per-playlist import coordination/deduplication and
+   establish a consistent snapshot of `(item_key, content_hash, ord)` for the
+   **same playlist and active catalog generation**. Prevent concurrent catalog
+   mutations from making the snapshot stale, or detect a generation/revision
+   change and restart safely. Browsing may continue against the old catalog.
+2. Send conditional HTTP headers only when validators are tied to the same
+   source and a valid completed local catalog with compatible
+   parser/normalization/identity versions. A correctly scoped 304 can
+   complete without parsing, catalog writes or FTS work. Do not treat an
+   unexpected 304 without a usable catalog/validator as success; retry
+   unconditionally or report failure. Preserve manual versus automatic
+   refresh behavior; manual refresh must not be silently suppressed by a
+   cooldown.
+3. Otherwise validate the HTTP response and download the complete body as raw
+   bytes, enforcing limits and timeouts while incrementally computing a strong
+   digest such as SHA-256. Define the hashed representation consistently
+   (the bytes passed to the parser after any HTTP content decoding) and record
+   its algorithm/version and length. Do not confuse this with the existing
+   64-bit FNV body hash: it is not the proposed strong digest.
+4. Compare only against a digest committed with a successful, valid catalog for
+   the same source, representation and parser/normalization/identity version.
+   A matching digest means no parse, diff, catalog reconciliation or FTS writes.
+   A source/configuration change, missing metadata, changed algorithm or parser
+   semantics, invalid/incomplete catalog, prior failed import or incompatible
+   version invalidates the shortcut and requires a full import. Store/update
+   validators and digest only after validation and successful catalog commit;
+   never advance them for a partial, failed or cancelled import. An identical
+   check may update safe check-time/validator metadata without modifying the
+   catalog. A refresh with rejected entries is not eligible to establish a
+   future unchanged shortcut if doing so could suppress a later retry or stale
+   removal; retain or invalidate shortcut metadata accordingly. Never log the
+   body or credential-bearing URLs.
+5. On a changed body, decode incrementally from the buffer in a worker and
+   parse bounded batches. For each accepted item look up its key; mark an
+   existing slot seen, compare hash and ordinal, and classify new, changed,
+   moved or unchanged. A row can be both changed and moved: define and test
+   whether counters overlap and always apply both effects. Stage complete
+   rows only for new/changed items and compact ordinal changes for moves. Avoid
+   per-item database round trips; bulk-stage changed/moved rows under the import
+   session and handle an all-changed playlist with bounded memory/disk.
+6. Once download and parse are complete and validated, derive removed keys
+   from unseen existing entries. Existing behavior suppresses stale deletion if
+   any item is rejected: preserve this safety rule unless a separately approved
+   policy changes it. Also detect HTTP truncation where possible; a clean EOF
+   alone cannot prove semantic completeness. Define/test behavior for empty,
+   malformed, incomplete and unexpectedly small catalogs before enabling
+   destructive removals; do not claim perfect truncation detection.
+7. Apply staged additions, changes, moves and permitted removals in a durable
+   atomic transaction or a proven equivalent publication mechanism. Reconcile
+   affected groups, series and FTS queue entries, commit session and source
+   metadata with the catalog, and only then notify completion. Rollback or
+   recovery must leave the previous successful catalog available on failure,
+   cancellation or process termination. Clean the index and staging state.
+
+The current warm implementation probes keys in chunks and writes every seen
+key to `import_seen`; replacing that work is the central experiment. A compact
+index does not itself solve durable staging, atomic publication or SQL updates:
+prove those end-to-end, including all-changed and reordered catalogs.
+
+### Cold import algorithm
+
+1. Confirm this playlist has no usable catalog. Do not load an existing-key
+   index, perform warm probes, or run the warm key-selection handshake.
+2. Download into the same bounded byte buffer with the same fallback and
+   validation protections. Decode/parse from the buffer into bounded batches
+   and send rows directly to the bulk writer. Unlike the existing streaming
+   path, this initial design finishes buffering before parsing; do not claim
+   that downloading overlaps parsing. Profile this trade-off, and only overlap
+   if measured gains justify a revised design without extra full copies.
+3. Bulk insert with measured transaction and statement sizes, obeying the
+   deployed SQLite parameter limit. Cache or batch group resolution; avoid
+   unnecessary post-insert lookups. Test prepared/multi-row statements and
+   larger transactions on real webOS storage instead of assuming a batch size.
+   Evaluate building nonessential indexes after loading in a separate
+   generation; never drop shared live indexes while other playlists use them.
+   WAL remains disabled unless separately justified by target benchmarks.
+4. Keep required browsing/group/series data correct before reporting catalog
+   ready. Queue FTS work and make search readiness distinct from import
+   readiness; indexing must be resumable and not monopolize UI/DB resources.
+   Time both catalog-ready and search-ready; do not count queued work as done.
+5. Finalize only after a valid nonempty catalog, counts and metadata are
+   durable. A partial cold import must not be presented as complete, and
+   cancellation/failure/restart must clean or safely resume it. Evaluate a
+   staged generation versus the current live writes and cleanup; an atomic
+   cold-generation design is a separate publication choice, not a proven speed
+   improvement or permission to expose partial results.
+
+### Identity, concurrency and recovery invariants
+
+- The current `itemKey` in `catalog_hash.dart` hashes the stream URL for the
+  first occurrence; subsequent duplicates include title and occurrence. A
+  changed URL may become removal plus insertion, and duplicate reorder/rename
+  can change identity. Do not assume titles are always identity or that a
+  title change always creates a new row. Preserve and test current semantics
+  for the initial experiment; investigate stable provider IDs separately,
+  including collisions, missing/nonunique IDs and source changes.
+- Keep playlist/profile boundaries and user-library keys intact. Verify that
+  favorites, progress, history, hidden groups and paged query behavior survive
+  changes/reordering. A digest must be scoped to source configuration without
+  persisting secrets in logs or exported attributes.
+- Test duplicate URLs, hash collisions, signed keys, ordinal overflow,
+  changed-and-moved items, reorder-only, additions, removals, all-changed,
+  empty/malformed bodies and rejected entries. A key/hash collision must not
+  silently cause an incorrect match; define the collision-detection or
+  resolution strategy before shipping, not merely a low probability claim.
+- Coordinate same-playlist imports, cancellation, background indexing, browsing
+  and source edits. Test cancellation during download, snapshot loading,
+  parsing, staging and finalization; inject failures and process termination
+  before/during/after commit and verify recovery and cleanup. Publish only one
+  complete catalog state. Surface failures instead of a success-shaped fallback.
+
+### Measurement and execution handoff
+
+This is the first solution to try; it is **not yet implemented**. Before
+editing, the implementing agent must read this section, the repository
+architecture work-package/status table, `docs/decisions.md`, relevant skills,
+and the code listed below. Select or define an unblocked work package under the
+repository's work-package rules; update its status with evidence when complete.
+Do not treat this proposal as authorization for unrelated work or silently
+combine packages. The current plan's later steps are alternatives/reference,
+not an instruction to implement SQL-only staging instead of the selected
+in-memory diff.
+
+1. Instrument the current LG path first: download and bytes, snapshot read,
+   parse, diff, staging, finalization, catalog-ready, FTS drain/search-ready,
+   true process peak memory and real UI/frame responsiveness. Measure multiple
+   runs on the same device, source and app build; record TV model, runtime,
+   network, fixture/provider and cold/warm state without exposing credentials.
+   The reported five minutes is not a stage breakdown.
+2. Fix or replace the benchmark event-loop probe before relying on its delay
+   results. Measure each scenario in a fresh process where feasible; include
+   fixture/server memory separately from importer/app memory. The current
+   benchmark uses no-op telemetry and does not drain FTS.
+3. Implement and verify the buffer/fallback and digest gates, compact snapshot
+   and warm diff, and dedicated cold bulk load as small independently testable
+   changes. Compare against the same source, device and scenario; preserve
+   reproducible baselines and machine-readable reports outside product data.
+4. Test cold and warm at 20k, 100k and 500k: unchanged, additions, changes,
+   mixed changes/moves, reorder, 5% removals, all changed, invalid/truncated,
+   oversized body and limits. Include 304, digest hit/miss/invalidation, disk
+   fallback/failure, concurrent jobs and cancellation/restart. Assert exact
+   counts, catalog/FTS contents, user data and zero catalog writes on a valid
+   unchanged shortcut. Check the actual number of DB operations, not only time.
+5. Measure LG cold catalog-ready and search-ready, unchanged and 5%-changed
+   refresh, responsiveness and peak memory; repeat on Windows and other
+   available targets. A material improvement over the same-device baseline,
+   without OOM or correctness regressions, is the gate. The sub-minute LG cold
+   goal remains aspirational until measured; no speedup is promised. Run
+   `flutter analyze` and `flutter test` for code changes, and use the supported
+   Linux/WSL webOS build workflow.
+
+Starting points: `lib/services/catalog/catalog_import_worker.dart`,
+`catalog_import_protocol.dart`, `catalog_importer.dart`,
+`catalog_importer_warm.dart`, `catalog_import_coordinator.dart`,
+`catalog_sync_service.dart`, `catalog_hash.dart`, `m3u_parser.dart`,
+`catalog_search_indexer.dart`, `lib/services/storage/database_adapter.dart`
+and append-only migrations, `lib/platform/` for implementation selection,
+`test/catalog_import*_test.dart`, `test/benchmark/import_benchmark.dart`,
+`tool/benchmark_import.dart`, and the telemetry tests. Existing spans and
+progress are documented in [Playlist Import, Parsing and Storage](playlist-import-and-storage.md).
+
 ## Proposed architecture
+
+The following diagram and alternatives capture the earlier proposal. They are
+not the selected first implementation: use the buffered/in-memory design
+above when details differ.
 
 ```text
 Source
@@ -187,7 +433,10 @@ Source
   -> resumable background FTS and metadata indexing
 ```
 
-The main isolate remains responsible for SQLite. The worker isolate owns download, decode, parse, normalize and compact hashing. The UI consumes phase/count progress from the coordinator.
+The current platform-channel SQLite path is managed on the main isolate. The
+worker owns download, decode, parse, normalize and hashing. Moving DB work off
+the UI isolate is a platform-specific experiment, not an assumed capability.
+The UI consumes phase/count progress from the coordinator.
 
 ## Strategy alternatives
 
@@ -274,6 +523,13 @@ The main isolate remains responsible for SQLite. The worker isolate owns downloa
 - disk speed may dominate a larger playlist;
 - no device-specific behavior should leak into shared UI;
 - platform selection must remain in `lib/platform/` and composition.
+
+## Earlier proposed steps
+
+The steps below are retained for detail and historical context. The selected
+solution and handoff above supersede their sequence, SQL-only warm staging and
+assumptions about publication. Do not mark the selected solution implemented
+merely because one of these older steps is complete.
 
 ## Step 1: establish a reliable baseline
 
@@ -605,31 +861,38 @@ bash tool/build-webos.sh
 
 ## Implementation work packages
 
-Recommended work-package split:
+Proposed performance-plan work packages (not yet implemented). These do not
+replace the authoritative status table in the architecture plan; establish
+and track any implementation package there before editing:
 
-| Package | Scope | Dependencies | Gate |
-|---|---|---|---|
-| WP-import-measurement | Stage spans, LG/Android/Desktop baseline, benchmark reports | None | Real timing evidence |
-| WP-import-http-shortcuts | ETag, Last-Modified, 304, body hash, cooldown | WP-import-measurement | Identical import proof |
-| WP-import-bulk-staging | Remove round trips, larger batch policy | WP-import-measurement | Warm/cold benchmark improvement |
-| WP-import-cold-publication | Staged cold generation and atomic publication | WP-import-bulk-staging | Recovery/cancellation proof |
-| WP-import-warm-reconcile | Narrow upserts, removals, moved rows and series rebuild | WP-import-bulk-staging | Change-specific SQL proof |
-| WP-import-xtream-sections | Direct live/movie/series API import | WP-import-cold-publication | Provider-compatible section proof |
-| WP-import-hardware-acceptance | LG/Android real-world validation | All above | Device acceptance |
+| Package | Status | Scope | Dependencies | Gate |
+|---|---|---|---|---|
+| WP-import-measurement | TODO | Accurate stage spans, LG/Android/Desktop baseline, benchmark reports | None | Real timing evidence |
+| WP-import-buffer-shortcuts | TODO | Bounded in-memory body, safe fallback, conditional HTTP and strong digest | WP-import-measurement | Identical import and memory-limit proof |
+| WP-import-memory-diff | TODO | Compact snapshot, warm in-memory diff and atomic bulk changes | WP-import-buffer-shortcuts | Warm benchmark and recovery proof |
+| WP-import-cold-bulk | TODO | Dedicated cold bulk loader, index and publication evaluation | WP-import-measurement | Cold benchmark and recovery proof |
+| WP-import-xtream-sections | LATER | Evaluate direct live/movie/series API import | Selected solution measurement | Provider-compatible section proof |
+| WP-import-hardware-acceptance | TODO | LG/Android real-world validation | Selected solution implementation | Device acceptance |
 
-No database migration should be numbered until the cold publication model is fixed. New schema work must be append-only after that version.
+Digest metadata or other schema work may require a new append-only migration;
+use the next available version only when the exact schema is decided. Do not
+edit existing migrations.
 
 ## Final review checklist
 
 Before approval, decide:
 
-1. Is a 304/body digest sufficient for identical import, or is Xtream API metadata also required?
-2. Is staged cold copy acceptable, or must cold generation be published without copy cost?
-3. What cold batch size is safe on LG, Android and webOS memory limits?
-4. What is the manual-refresh policy?
-5. Which Xtream APIs are guaranteed and which providers need M3U fallback?
-6. How long should FTS continue before it is considered incomplete?
-7. What is the target wall-time goal per scenario?
-8. Is a real interrupt test required before each stage is complete?
+1. What measured per-device app memory and disk budgets and fallback thresholds
+   are safe, including peak temporary copies?
+2. How should the cold catalog be published, and when should search be
+   presented as ready?
+3. What batch and transaction sizes are safe and fastest on each target?
+4. What identity/collision policy and incomplete-source/removal policy are
+   acceptable without risking user data?
+5. What is the manual/automatic refresh policy, including any cooldown?
+6. What wall-time and responsiveness targets are realistic after LG stage
+   measurements? Which real interruption tests are required for acceptance?
+7. Later, which Xtream APIs are sufficiently reliable and what offline/search
+   implications would lazy episodes have?
 
 The first implementation step should remain instrumentation and baseline measurement. The code and benchmark should prove the dominant stage before bulk staging or schema changes begin.

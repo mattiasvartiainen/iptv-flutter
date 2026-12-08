@@ -77,7 +77,40 @@ powershell -ExecutionPolicy Bypass -File tool/bootstrap-platforms.ps1
 powershell -ExecutionPolicy Bypass -File tool/build-windows.ps1
 ```
 
-Windows output is written to `build/windows/x64/runner/Release`.
+On an ARM64 Windows host, select either native ARM64 or emulated x64 output
+with Flutter 3.50.2:
+
+```powershell
+.\tool\build-windows.ps1 -Architecture arm64
+.\tool\build-windows.ps1 -Architecture x64
+```
+
+Output is in `build\windows\arm64\runner\Release` or
+`build\windows\x64\runner\Release`, respectively. Without `-Architecture`,
+Flutter chooses the host architecture or honors an existing `FLUTTER_HOST_ARCH`.
+The wrapper uses Flutter from `PATH`;
+use `-FlutterSdkPath <sdk-directory>` or `IPTV_WINDOWS_FLUTTER_SDK` to select
+another SDK. The architecture option temporarily sets Flutter's
+`FLUTTER_HOST_ARCH` override and restores its previous value. Cross-building
+ARM64 from an x64 host has not been verified.
+
+The local Windows media-libraries plugin keeps the upstream x64 binaries and
+uses pinned, SHA-256-verified ARM64 libmpv and ANGLE archives. Its ARM64 ANGLE
+binaries come from [swift-gamedev/angle-prebuilt](https://github.com/swift-gamedev/angle-prebuilt).
+No ARM64 JDK is required: the JNI plugin is an Android path-provider dependency
+and is disabled for Windows ARM64. Native ARM64 playback still needs testing
+with representative streams.
+
+If x64 compilation reports an invalid Dart kernel format after switching
+architectures, the Flutter SDK may have stale x64 artifacts. Repair those
+artifacts once, then retry:
+
+```powershell
+$previousHostArch = $env:FLUTTER_HOST_ARCH
+$env:FLUTTER_HOST_ARCH = 'x64'
+flutter precache --windows --no-universal --force
+$env:FLUTTER_HOST_ARCH = $previousHostArch
+```
 
 If the build reports `Building native assets failed`, run
 `flutter build windows --release -v` to see the underlying error. Flutter may

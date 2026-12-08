@@ -38,6 +38,30 @@ Known toolchain gotchas (from repo memory, keep in mind):
 
 ## 1. Work package status
 
+WP-windows-arm64-build supports native ARM64 and x64 Windows builds with
+architecture-specific media libraries. Dependency: none. Touches: Windows
+build wrapper, native plugin packaging, dependency manifests, README and this
+plan. Preserve the existing MediaKit playback backend and x64 library versions;
+verify both architectures separately and do not infer playback validation from
+a successful build.
+
+WP-windows-build-sdk makes the Windows build wrapper reproducible on ARM64
+hosts with the current x64 native libraries. Dependency: none. Touches:
+Windows build wrapper, README and this plan. Use the verified cached Flutter
+3.41.9 SDK on ARM64 hosts, allow an explicit SDK override, and preserve PATH
+selection on other hosts. Verify the user's direct wrapper command and script
+diagnostics; do not modify plugins, global SDK configuration or playback.
+
+WP-playback-header-comparison tests a provider-compatibility hypothesis from
+comparison with the user's working IPTV_PLAY app. Dependency: none. Touches:
+shared desktop/Android playback headers, existing native-header test and this
+plan. Skills: playback-engineering, dart-add-unit-test,
+dart-run-static-analysis. Match the working app's VLC-style User-Agent and omit
+the explicit HLS Accept header. Preserve lifecycle, backend selection, import
+headers, stream URLs and webOS behavior; LG custom headers are unsupported.
+The reported 30-60-second interruption remains unconfirmed until the same
+provider stream is tested beyond that interval with credential-free tracing.
+
 WP-agent-workflow adds a compact navigation index, project-specific testing
 guidance, an on-demand playback skill, and a validation script. Dependency:
 none. Touches: agent guidance, skills, README, this plan, and validation
@@ -482,6 +506,9 @@ rules, flutter analyze and flutter test; update completion evidence here.
 
 | WP | Title | Batch | Depends on | Size | Status |
 |----|-------|-------|-----------|------|--------|
+| WP-windows-arm64-build | Build Windows ARM64 and x64 | Tooling | None | M | VERIFIED (2026-12-07): Flutter 3.50.2 builds ARM64 and x64 releases on Windows ARM64, including a switch back to ARM64; wrapper selection and failure tests pass. Bundled executables and DLLs match their targets; ARM64 media DLLs load and libmpv initializes. Analysis reports 71 deprecation infos; full suite has 1100 passes and four existing visual failures. Representative native playback remains unverified. |
+| WP-windows-build-sdk | Select compatible Windows build SDK | Tooling | None | XS | VERIFIED (2026-12-07): Direct .\tool\build-windows.ps1 selects cached Flutter 3.41.9 on this ARM64 host and builds build/windows/x64/runner/Release/iptv_flutter.exe. Script diagnostics clean; global PATH unchanged. CMake policy warnings remain nonfatal. Dart analysis and full tests were not rerun for this wrapper-only change; prior playback validation limitations remain. |
+| WP-playback-header-comparison | Compare working-player HTTP headers | Player | None | XS | IN PROGRESS (2026-12-07): Desktop/Android VLC-style User-Agent and no explicit Accept header match IPTV_PLAY; native-header regression passes. Flutter 3.50.2 full suite: 1100 pass, four visual golden failures; analysis reports 148 issues including vendored-controller errors. Cached 3.41.9 requires SDK-pinned lockfile updates and successfully builds the Windows x64 release via WP-windows-build-sdk. webOS custom headers remain unsupported. No app is connected for hot restart. Provider playback beyond 60 seconds and a causal trace are still required. |
 | WP-completion-device-trace | Prepare completion device validation | Design | WP-raw-end-session | M | BLOCKED (2026-11-28): Opt-in traces and test cases are prepared; the installed-IPK Dart log capture workflow still needs verification on a TV. Analyzer clean; all 1069 Flutter tests and native logging patch test pass. |
 | WP-raw-end-session | Carry raw end notifications through session | Design | WP-standard-raw-completion, WP-webos-raw-completion | M | DONE (2026-11-28): Standard and webOS raw notifications are session-guarded; MediaKit reports unsupported. Analyzer clean; all 1067 Flutter tests pass. Natural completion remains unresolved. |
 | WP-webos-raw-completion | Expose webOS raw completion events | Design | WP-standard-raw-completion | M | DONE (2026-11-28): Local controller facade preserves pinned native plugin and logging verification; focused tests, analyzer and all 1063 Flutter tests pass. Native device behavior remains unverified. |

@@ -55,6 +55,10 @@ add_subdirectory("runner")
 
 # Generated plugin build rules, which manage building the plugins and adding
 # them to the application.
+if(FLUTTER_TARGET_PLATFORM STREQUAL "windows-arm64")
+  # JNI is pulled in by the Android path provider; the Windows app does not use it.
+  set(CMAKE_DISABLE_FIND_PACKAGE_JNI TRUE)
+endif()
 include(flutter/generated_plugins.cmake)
 
 
