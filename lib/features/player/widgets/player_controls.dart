@@ -28,6 +28,8 @@ class PlayerControls extends StatelessWidget {
     required this.onBack,
     required this.onChooseSubtitles,
     required this.onChooseAudio,
+    this.onToggleFullscreen,
+    this.fullscreen = false,
   });
 
   final ContentItem item;
@@ -43,6 +45,8 @@ class PlayerControls extends StatelessWidget {
   final VoidCallback onBack;
   final VoidCallback onChooseSubtitles;
   final VoidCallback onChooseAudio;
+  final VoidCallback? onToggleFullscreen;
+  final bool fullscreen;
 
   @override
   Widget build(BuildContext context) =>
@@ -170,6 +174,19 @@ class PlayerControls extends StatelessWidget {
                           spacing: 12,
                           runSpacing: 8,
                           children: [
+                            if (onToggleFullscreen != null)
+                              IconButton(
+                                tooltip: fullscreen
+                                    ? 'Exit fullscreen'
+                                    : 'Fullscreen',
+                                color: playerTheme.foreground,
+                                onPressed: onToggleFullscreen,
+                                icon: Icon(
+                                  fullscreen
+                                      ? Icons.fullscreen_exit
+                                      : Icons.fullscreen,
+                                ),
+                              ),
                             IconButton.filledTonal(
                               tooltip: 'Rewind 10 seconds',
                               onPressed: canSeek

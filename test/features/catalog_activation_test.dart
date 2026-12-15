@@ -5,9 +5,12 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/app/navigation/app_route.dart';
 import 'package:iptv_flutter/models/content_item.dart';
+import 'package:iptv_flutter/platform/platform_capabilities.dart';
+import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
 import 'package:iptv_flutter/services/playback/playback_contract.dart';
 import 'package:iptv_flutter/ui/widgets/media_tile.dart';
+import 'package:iptv_flutter/ui/widgets/paged_grid_view.dart';
 
 import '../support/app_harness.dart';
 import '../support/controlled_playback.dart';
@@ -28,6 +31,147 @@ const _live = ContentItem(
 );
 
 void main() {
+  testWidgets('desktop Live channel list loads further pages on scroll', (
+    tester,
+  ) async {
+    final channels = List.generate(
+      240,
+      (index) => ContentItem(
+        id: 'channel-$index',
+        title: 'Channel ${index.toString().padLeft(3, '0')}',
+        type: ContentType.live,
+        streamUrl: 'https://fixture.test/$index.m3u8',
+        group: 'Live',
+      ),
+    );
+    final playback = ControlledPlayback();
+    final harness = await pumpIptvApp(
+      tester,
+      catalogQueryService: InMemoryCatalogQueryService(
+        'test-fixture-playlist',
+        channels,
+      ),
+      playbackAdapter: playback,
+      capabilities: const PlatformCapabilities(
+        primaryInput: PrimaryInput.pointer,
+        hasHardwareBack: false,
+        supportsHover: true,
+      ),
+      size: const Size(1280, 800),
+    );
+    harness.controllers.app.openLiveTv();
+    await tester.pumpAndSettle();
+    await tester.tap(find.widgetWithText(ListTile, channels.first.title));
+    await tester.pumpAndSettle();
+    final collection = harness.controllers.app.catalogView.items;
+    final initialCount = collection.items.length;
+    expect(collection.total, channels.length);
+    expect(initialCount, lessThan(channels.length));
+    final grid = find.byType(PagedGridView<CatalogItemSummary>);
+    await tester.drag(grid, const Offset(0, -7000));
+    await tester.pumpAndSettle();
+    expect(collection.items.length, greaterThan(initialCount));
+    expect(playback.state.item?.id, channels.first.id);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'desktop Live switches channels in place and retains group browsing',
+    (tester) async {
+      const second = ContentItem(
+        id: 'live-2',
+        title: 'Second Channel',
+        type: ContentType.live,
+        streamUrl: 'https://fixture.test/second.m3u8',
+        group: 'Live',
+        description: 'Second channel information',
+      );
+      const other = ContentItem(
+        id: 'live-other',
+        title: 'Other Channel',
+        type: ContentType.live,
+        streamUrl: 'https://fixture.test/other.m3u8',
+        group: 'Other',
+      );
+      final playback = ControlledPlayback();
+      final harness = await pumpIptvApp(
+        tester,
+        catalogQueryService: InMemoryCatalogQueryService(
+          'test-fixture-playlist',
+          [_live, second, other],
+        ),
+        playbackAdapter: playback,
+        capabilities: const PlatformCapabilities(
+          primaryInput: PrimaryInput.pointer,
+          hasHardwareBack: false,
+          supportsHover: true,
+        ),
+        size: const Size(1280, 800),
+      );
+      final app = harness.controllers.app;
+      app.openLiveTv();
+      await tester.pumpAndSettle();
+      final origin = app.navigationController.currentRoute;
+      expect(find.text('GROUPS'), findsNothing);
+      expect(find.text('Groups: Live'), findsOneWidget);
+      expect(find.byType(NavigationRail), findsOneWidget);
+      final channelRect = tester.getRect(
+        find.widgetWithText(ListTile, _live.title),
+      );
+      expect(channelRect.width, lessThanOrEqualTo(240));
+      expect(
+        tester.getRect(find.text('Select a channel to watch.')).left,
+        greaterThan(channelRect.right),
+      );
+      await tester.tap(find.widgetWithText(ListTile, _live.title));
+      await tester.pumpAndSettle();
+      expect(app.navigationController.currentRoute, same(origin));
+      expect(find.byType(NavigationRail), findsOneWidget);
+      final groupId = app.catalogView.selectedGroupId;
+      final channel = find.widgetWithText(ListTile, second.title);
+      final channelFocus = Focus.of(
+        tester.element(
+          find.descendant(of: channel, matching: find.text(second.title)),
+        ),
+      );
+      channelFocus.requestFocus();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 5));
+      expect(channelFocus.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.mediaPlayPause);
+      await tester.pumpAndSettle();
+      expect(playback.state.status, PlaybackStatus.paused);
+      expect(channelFocus.hasFocus, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(playback.state.item?.id, second.id);
+      expect(find.text(second.description), findsOneWidget);
+      expect(app.catalogView.selectedGroupId, groupId);
+      expect(app.navigationController.stack.whereType<PlayerRoute>(), isEmpty);
+      expect(playback.calls.where((call) => call.startsWith('load:')), [
+        'load:live',
+        'load:live-2',
+      ]);
+      await tester.tap(find.text('Groups: Live'));
+      await tester.pumpAndSettle();
+      await tester.ensureVisible(find.widgetWithText(ListTile, 'Other'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(ListTile, 'Other'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, other.title), findsOneWidget);
+      expect(playback.state.item?.id, second.id);
+      await tester.tap(find.widgetWithText(ListTile, other.title));
+      await tester.pumpAndSettle();
+      expect(playback.state.item?.id, other.id);
+      expect(app.navigationController.currentRoute, same(origin));
+      await tester.tap(find.text('Home'));
+      await tester.pumpAndSettle();
+      expect(app.navigationController.currentRoute, isA<HomeRoute>());
+      expect(playback.state.status, PlaybackStatus.stopped);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   for (final surface in ['Home', 'Live cards', 'Live list', 'Search']) {
     testWidgets('$surface starts Live immediately and restores focus on Back', (
       tester,

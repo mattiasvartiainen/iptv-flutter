@@ -47,6 +47,18 @@ Navigation composition was approved under D-10 and implemented by WP-4.7. Keep a
 
 ### Input Capabilities And Defaults
 
+The pointer-first Live catalog keeps a compact groups dropdown above narrow
+channel rows on the left, and video with scrollable channel information on
+the right. Activation stays on the catalog route with the existing app
+navigation; do not retain the old large focus-preview panel beside the player.
+Do not permanently show the group sidebar in this desktop layout. Video clicks
+and an accessible fullscreen control toggle the full-window player without
+restarting the stream; Escape returns to
+the workspace. Narrow/short windows temporarily hide the browsing panes without
+discarding their state. The programme guide must say when data is unavailable,
+not substitute channel descriptions or invented schedules for Now / Next.
+Touch/remote-first playback retains its existing full-player presentation.
+
 - Treat touch, pointer, keyboard, D-pad, TV remote, text input, and assistive technology as potentially overlapping capabilities. Do not assume each device has exactly one input mechanism.
 - Use injected capabilities and actual input events to select appropriate defaults. Do not use operating-system identity alone to infer input capabilities.
 - Phones and tablets should remain touch-first where appropriate. Showing or editing text must support the normal platform keyboard and text-editing conventions. Connecting a keyboard must not break touch interaction or require switching the entire application into a different layout.

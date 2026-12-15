@@ -166,6 +166,29 @@ The Live catalog now defaults to channel rows and has a separate saved
 card/row preference. The existing shared view preference remains in use for
 Home, Movies and Series. This does not start playback on focus or entry.
 
+### Desktop Live viewing workspace (2026-12-11)
+
+The user approved immediate Live playback inside the existing pointer-first
+Live catalog screen, without navigating to a separate player screen. Keep the
+groups dropdown above narrow paged channel rows on the left, and video on the
+right. The latest user clarification replaces the initially requested permanent
+group sidebar with an always-compact selector. Replace the former large
+channel-focus preview rather than displaying both. Preserve the existing app
+navigation. Channel information
+and an honest programme-guide-unavailable message sit below the video.
+Real Now / Next data requires a separate EPG integration and is deferred.
+The proposed portrait-phone inline player is also explicitly deferred.
+
+Clicking the video or its hover-revealed fullscreen/minimize control toggles
+in-app fullscreen without reloading playback. Escape leaves fullscreen first;
+existing overlay dismissal and route-exit behavior otherwise remain unchanged.
+Channel activation changes the inline session without adding player routes;
+leaving its owning catalog route stops playback, including an in-flight load.
+Resizing preserves the mounted video and page state; windows below
+720 logical pixels wide or 480 high temporarily use the full player surface.
+Touch/remote-first Live presentation, Home/Search activation, and movie/episode
+playback are unchanged.
+
 ### Automatic adult-label exclusion (2026-11-26)
 
 The user chose automatic-only filtering: skip adult-labeled groups and

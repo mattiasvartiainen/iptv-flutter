@@ -24,9 +24,16 @@ typedef _SurfaceValues = ({
 });
 
 class PlayerScreen extends StatefulWidget {
-  const PlayerScreen({super.key, required this.item});
+  const PlayerScreen({
+    super.key,
+    required this.item,
+    this.onToggleFullscreen,
+    this.fullscreen = false,
+  });
 
   final ContentItem item;
+  final VoidCallback? onToggleFullscreen;
+  final bool fullscreen;
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -47,6 +54,12 @@ class _PlayerScreenState extends State<PlayerScreen> {
   bool _chooserOpen = false;
   PlaybackStatus? _lastStatus;
 
+  void _toggleFullscreen() {
+    _surfaceFocus.requestFocus();
+    widget.onToggleFullscreen?.call();
+    _showControls();
+  }
+
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
@@ -65,6 +78,10 @@ class _PlayerScreenState extends State<PlayerScreen> {
     _lastStatus = player.playbackState.value.status;
     _scheduleHide();
     player.registerBackRequestHandler(this, () {
+      if (widget.onToggleFullscreen != null && widget.fullscreen) {
+        _toggleFullscreen();
+        return true;
+      }
       if (!_controlsVisible) return false;
       _hideControls();
       return true;
@@ -92,7 +109,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _hideControls() {
     _hideTimer?.cancel();
     if (_controlsVisible && mounted) {
-      _surfaceFocus.requestFocus();
+      if (_surfaceFocus.hasFocus) _surfaceFocus.requestFocus();
       setState(() => _controlsVisible = false);
     }
   }
@@ -180,7 +197,9 @@ class _PlayerScreenState extends State<PlayerScreen> {
         onHover: (_) => _showControls(),
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onTap: _showControls,
+          onTap: widget.onToggleFullscreen != null
+              ? _toggleFullscreen
+              : _showControls,
           child: Shortcuts(
             shortcuts: const {
               SingleActivator(LogicalKeyboardKey.space): PlayPauseIntent(),
@@ -349,6 +368,11 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                     onChooseAudio: () => unawaited(
                                       _chooseTrack(player, subtitle: false),
                                     ),
+                                    onToggleFullscreen:
+                                        widget.onToggleFullscreen != null
+                                        ? _toggleFullscreen
+                                        : null,
+                                    fullscreen: widget.fullscreen,
                                   ),
                                 ),
                               ),

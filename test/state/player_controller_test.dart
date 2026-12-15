@@ -6,6 +6,7 @@ import 'package:iptv_flutter/app/navigation/app_route.dart';
 import 'package:iptv_flutter/app/navigation/navigation_controller.dart';
 import 'package:iptv_flutter/features/player/player_controller.dart';
 import 'package:iptv_flutter/models/content_item.dart';
+import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/logging/app_logger.dart';
 import 'package:iptv_flutter/services/playback/fake_playback.dart';
 import 'package:iptv_flutter/services/playback/playback_adapter.dart';
@@ -46,6 +47,79 @@ void main() {
     expect(adapter.state.status, PlaybackStatus.playing);
     expect(adapter.state.item, same(item));
     expect(player.playbackState.value, same(adapter.state));
+  });
+
+  test(
+    'inline Live retains its catalog route and ignores repeated selection',
+    () async {
+      player.dispose();
+      await player.disposalComplete;
+      final controlled = ControlledPlayback();
+      adapter = controlled;
+      player = PlayerController(
+        playbackAdapter: adapter,
+        navigationController: navigation,
+      );
+      const route = CatalogRoute(CatalogItemKind.live);
+      navigation.push(route);
+      final item = fixtureCatalog.first;
+      await player.openInlineLive(item);
+      await player.openInlineLive(item);
+      expect(navigation.currentRoute, same(route));
+      expect(player.isPlaybackRouteActive, isTrue);
+      expect(controlled.calls.where((call) => call.startsWith('load:')), [
+        'load:${item.id}',
+      ]);
+      final stopped = adapter.states.firstWhere(
+        (state) => state.status == PlaybackStatus.stopped,
+      );
+      navigation.push(const SearchRoute());
+      await stopped;
+      expect(player.isPlaybackRouteActive, isFalse);
+      expect(adapter.state.status, PlaybackStatus.stopped);
+    },
+  );
+
+  test(
+    'leaving the Live catalog cancels an inline load and late autoplay',
+    () async {
+      player.dispose();
+      await player.disposalComplete;
+      final controlled = ControlledPlayback();
+      final gate = controlled.loadGate = Completer<void>();
+      adapter = controlled;
+      player = PlayerController(
+        playbackAdapter: adapter,
+        navigationController: navigation,
+      );
+      navigation.push(const CatalogRoute(CatalogItemKind.live));
+      final loading = adapter.states.firstWhere(
+        (state) => state.status == PlaybackStatus.loading,
+      );
+      final opening = player.openInlineLive(fixtureCatalog.first);
+      await loading;
+      navigation.pop();
+      await opening;
+      gate.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(navigation.currentRoute, isA<HomeRoute>());
+      expect(adapter.state.status, PlaybackStatus.stopped);
+      expect(controlled.calls, isNot(contains('play')));
+    },
+  );
+
+  test('backgrounding stops inline Live without foreground autoplay', () async {
+    navigation.push(const CatalogRoute(CatalogItemKind.live));
+    await player.openInlineLive(fixtureCatalog.first);
+    final stopped = adapter.states.firstWhere(
+      (state) => state.status == PlaybackStatus.stopped,
+    );
+    _backgroundApp();
+    await stopped;
+    _foregroundApp();
+    await Future<void>.delayed(Duration.zero);
+    expect(adapter.state.status, PlaybackStatus.stopped);
+    expect(navigation.currentRoute, isA<CatalogRoute>());
   });
 
   test('playback state listenable follows adapter transitions', () async {

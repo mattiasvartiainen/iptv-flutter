@@ -18,11 +18,15 @@ class AppShellScaffold extends StatefulWidget {
     required this.child,
     this.showBack = false,
     this.title,
+    this.fullscreen = false,
+    this.showViewToggle = true,
   });
 
   final Widget child;
   final bool showBack;
   final String? title;
+  final bool fullscreen;
+  final bool showViewToggle;
 
   @override
   State<AppShellScaffold> createState() => _AppShellScaffoldState();
@@ -111,7 +115,7 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
         return;
       }
       final requestedIndex = navigation.requestedRailFocusIndex;
-      if (requestedIndex != null) {
+      if (requestedIndex != null && !widget.fullscreen) {
         if (ModalRoute.of(context)?.animation?.status !=
             AnimationStatus.completed) {
           _scheduleFocusCheck();
@@ -188,7 +192,7 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
       node: _pageFocusScope,
       child: FocusTraversalGroup(
         child: Scaffold(
-          appBar: compact
+          appBar: compact && !widget.fullscreen
               ? AppBar(
                   automaticallyImplyLeading: false,
                   leading: widget.showBack
@@ -229,10 +233,12 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
                 )
               : null,
           body: SafeArea(
+            top: !widget.fullscreen,
+            bottom: !widget.fullscreen,
             child: Row(
               children: [
                 Offstage(
-                  offstage: compact,
+                  offstage: compact || widget.fullscreen,
                   child: Shortcuts(
                     shortcuts: const {
                       SingleActivator(LogicalKeyboardKey.arrowRight):
@@ -240,16 +246,19 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
                     },
                     child: Actions(
                       actions: _focusContentActions(),
-                      child: _buildNavigationRail(
-                        context,
-                        controller,
-                        extended: extendedRail,
+                      child: ExcludeFocus(
+                        excluding: widget.fullscreen,
+                        child: _buildNavigationRail(
+                          context,
+                          controller,
+                          extended: extendedRail,
+                        ),
                       ),
                     ),
                   ),
                 ),
                 Offstage(
-                  offstage: compact,
+                  offstage: compact || widget.fullscreen,
                   child: const VerticalDivider(width: 1),
                 ),
                 Expanded(
@@ -257,11 +266,15 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
                     children: [
                       Offstage(
                         offstage:
+                            widget.fullscreen ||
                             compact ||
                             (!widget.showBack &&
                                 widget.title == null &&
                                 !_supportsViewToggle(context)),
-                        child: _buildPageHeading(context, controller, theme),
+                        child: ExcludeFocus(
+                          excluding: widget.fullscreen,
+                          child: _buildPageHeading(context, controller, theme),
+                        ),
                       ),
                       Expanded(
                         child: FocusScope(
@@ -275,7 +288,7 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
               ],
             ),
           ),
-          bottomNavigationBar: compact
+          bottomNavigationBar: compact && !widget.fullscreen
               ? FocusTraversalGroup(
                   child: Shortcuts(
                     shortcuts: const {
@@ -330,6 +343,7 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
   };
 
   bool _supportsViewToggle(BuildContext context) {
+    if (!widget.showViewToggle) return false;
     final route = AppScope.navigationControllerOf(context).currentRoute;
     return route is HomeRoute ||
         route is CatalogRoute ||

@@ -6,6 +6,7 @@ import 'package:iptv_flutter/app.dart';
 import 'package:iptv_flutter/app/app_dependencies.dart';
 import 'package:iptv_flutter/app/navigation/app_route.dart';
 import 'package:iptv_flutter/app/navigation/navigation_controller.dart';
+import 'package:iptv_flutter/features/catalog/widgets/desktop_live_catalog.dart';
 import 'package:iptv_flutter/features/player/player_controller.dart';
 import 'package:iptv_flutter/features/player/player_track_screen.dart';
 import 'package:iptv_flutter/features/player/widgets/player_header.dart';
@@ -54,6 +55,7 @@ Future<_PlayerHarness> _pumpPlayerApp(
   ),
   bool disableAnimations = false,
   bool accessibleNavigation = false,
+  bool inlineLive = false,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -112,7 +114,10 @@ Future<_PlayerHarness> _pumpPlayerApp(
       ),
     ),
   );
-  final opening = player.openPlayer(item ?? fixtureCatalog.first);
+  if (inlineLive) app.openLiveTv();
+  final opening = inlineLive
+      ? player.openInlineLive(item ?? fixtureCatalog.first)
+      : player.openPlayer(item ?? fixtureCatalog.first);
   await tester.pump(const Duration(milliseconds: 1));
   await opening;
   await tester.pumpAndSettle();
@@ -126,6 +131,120 @@ bool _controlsAreIgnoringInput(WidgetTester tester) => tester
     .ignoring;
 
 void main() {
+  testWidgets(
+    'desktop Live toggles fullscreen by video, hover icon and Escape without reloading',
+    (tester) async {
+      final adapter = _CountingVideoAdapter();
+      final harness = await _pumpPlayerApp(
+        tester,
+        playbackAdapter: adapter,
+        item: PlayerController.playbackSpikeItem,
+        inlineLive: true,
+      );
+      final surface = tester.element(find.byType(_CountingVideoView));
+      final loads = adapter.loads;
+      final session = harness.player.playbackSession;
+      expect(find.text('Now / Next'), findsOneWidget);
+      expect(
+        find.text(PlayerController.playbackSpikeItem.description),
+        findsOneWidget,
+      );
+      expect(
+        find.text(PlayerController.playbackSpikeItem.streamUrl),
+        findsNothing,
+      );
+      expect(
+        tester.getSize(find.byType(_CountingVideoView)).width,
+        lessThan(1280),
+      );
+
+      await tester.tapAt(
+        tester.getTopLeft(find.byType(_CountingVideoView)) +
+            const Offset(80, 200),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Exit fullscreen'), findsOneWidget);
+      expect(find.text('Now / Next'), findsNothing);
+      expect(tester.getSize(find.byType(_CountingVideoView)).width, 1280);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Now / Next'), findsOneWidget);
+      expect(harness.navigation.currentRoute, isA<CatalogRoute>());
+
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 4));
+      await tester.pump(const Duration(milliseconds: 200));
+      final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+      final videoOrigin = tester.getTopLeft(find.byType(_CountingVideoView));
+      await mouse.addPointer(location: videoOrigin + const Offset(20, 20));
+      await mouse.moveTo(videoOrigin + const Offset(30, 30));
+      await tester.pumpAndSettle();
+      expect(_controlsAreIgnoringInput(tester), isFalse);
+      await tester.tap(find.byTooltip('Fullscreen'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Exit fullscreen'));
+      await tester.pumpAndSettle();
+      await mouse.removePointer();
+      expect(adapter.loads, loads);
+      expect(harness.player.playbackSession, session);
+      expect(tester.element(find.byType(_CountingVideoView)), same(surface));
+      for (final size in [
+        const Size(720, 480),
+        const Size(640, 360),
+        const Size(390, 844),
+        const Size(1920, 1080),
+      ]) {
+        tester.view.physicalSize = size;
+        await tester.pumpAndSettle();
+        expect(adapter.loads, loads);
+        expect(harness.player.playbackSession, session);
+        expect(tester.element(find.byType(_CountingVideoView)), same(surface));
+        expect(tester.takeException(), isNull);
+      }
+      Focus.of(tester.element(find.byIcon(Icons.fullscreen))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.byTooltip('Exit fullscreen'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(find.text('Now / Next'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  for (final size in [const Size(720, 480), const Size(1280, 720)]) {
+    testWidgets('desktop Live fits $size with large text', (tester) async {
+      await _pumpPlayerApp(
+        tester,
+        size: size,
+        textScale: 2,
+        item: PlayerController.playbackSpikeItem,
+        inlineLive: true,
+      );
+      expect(find.text('Now / Next'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  for (final input in [PrimaryInput.touch, PrimaryInput.remote]) {
+    testWidgets('Live retains full player for $input input', (tester) async {
+      await _pumpPlayerApp(
+        tester,
+        item: PlayerController.playbackSpikeItem,
+        capabilities: PlatformCapabilities(
+          primaryInput: input,
+          hasHardwareBack: true,
+          supportsHover: false,
+        ),
+      );
+      expect(find.byType(DesktopLiveCatalog), findsNothing);
+      expect(find.byTooltip('Fullscreen'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'resize across compact boundary preserves playback, focus and surface',
     (tester) async {
@@ -717,11 +836,11 @@ void main() {
   testWidgets('player renders fullscreen video surface and readable overlay', (
     tester,
   ) async {
-    final harness = await _pumpPlayerApp(tester);
+    final harness = await _pumpPlayerApp(tester, item: _movie);
 
     expect(find.byType(AppBar), findsNothing);
     expect(find.byType(Scaffold), findsWidgets);
-    expect(find.text(fixtureCatalog.first.title), findsOneWidget);
+    expect(find.text(_movie.title), findsOneWidget);
     expect(find.text('Playing'), findsOneWidget);
     expect(find.byIcon(Icons.ondemand_video), findsOneWidget);
     expect(_controlsAreIgnoringInput(tester), isFalse);

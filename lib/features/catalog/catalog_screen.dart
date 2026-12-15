@@ -4,6 +4,8 @@ import '../../app/navigation/app_route.dart';
 import '../../features/catalog/widgets/catalog_focus_context.dart';
 import '../../features/catalog/widgets/episode_layout.dart';
 import '../../features/catalog/widgets/group_sidebar.dart';
+import '../../platform/app_environment.dart';
+import '../../platform/platform_capabilities.dart';
 import '../../services/catalog/catalog_query.dart';
 import '../../state/catalog_view_state.dart';
 import '../../ui/catalog_item_kind_presentation.dart';
@@ -13,6 +15,7 @@ import '../../ui/widgets/app_shell_scaffold.dart';
 import '../../ui/widgets/media_tile.dart';
 import '../../ui/widgets/paged_grid_view.dart';
 import '../../ui/widgets/state_views.dart';
+import 'widgets/desktop_live_catalog.dart';
 
 const SliverGridDelegate _cardGrid = SliverGridDelegateWithMaxCrossAxisExtent(
   maxCrossAxisExtent: AppTokens.tileWidth,
@@ -117,6 +120,10 @@ class _ContentGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final controller = AppScope.appControllerOf(context);
     final isLive = groupKind == CatalogGroupKind.live;
+    if (isLive &&
+        AppEnvironment.maybeOf(context)?.primaryInput == PrimaryInput.pointer) {
+      return const DesktopLiveCatalog();
+    }
     final preferences = AppScope.preferencesControllerOf(context);
     final listView = isLive
         ? preferences.liveUseListView

@@ -38,6 +38,20 @@ Known toolchain gotchas (from repo memory, keep in mind):
 
 ## 1. Work package status
 
+WP-desktop-live-workspace implements the user-approved pointer-first Live
+catalog viewing layout. Dependencies: completed WP-live-channel-rows and
+WP-live-activation. Touches: Live catalog/player presentation, inline playback
+route ownership, shell/group visibility, focused player/activation tests and
+design documentation.
+Skills: flutter-build-responsive-layout, playback-engineering,
+dart-add-unit-test, dart-run-static-analysis. Preserve paged queries, one
+active stream, stop on route exit and existing touch/remote presentation.
+Keep an always-compact groups dropdown above narrow paged channel rows on the
+left, and video/information on the right, inside the existing Live catalog route.
+Video clicks and a hover-revealed control toggle in-app fullscreen without
+reloading or pushing a player route. Show channel information and an unavailable
+programme guide; EPG integration and portrait-phone changes are deferred.
+
 WP-windows-arm64-build supports native ARM64 and x64 Windows builds with
 architecture-specific media libraries. Dependency: none. Touches: Windows
 build wrapper, native plugin packaging, dependency manifests, README and this
@@ -506,6 +520,7 @@ rules, flutter analyze and flutter test; update completion evidence here.
 
 | WP | Title | Batch | Depends on | Size | Status |
 |----|-------|-------|-----------|------|--------|
+| WP-desktop-live-workspace | Add desktop Live viewing workspace | Player | WP-live-channel-rows, WP-live-activation | M | IMPLEMENTED (2026-12-11): Live catalog retains its route with a groups dropdown, narrow channels and inline video/details. Final 139 focused tests pass; full suite reached 1110 passes with the four documented visual baseline failures. Analyzer has no errors/warnings and 72 SDK deprecation infos. Windows ARM64 release builds. Fullscreen retains the video surface; route exit and background stop Live. Native provider playback, EPG and phone changes remain separate. |
 | WP-windows-arm64-build | Build Windows ARM64 and x64 | Tooling | None | M | VERIFIED (2026-12-07): Flutter 3.50.2 builds ARM64 and x64 releases on Windows ARM64, including a switch back to ARM64; wrapper selection and failure tests pass. Bundled executables and DLLs match their targets; ARM64 media DLLs load and libmpv initializes. Analysis reports 71 deprecation infos; full suite has 1100 passes and four existing visual failures. Representative native playback remains unverified. |
 | WP-windows-build-sdk | Select compatible Windows build SDK | Tooling | None | XS | VERIFIED (2026-12-07): Direct .\tool\build-windows.ps1 selects cached Flutter 3.41.9 on this ARM64 host and builds build/windows/x64/runner/Release/iptv_flutter.exe. Script diagnostics clean; global PATH unchanged. CMake policy warnings remain nonfatal. Dart analysis and full tests were not rerun for this wrapper-only change; prior playback validation limitations remain. |
 | WP-playback-header-comparison | Compare working-player HTTP headers | Player | None | XS | IN PROGRESS (2026-12-07): Desktop/Android VLC-style User-Agent and no explicit Accept header match IPTV_PLAY; native-header regression passes. Flutter 3.50.2 full suite: 1100 pass, four visual golden failures; analysis reports 148 issues including vendored-controller errors. Cached 3.41.9 requires SDK-pinned lockfile updates and successfully builds the Windows x64 release via WP-windows-build-sdk. webOS custom headers remain unsupported. No app is connected for hot restart. Provider playback beyond 60 seconds and a causal trace are still required. |

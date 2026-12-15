@@ -18,12 +18,14 @@ class GroupSidebarLayout extends StatefulWidget {
     required this.collection,
     required this.seriesCollection,
     required this.child,
+    this.compact = false,
   });
 
   final CatalogGroupKind kind;
   final PagedCollection<CatalogItemSummary>? collection;
   final PagedCollection<SeriesSummary>? seriesCollection;
   final Widget child;
+  final bool compact;
 
   static const double _sidebarBreakpoint = 1050;
   static const double _sidebarWidth = 250;
@@ -41,7 +43,8 @@ class _GroupSidebarLayoutState extends State<GroupSidebarLayout> {
     final remoteScale = AppEnvironment.maybeOf(context)?.remoteUiScale ?? 1.0;
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (constraints.maxWidth < GroupSidebarLayout._sidebarBreakpoint) {
+        if (widget.compact ||
+            constraints.maxWidth < GroupSidebarLayout._sidebarBreakpoint) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -49,7 +52,8 @@ class _GroupSidebarLayoutState extends State<GroupSidebarLayout> {
                 listenable: view,
                 builder: (context, _) => _CompactGroupSelector(view: view),
               ),
-              if (constraints.maxWidth < AppTokens.compactBreakpoint)
+              if (!widget.compact &&
+                  constraints.maxWidth < AppTokens.compactBreakpoint)
                 ListenableBuilder(
                   listenable: view,
                   builder: (context, _) =>

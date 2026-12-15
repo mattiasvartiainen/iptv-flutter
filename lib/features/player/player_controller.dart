@@ -7,6 +7,7 @@ import '../../app/navigation/app_route.dart';
 import '../../app/navigation/navigation_controller.dart';
 import '../../models/content_item.dart';
 import '../../models/library_identity.dart';
+import '../../services/catalog/catalog_query.dart';
 import '../../services/catalog/favorite_repository.dart';
 import '../../services/catalog/user_library_repository.dart';
 import '../../services/logging/app_logger.dart';
@@ -84,6 +85,7 @@ class PlayerController extends ChangeNotifier {
   final ValueNotifier<PlaybackState> _playbackState;
   late final AppLifecycleListener _lifecycleListener;
   late AppRoute _observedRoute;
+  AppRoute? _inlinePlaybackRoute;
   late final StreamSubscription<PlaybackState> _statesSubscription;
   int _playbackLoadGeneration = 0;
   int? _backgroundedLoadGeneration;
@@ -103,6 +105,10 @@ class PlayerController extends ChangeNotifier {
   PlaybackCapabilities get capabilities => playbackAdapter.capabilities;
 
   Widget? get videoView => _disposed ? null : playbackAdapter.buildVideoView();
+
+  bool get isPlaybackRouteActive =>
+      navigationController.currentRoute is PlayerRoute ||
+      identical(navigationController.currentRoute, _inlinePlaybackRoute);
 
   void registerBackRequestHandler(Object owner, bool Function() handler) {
     _backHandlerOwner = owner;
@@ -124,6 +130,30 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> openPlaybackSpike() => openPlayer(playbackSpikeItem);
+
+  Future<void> openInlineLive(
+    ContentItem item, {
+    String profileId = 'default',
+  }) {
+    if (_disposed) return Future<void>.value();
+    final route = navigationController.currentRoute;
+    if (route is! CatalogRoute ||
+        route.kind != CatalogItemKind.live ||
+        item.type != ContentType.live) {
+      throw StateError('Inline Live playback requires the Live catalog route.');
+    }
+    if (identical(route, _inlinePlaybackRoute) &&
+        _playbackState.value.item?.id == item.id &&
+        const [
+          PlaybackStatus.loading,
+          PlaybackStatus.playing,
+          PlaybackStatus.paused,
+        ].contains(_playbackState.value.status)) {
+      return Future<void>.value();
+    }
+    _inlinePlaybackRoute = route;
+    return open(item, profileId: profileId);
+  }
 
   Future<void> open(ContentItem item, {String profileId = 'default'}) async {
     if (_disposed) return;
@@ -155,7 +185,10 @@ class PlayerController extends ChangeNotifier {
       if (_disposed || generation != _playbackLoadGeneration) return;
       _handlePlaybackState(playbackAdapter.state);
       final currentRoute = navigationController.currentRoute;
-      if (currentRoute is! PlayerRoute || currentRoute.item.id != item.id) {
+      final routeMatches = currentRoute is PlayerRoute
+          ? currentRoute.item.id == item.id
+          : identical(currentRoute, _inlinePlaybackRoute);
+      if (!routeMatches) {
         await _stopPlayback();
       } else if (_isBackgrounded &&
           playbackAdapter.state.status == PlaybackStatus.playing) {
@@ -364,6 +397,7 @@ class PlayerController extends ChangeNotifier {
 
   Future<void> close() async {
     if (_disposed) return;
+    _inlinePlaybackRoute = null;
     _finishProgress();
     _playbackLoadGeneration++;
     _libraryIdentity = null;
@@ -463,7 +497,9 @@ class PlayerController extends ChangeNotifier {
 
   void _handleNavigationChanged() {
     final route = navigationController.currentRoute;
-    if (_observedRoute is PlayerRoute && !identical(_observedRoute, route)) {
+    if ((_observedRoute is PlayerRoute ||
+            identical(_observedRoute, _inlinePlaybackRoute)) &&
+        !identical(_observedRoute, route)) {
       unawaited(close());
     }
     _observedRoute = route;

@@ -7,7 +7,6 @@ import 'package:flutter/services.dart';
 import 'app/app_dependencies.dart';
 import 'app/app_shortcuts.dart';
 import 'app/navigation/app_route.dart';
-import 'app/navigation/navigation_controller.dart';
 import 'features/catalog/catalog_screen.dart';
 import 'features/details/details_screen.dart';
 import 'features/details/series_details_screen.dart';
@@ -116,7 +115,7 @@ class _IptvAppState extends State<IptvApp> with WidgetsBindingObserver {
       await rootNavigator!.maybePop();
       return;
     }
-    if (appController.navigationController.currentRoute is PlayerRoute &&
+    if (widget.dependencies.playerController.isPlaybackRouteActive &&
         widget.dependencies.playerController.handleBackRequest()) {
       return;
     }
@@ -280,7 +279,7 @@ class AppShell extends StatelessWidget {
         final routes = navigation.stack;
         final playerController = AppScope.playerControllerOf(context);
         return Actions(
-          actions: _playerActions(navigation, playerController),
+          actions: _playerActions(playerController),
           child: Focus(
             autofocus: true,
             child: PopScope(
@@ -292,7 +291,7 @@ class AppShell extends StatelessWidget {
                 if (!didPop) {
                   final player = AppScope.playerControllerOf(context);
                   final handled =
-                      navigation.currentRoute is PlayerRoute &&
+                      player.isPlaybackRouteActive &&
                       player.handleBackRequest();
                   if (!handled) controller.goBack();
                 }
@@ -318,12 +317,9 @@ class AppShell extends StatelessWidget {
     );
   }
 
-  Map<Type, Action<Intent>> _playerActions(
-    NavigationController navigation,
-    PlayerController player,
-  ) {
+  Map<Type, Action<Intent>> _playerActions(PlayerController player) {
     final capabilities = player.capabilities;
-    bool isPlayerActive() => navigation.currentRoute is PlayerRoute;
+    bool isPlayerActive() => player.isPlaybackRouteActive;
 
     return {
       PlayPauseIntent: CallbackAction<PlayPauseIntent>(
