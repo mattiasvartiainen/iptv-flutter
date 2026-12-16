@@ -207,7 +207,11 @@ class _CompactGroupSelectorState extends State<_CompactGroupSelector> {
                 focusNode: _focus,
                 onPressed: _toggleExpanded,
                 icon: Icon(
-                  _expanded ? Icons.close : Icons.filter_list,
+                  _expanded
+                      ? Icons.close
+                      : view.favoriteGroupSelected
+                      ? Icons.favorite_border
+                      : Icons.filter_list,
                   size: 24 * remoteScale,
                 ),
                 label: Text(
@@ -243,6 +247,9 @@ class _CompactGroupSelectorState extends State<_CompactGroupSelector> {
                           : view.browseGroups[index - 2];
                       return ListTile(
                         focusNode: index == 0 ? _firstGroupFocus : null,
+                        leading: isFavorite
+                            ? const Icon(Icons.favorite_border)
+                            : null,
                         selected: isFavorite
                             ? view.favoriteGroupSelected
                             : !view.favoriteGroupSelected &&
@@ -333,6 +340,7 @@ class _GroupFilterMenu extends StatelessWidget {
                       if (index == 0) {
                         return _GroupChoice(
                           label: 'Favourites',
+                          icon: Icons.favorite_border,
                           count: favoriteGroupSelected ? totalItems : null,
                           selected: favoriteGroupSelected,
                           onTap: onFavoritesSelected,
@@ -380,16 +388,19 @@ class _GroupChoice extends StatelessWidget {
     required this.count,
     required this.selected,
     required this.onTap,
+    this.icon,
   });
 
   final String label;
   final int? count;
   final bool selected;
   final VoidCallback onTap;
+  final IconData? icon;
 
   @override
   Widget build(BuildContext context) => ListTile(
     selected: selected,
+    leading: icon == null ? null : Icon(icon),
     title: Text(
       label,
       maxLines: 1,

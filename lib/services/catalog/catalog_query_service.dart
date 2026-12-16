@@ -18,6 +18,11 @@ abstract interface class CatalogQueryService {
     bool excludeMarkedAdult = false,
   });
 
+  Future<List<CatalogItemSummary>> liveVariants(CatalogItemSummary channel);
+  Future<List<CatalogItemSummary>> liveVariantsFor(
+    List<CatalogItemSummary> channels,
+  );
+
   Future<CatalogPage<SeriesSummary>> favoriteSeriesPage(
     String playlistId, {
     int offset = 0,
@@ -153,7 +158,7 @@ class InMemoryCatalogQueryService
 
       final summary = CatalogItemSummary(
         id: item.id,
-        playlistId: item.catalogPlaylistId,
+        playlistId: item.catalogPlaylistId ?? playlistId,
         itemKey: item.catalogItemKey,
         title: item.title,
         sortTitle: CatalogNormalizer.normalizeText(item.title),
@@ -165,6 +170,8 @@ class InMemoryCatalogQueryService
         ),
         logoUrl: item.logoUrl,
         artworkUrl: item.posterUrl,
+        tvgId: item.metadata['tvg-id']?.trim(),
+        tvgName: item.metadata['tvg-name']?.trim(),
         sourceIndex: item.sourceIndex,
         episodeNumber: isEpisode ? match.episodeNumber : null,
       );
@@ -276,6 +283,45 @@ class InMemoryCatalogQueryService
         .toList();
     _sort(matches, sort);
     return _paginate(matches, offset: offset, limit: limit);
+  }
+
+  @override
+  Future<List<CatalogItemSummary>> liveVariants(
+    CatalogItemSummary channel,
+  ) async {
+    final tvgId = channel.tvgId?.trim();
+    if (channel.playlistId != playlistId || tvgId == null || tvgId.isEmpty) {
+      return const [];
+    }
+    final variants = _summaries
+        .where(
+          (item) =>
+              item.kind == CatalogItemKind.live &&
+              item.groupId == channel.groupId &&
+              item.tvgId?.trim().toLowerCase() == tvgId.toLowerCase(),
+        )
+        .toList();
+    return variants;
+  }
+
+  @override
+  Future<List<CatalogItemSummary>> liveVariantsFor(
+    List<CatalogItemSummary> channels,
+  ) async {
+    final keys = {
+      for (final channel in channels)
+        if (channel.playlistId == playlistId &&
+            channel.tvgId?.trim().isNotEmpty == true)
+          (channel.groupId, channel.tvgId!.trim().toLowerCase()),
+    };
+    if (keys.isEmpty) return const [];
+    return _summaries
+        .where(
+          (item) =>
+              item.kind == CatalogItemKind.live &&
+              keys.contains((item.groupId, item.tvgId?.trim().toLowerCase())),
+        )
+        .toList();
   }
 
   @override

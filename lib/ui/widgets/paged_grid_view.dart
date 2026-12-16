@@ -18,6 +18,7 @@ class PagedGridView<T> extends StatefulWidget {
     this.prefetchThreshold = _defaultPrefetchThreshold,
     this.onRetry,
     this.emptyIcon,
+    this.displayItems,
     this.resetScrollOnLoad = false,
     this.preserveFocusedItemOnLayoutChange = false,
   }) : assert(prefetchThreshold > 0);
@@ -30,6 +31,7 @@ class PagedGridView<T> extends StatefulWidget {
   final int prefetchThreshold;
   final VoidCallback? onRetry;
   final IconData? emptyIcon;
+  final List<T>? displayItems;
   final bool resetScrollOnLoad;
   final bool preserveFocusedItemOnLayoutChange;
 
@@ -245,6 +247,7 @@ class _PagedGridViewState<T> extends State<PagedGridView<T>> {
       listenable: widget.collection,
       builder: (context, _) {
         final collection = widget.collection;
+        final items = widget.displayItems ?? collection.items;
         if (collection.isLoading && collection.items.isEmpty) {
           return const LoadingView();
         }
@@ -255,13 +258,12 @@ class _PagedGridViewState<T> extends State<PagedGridView<T>> {
             onRetry: widget.onRetry ?? () => unawaited(collection.retry()),
           );
         }
-        if (collection.items.isEmpty) {
+        if (items.isEmpty) {
           return EmptyView(
             message: widget.emptyMessage,
             icon: widget.emptyIcon,
           );
         }
-        final items = collection.items;
         return LayoutBuilder(
           builder: (context, constraints) {
             _viewportWidth = constraints.maxWidth;

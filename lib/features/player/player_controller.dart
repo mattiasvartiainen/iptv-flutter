@@ -17,6 +17,13 @@ import '../../services/playback/playback_progress_foundation.dart';
 import '../../services/playback/playback_session.dart';
 import '../../services/security/url_redaction.dart';
 
+typedef _FavoriteTarget = ({
+  FavoriteRepository repository,
+  String playlistId,
+  String profileId,
+  List<int> itemKeys,
+});
+
 class PlayerController extends ChangeNotifier {
   PlayerController({
     required PlaybackAdapter playbackAdapter,
@@ -78,6 +85,7 @@ class PlayerController extends ChangeNotifier {
       _playbackState.value.item?.catalogPlaylistId ==
           _libraryIdentity?.playlistId &&
       _playbackState.value.item?.catalogItemKey == _libraryIdentity?.itemKey;
+  bool get canFavoriteCatalogItems => !_disposed && favorites != null;
   bool? get favorite => _favorite;
   bool get favoriteBusy => _favoriteBusy || _favoriteLoading;
   String? get controlError => _controlError;
@@ -336,6 +344,101 @@ class PlayerController extends ChangeNotifier {
         notifyListeners();
       }
     }
+  }
+
+  Future<bool> areAllFavoriteItems(List<CatalogItemSummary> items) async {
+    return _areAllFavorite(_favoriteTargetFor(items));
+  }
+
+  Future<bool> _areAllFavorite(_FavoriteTarget target) async {
+    try {
+      final states = await Future.wait(
+        target.itemKeys.map(
+          (itemKey) => target.repository.isFavorite(
+            playlistId: target.playlistId,
+            itemKey: itemKey,
+            profileId: target.profileId,
+          ),
+        ),
+      );
+      return states.every((favorite) => favorite);
+    } on Exception catch (error, stack) {
+      _logFavoriteBatchFailure(
+        'catalog_favorites_load_failed',
+        error,
+        stack,
+        target.itemKeys.length,
+      );
+      rethrow;
+    }
+  }
+
+  Future<bool> toggleFavoriteItems(List<CatalogItemSummary> items) async {
+    final target = _favoriteTargetFor(items);
+    final favorite = !(await _areAllFavorite(target));
+    try {
+      for (final itemKey in target.itemKeys) {
+        await target.repository.setFavorite(
+          playlistId: target.playlistId,
+          itemKey: itemKey,
+          profileId: target.profileId,
+          favorite: favorite,
+        );
+      }
+    } on Exception catch (error, stack) {
+      _logFavoriteBatchFailure(
+        'catalog_favorites_save_failed',
+        error,
+        stack,
+        target.itemKeys.length,
+      );
+      onFavoriteChanged?.call(target.playlistId);
+      rethrow;
+    }
+    onFavoriteChanged?.call(target.playlistId);
+    return favorite;
+  }
+
+  _FavoriteTarget _favoriteTargetFor(List<CatalogItemSummary> items) {
+    final repository = favorites;
+    if (_disposed || repository == null) {
+      throw StateError('Favourites are unavailable.');
+    }
+    final playlistId = items.firstOrNull?.playlistId;
+    if (items.isEmpty ||
+        playlistId == null ||
+        items.any(
+          (item) =>
+              item.kind != CatalogItemKind.live ||
+              item.playlistId != playlistId ||
+              item.itemKey == null,
+        )) {
+      throw ArgumentError.value(
+        items,
+        'items',
+        'Expected Live items with stable keys from one playlist.',
+      );
+    }
+    return (
+      repository: repository,
+      playlistId: playlistId,
+      profileId: _libraryIdentity?.profileId ?? 'default',
+      itemKeys: items.map((item) => item.itemKey!).toSet().toList(),
+    );
+  }
+
+  void _logFavoriteBatchFailure(
+    String event,
+    Object error,
+    StackTrace stack,
+    int itemCount,
+  ) {
+    _logger.error(
+      event,
+      error: safePlaybackLabel(error.toString()),
+      stackTrace: StackTrace.fromString(redactSensitiveText(stack.toString())),
+      context: {'itemCount': itemCount},
+    );
   }
 
   Future<bool> selectTrack(String id, {required bool subtitle}) async {

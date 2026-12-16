@@ -7,6 +7,7 @@ import 'package:iptv_flutter/models/content_item.dart';
 import 'package:iptv_flutter/platform/platform_capabilities.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
+import 'package:iptv_flutter/services/catalog/favorite_repository.dart';
 import 'package:iptv_flutter/services/catalog/m3u_parser.dart';
 import 'package:iptv_flutter/services/playback/playback_contract.dart';
 import 'package:iptv_flutter/ui/widgets/media_artwork.dart';
@@ -32,8 +33,189 @@ const _live = ContentItem(
   streamUrl: 'https://fixture.test/channel.m3u8',
   group: 'Live',
 );
+const _liveVariants = '''
+#EXTM3U
+#EXTINF:-1 tvg-id="svt1.se" tvg-name="SVT1 SD SE" tvg-logo="https://fixture.test/svt1.png" group-title="Sweden",SVT1 SD SE
+https://fixture.test/svt1-sd.m3u8
+#EXTINF:-1 tvg-id="svt1.se" tvg-name="SVT1 HD SE" tvg-logo="https://fixture.test/svt1.png" group-title="Sweden",SVT1 HD SE
+https://fixture.test/svt1-hd.m3u8
+#EXTINF:-1 tvg-id="svt1.se" tvg-name="SVT1 FHD SE" tvg-logo="https://fixture.test/svt1.png" group-title="Sweden",SVT1 FHD SE
+https://fixture.test/svt1-fhd.m3u8
+''';
+
+List<ContentItem> _withCatalogKeys(
+  List<ContentItem> items,
+  String playlistId,
+) => [
+  for (var index = 0; index < items.length; index++)
+    ContentItem(
+      id: items[index].id,
+      title: items[index].title,
+      type: items[index].type,
+      streamUrl: items[index].streamUrl,
+      group: items[index].group,
+      description: items[index].description,
+      logoUrl: items[index].logoUrl,
+      posterUrl: items[index].posterUrl,
+      metadata: items[index].metadata,
+      sourceIndex: items[index].sourceIndex,
+      catalogPlaylistId: playlistId,
+      catalogItemKey: index + 1,
+    ),
+];
 
 void main() {
+  testWidgets('desktop Live groups streams and defaults to the best quality', (
+    tester,
+  ) async {
+    final playback = ControlledPlayback();
+    final channels = const M3uParser().parse(_liveVariants);
+    final harness = await pumpIptvApp(
+      tester,
+      catalogQueryService: InMemoryCatalogQueryService(
+        'test-fixture-playlist',
+        channels,
+      ),
+      playbackAdapter: playback,
+      capabilities: const PlatformCapabilities(
+        primaryInput: PrimaryInput.pointer,
+        hasHardwareBack: false,
+        supportsHover: true,
+      ),
+      size: const Size(1280, 800),
+    );
+    final app = harness.controllers.app;
+    app.openLiveTv();
+    await tester.pumpAndSettle();
+    final groupedRow = find.widgetWithText(ListTile, 'SVT1 SE');
+    expect(groupedRow, findsOneWidget);
+    expect(find.byTooltip('Choose stream (3)'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'SVT1 HD SE'), findsNothing);
+    expect(find.widgetWithText(ListTile, 'SVT1 SD SE'), findsNothing);
+    expect(find.widgetWithText(ListTile, 'SVT1 FHD SE'), findsNothing);
+    await tester.tap(find.text('SVT1 SE'));
+    await tester.pumpAndSettle();
+    expect(
+      playback.state.item?.streamUrl,
+      'https://fixture.test/svt1-fhd.m3u8',
+    );
+    expect(
+      await app.catalogView.liveVariants(app.catalogView.items.items.first),
+      hasLength(3),
+    );
+
+    await tester.tap(find.byTooltip('Choose stream (3)'));
+    await tester.pumpAndSettle();
+    expect(find.text('SVT1 SD SE', skipOffstage: false), findsWidgets);
+    await tester.tap(find.text('SVT1 SD SE', skipOffstage: false).last);
+    await tester.pumpAndSettle();
+    expect(playback.state.item?.streamUrl, 'https://fixture.test/svt1-sd.m3u8');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('desktop Live can favorite all grouped stream variants', (
+    tester,
+  ) async {
+    const playlistId = 'test-fixture-playlist';
+    final favorites = _MemoryFavoriteRepository()
+      ..favoriteKeys.add((playlistId, 2));
+    final channels = _withCatalogKeys(
+      const M3uParser().parse(_liveVariants),
+      playlistId,
+    );
+    final harness = await pumpIptvApp(
+      tester,
+      catalogQueryService: InMemoryCatalogQueryService(playlistId, channels),
+      favorites: favorites,
+      capabilities: const PlatformCapabilities(
+        primaryInput: PrimaryInput.pointer,
+        hasHardwareBack: false,
+        supportsHover: true,
+      ),
+      size: const Size(1280, 800),
+    );
+    harness.controllers.app.openLiveTv();
+    await tester.pumpAndSettle();
+
+    expect(find.byTooltip('Add all 3 streams to favourites'), findsOneWidget);
+    expect(favorites.favoriteKeys, {(playlistId, 2)});
+
+    await tester.tap(find.byTooltip('Add all 3 streams to favourites'));
+    await tester.pumpAndSettle();
+    expect(favorites.favoriteKeys, {
+      (playlistId, 1),
+      (playlistId, 2),
+      (playlistId, 3),
+    });
+    expect(
+      find.byTooltip('Remove all 3 streams from favourites'),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byTooltip('Remove all 3 streams from favourites'));
+    await tester.pumpAndSettle();
+    expect(favorites.favoriteKeys, isEmpty);
+    expect(find.byTooltip('Add all 3 streams to favourites'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('touch Live keeps stream variants as separate rows', (
+    tester,
+  ) async {
+    final channels = const M3uParser().parse(_liveVariants);
+    final harness = await pumpIptvApp(
+      tester,
+      catalogQueryService: InMemoryCatalogQueryService(
+        'test-fixture-playlist',
+        channels,
+      ),
+      capabilities: const PlatformCapabilities(
+        primaryInput: PrimaryInput.touch,
+        hasHardwareBack: true,
+        supportsHover: false,
+      ),
+      size: const Size(390, 844),
+    );
+    harness.controllers.app.openLiveTv();
+    await tester.pumpAndSettle();
+
+    expect(find.text('SVT1 HD SE'), findsOneWidget);
+    expect(find.text('SVT1 SD SE'), findsOneWidget);
+    expect(find.text('SVT1 FHD SE'), findsOneWidget);
+    expect(find.byTooltip('Choose stream (3)'), findsNothing);
+  });
+
+  testWidgets('desktop Live keeps channels without tvg-id separate', (
+    tester,
+  ) async {
+    final channels = const M3uParser().parse('''
+#EXTM3U
+#EXTINF:-1 group-title="Live",Unlinked HD
+https://fixture.test/unlinked-hd.m3u8
+#EXTINF:-1 group-title="Live",Unlinked SD
+https://fixture.test/unlinked-sd.m3u8
+''');
+    final harness = await pumpIptvApp(
+      tester,
+      catalogQueryService: InMemoryCatalogQueryService(
+        'test-fixture-playlist',
+        channels,
+      ),
+      capabilities: const PlatformCapabilities(
+        primaryInput: PrimaryInput.pointer,
+        hasHardwareBack: false,
+        supportsHover: true,
+      ),
+      size: const Size(1280, 800),
+    );
+    harness.controllers.app.openLiveTv();
+    await tester.pumpAndSettle();
+
+    expect(find.widgetWithText(ListTile, 'Unlinked HD'), findsOneWidget);
+    expect(find.widgetWithText(ListTile, 'Unlinked SD'), findsOneWidget);
+    expect(find.byTooltip('Choose stream (2)'), findsNothing);
+  });
+
   testWidgets('desktop Live rows show playlist logos and fallback icons', (
     tester,
   ) async {
@@ -480,5 +662,31 @@ class _Queries extends InMemoryCatalogQueryService {
     final request = Completer<ContentItem?>();
     requests.add(request);
     return request.future;
+  }
+}
+
+class _MemoryFavoriteRepository implements FavoriteRepository {
+  final Set<(String, int)> favoriteKeys = {};
+
+  @override
+  Future<bool> isFavorite({
+    required String playlistId,
+    required int itemKey,
+    String profileId = 'default',
+  }) async => favoriteKeys.contains((playlistId, itemKey));
+
+  @override
+  Future<void> setFavorite({
+    required String playlistId,
+    required int itemKey,
+    required bool favorite,
+    String profileId = 'default',
+  }) async {
+    final key = (playlistId, itemKey);
+    if (favorite) {
+      favoriteKeys.add(key);
+    } else {
+      favoriteKeys.remove(key);
+    }
   }
 }

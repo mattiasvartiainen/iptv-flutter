@@ -43,6 +43,23 @@ https://provider.test/series/user/pass/pine-s01e02.mkv
 https://provider.test/series/user/pass/pine-s02e01.mkv
 ''';
 
+const String _variantPlaylistText = '''#EXTM3U
+#EXTINF:-1 tvg-id="svt1.se" tvg-name="SVT1 SD SE" group-title="Sweden",SVT1 SD SE
+https://stream.test/svt1-sd.m3u8
+#EXTINF:-1 tvg-id="svt1.se" tvg-name="SVT1 HD SE" group-title="Sweden",SVT1 HD SE
+https://stream.test/svt1-hd.m3u8
+#EXTINF:-1 tvg-id="svt1.se" tvg-name="SVT1 FHD SE" group-title="Sweden",SVT1 FHD SE
+https://stream.test/svt1-fhd.m3u8
+#EXTINF:-1 tvg-id="svt2.se" tvg-name="SVT2 SD SE" group-title="Sweden",SVT2 SD SE
+https://stream.test/svt2-sd.m3u8
+#EXTINF:-1 tvg-id="svt2.se" tvg-name="SVT2 HD SE" group-title="Sweden",SVT2 HD SE
+https://stream.test/svt2-hd.m3u8
+#EXTINF:-1 group-title="Sweden",Unmatched SD
+https://stream.test/unmatched-sd.m3u8
+#EXTINF:-1 group-title="Sweden",Unmatched HD
+https://stream.test/unmatched-hd.m3u8
+''';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   group('buildFtsPrefixQuery', () {
@@ -130,6 +147,48 @@ void main() {
         expect(selected.total, 2);
         expect(selected.items, hasLength(1));
         expect(selected.items.single.group, 'News');
+      },
+    );
+
+    test(
+      'returns raw variants and retrieves matches across page boundaries',
+      () async {
+        final service = InMemoryCatalogQueryService(
+          'p1',
+          const M3uParser().parse(_variantPlaylistText),
+        );
+        final first = await service.queryItems(
+          const CatalogQuery(
+            playlistId: 'p1',
+            kinds: [CatalogItemKind.live],
+            sort: CatalogSort.playlistOrder,
+            limit: 2,
+          ),
+        );
+        final second = await service.queryItems(
+          const CatalogQuery(
+            playlistId: 'p1',
+            kinds: [CatalogItemKind.live],
+            sort: CatalogSort.playlistOrder,
+            offset: 2,
+            limit: 2,
+          ),
+        );
+        final channels = [...first.items, ...second.items];
+
+        expect(first.total, 7);
+        expect(first.items.map((channel) => channel.title), [
+          'SVT1 SD SE',
+          'SVT1 HD SE',
+        ]);
+        expect(second.items.first.title, 'SVT1 FHD SE');
+        expect(channels, hasLength(4));
+        expect(
+          (await service.liveVariantsFor(
+            first.items,
+          )).map((variant) => variant.title),
+          ['SVT1 SD SE', 'SVT1 HD SE', 'SVT1 FHD SE'],
+        );
       },
     );
 
@@ -250,6 +309,67 @@ void main() {
         );
         await db.delete('items', where: 'id = ?', whereArgs: [10000000]);
         expect(await queries.itemByKey(playlistId, original.itemKey!), isNull);
+      },
+    );
+
+    test(
+      'returns raw SQLite pages and batch-fetches variants across pages',
+      () async {
+        final variantServer = await CatalogHttpTestServer.start(
+          responses: {'/variants.m3u': _variantPlaylistText},
+        );
+        addTearDown(variantServer.close);
+        const variantPlaylistId = 'variant-query-playlist';
+        final variantIndexer = SqliteCatalogSearchIndexer(
+          databaseAdapter: adapter,
+          autoStartWorker: false,
+        );
+        await createCatalogSyncService(
+          adapter,
+          searchIndexer: variantIndexer,
+        ).load(
+          playlistId: variantPlaylistId,
+          playlistUrl: variantServer.url('/variants.m3u'),
+          policy: CatalogLoadPolicy.networkOnly,
+        );
+
+        final first = await queries.queryItems(
+          const CatalogQuery(
+            playlistId: variantPlaylistId,
+            kinds: [CatalogItemKind.live],
+            sort: CatalogSort.playlistOrder,
+            limit: 2,
+          ),
+        );
+        final second = await queries.queryItems(
+          const CatalogQuery(
+            playlistId: variantPlaylistId,
+            kinds: [CatalogItemKind.live],
+            sort: CatalogSort.playlistOrder,
+            offset: 2,
+            limit: 2,
+          ),
+        );
+        final channels = [...first.items, ...second.items];
+        final svt1 = first.items.first;
+
+        expect(first.total, 7);
+        expect(first.items.map((channel) => channel.title), [
+          'SVT1 SD SE',
+          'SVT1 HD SE',
+        ]);
+        expect(second.items.first.title, 'SVT1 FHD SE');
+        expect(channels, hasLength(4));
+        expect(
+          (await queries.liveVariants(svt1)).map((variant) => variant.title),
+          ['SVT1 SD SE', 'SVT1 HD SE', 'SVT1 FHD SE'],
+        );
+        expect(
+          (await queries.liveVariantsFor(
+            first.items,
+          )).map((variant) => variant.title),
+          ['SVT1 SD SE', 'SVT1 HD SE', 'SVT1 FHD SE'],
+        );
       },
     );
 

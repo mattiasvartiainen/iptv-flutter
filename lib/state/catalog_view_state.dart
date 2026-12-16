@@ -534,6 +534,22 @@ class CatalogViewState extends ChangeNotifier {
     );
   }
 
+  Future<List<CatalogItemSummary>> liveVariants(CatalogItemSummary channel) {
+    final service = _service;
+    if (service == null || channel.playlistId != _playlistId) {
+      return Future.value(const []);
+    }
+    return service.liveVariants(channel);
+  }
+
+  Future<List<CatalogItemSummary>> liveVariantsFor(
+    List<CatalogItemSummary> channels,
+  ) {
+    final service = _service;
+    if (service == null) return Future.value(const []);
+    return service.liveVariantsFor(channels);
+  }
+
   Future<void> setLiveTvSort(CatalogSort sort) =>
       setCatalogSort(CatalogGroupKind.live, sort);
 

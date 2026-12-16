@@ -33,6 +33,13 @@ void main() {
       tester.getTopLeft(chip('Favourites')).dx,
       lessThan(tester.getTopLeft(chip('All groups')).dx),
     );
+    expect(
+      find.descendant(
+        of: chip('Favourites'),
+        matching: find.byIcon(Icons.favorite_border),
+      ),
+      findsOneWidget,
+    );
     Focus.of(tester.element(find.text('Favourites'))).requestFocus();
     await tester.pump();
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);

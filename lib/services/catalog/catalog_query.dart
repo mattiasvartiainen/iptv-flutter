@@ -80,6 +80,9 @@ class CatalogItemSummary {
     this.groupId,
     this.logoUrl,
     this.artworkUrl,
+    this.tvgId,
+    this.tvgName,
+    this.variantCount = 1,
     this.sourceIndex = 0,
     this.episodeNumber,
     this.playlistId,
@@ -94,6 +97,9 @@ class CatalogItemSummary {
   final int? groupId;
   final String? logoUrl;
   final String? artworkUrl;
+  final String? tvgId;
+  final String? tvgName;
+  final int variantCount;
   final int sourceIndex;
   final String? playlistId;
   final int? itemKey;
@@ -102,6 +108,24 @@ class CatalogItemSummary {
   final int? episodeNumber;
 
   ContentType get type => kind.contentType;
+
+  CatalogItemSummary withVariantCount(int count) => CatalogItemSummary(
+    id: id,
+    title: title,
+    sortTitle: sortTitle,
+    kind: kind,
+    group: group,
+    groupId: groupId,
+    logoUrl: logoUrl,
+    artworkUrl: artworkUrl,
+    tvgId: tvgId,
+    tvgName: tvgName,
+    variantCount: count,
+    sourceIndex: sourceIndex,
+    episodeNumber: episodeNumber,
+    playlistId: playlistId,
+    itemKey: itemKey,
+  );
 
   static CatalogItemSummary fromRow(Map<String, Object?> row) =>
       CatalogItemSummary(
@@ -115,6 +139,9 @@ class CatalogItemSummary {
         groupId: row['group_id'] as int?,
         logoUrl: row['logo_url'] as String?,
         artworkUrl: (row['artwork_url'] ?? row['logo_url']) as String?,
+        tvgId: row['tvg_id'] as String?,
+        tvgName: row['tvg_name'] as String?,
+        variantCount: (row['variant_count'] as num?)?.toInt() ?? 1,
         sourceIndex: (row['source_index'] ?? row['ord']) as int? ?? 0,
         episodeNumber: row['episode_number'] as int?,
         playlistId: row['playlist_id'] as String?,

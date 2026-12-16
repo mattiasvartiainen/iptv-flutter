@@ -46,6 +46,13 @@ them with automatic adult filtering. Preserve touch/remote layouts and inline
 Live player ownership. Skills: flutter-build-responsive-layout,
 playback-engineering, dart-add-unit-test, dart-run-static-analysis.
 
+WP-desktop-live-variants groups desktop Live streams in presentation only by
+non-empty `tvg-id`, shows the best available version by default (FHD, HD, SD),
+and exposes the other streams through a count control. Fetch raw variants for
+the currently loaded page without changing catalog paging or schema. Keep blank
+IDs separate, and leave touch/remote and non-Live catalog queries unchanged.
+Skills: playback-engineering, dart-add-unit-test, dart-run-static-analysis.
+
 WP-desktop-live-workspace implements the user-approved pointer-first Live
 catalog viewing layout. Dependencies: completed WP-live-channel-rows and
 WP-live-activation. Touches: Live catalog/player presentation, inline playback
@@ -528,7 +535,8 @@ rules, flutter analyze and flutter test; update completion evidence here.
 
 | WP | Title | Batch | Depends on | Size | Status |
 |----|-------|-------|-----------|------|--------|
-| WP-desktop-navigation | Top navigation and remembered groups | Navigation | WP-first-playlist-group, WP-live-channel-rows | M | IMPLEMENTED (2026-12-16): Pointer top navigation and group sidebars; filtered group restoration per playlist and section. Desktop Live rows now show playlist logos with a fallback. Analyzer and focused artwork, navigation and playback tests pass; the full suite has 1116 passes and four previously documented visual-baseline failures. Native-device validation remains separate. |
+| WP-desktop-navigation | Top navigation and remembered groups | Navigation | WP-first-playlist-group, WP-live-channel-rows | M | IMPLEMENTED (2026-12-16): Pointer top navigation and group sidebars; filtered group restoration per playlist and section. The Favourites shortcut is marked with a heart icon. Desktop Live rows show playlist logos with a fallback. Analyzer and focused artwork, navigation and playback tests pass; the full suite has 1116 passes and four previously documented visual-baseline failures. Native-device validation remains separate. |
+| WP-desktop-live-variants | Group desktop Live stream variants | Catalog | WP-desktop-navigation | S | IMPLEMENTED (2026-12-16): Desktop UI groups non-empty `tvg-id` variants over raw paged results, defaults to FHD > HD > SD, and offers a sorted stream menu. Blank IDs and touch/remote routes remain ungrouped; no schema migration or database collapsing. Focused query/UI and architecture tests pass; analysis is clean. Full suite: 1121 passed with the four known visual-baseline failures. Native-device validation remains separate. |
 | WP-desktop-live-workspace | Add desktop Live viewing workspace | Player | WP-live-channel-rows, WP-live-activation | M | IMPLEMENTED (2026-12-11): Live catalog retains its route with a groups dropdown, narrow channels and inline video/details. Final 139 focused tests pass; full suite reached 1110 passes with the four documented visual baseline failures. Analyzer has no errors/warnings and 72 SDK deprecation infos. Windows ARM64 release builds. Fullscreen retains the video surface; route exit and background stop Live. Native provider playback, EPG and phone changes remain separate. Navigation and group placement superseded by WP-desktop-navigation. |
 | WP-windows-arm64-build | Build Windows ARM64 and x64 | Tooling | None | M | VERIFIED (2026-12-07): Flutter 3.50.2 builds ARM64 and x64 releases on Windows ARM64, including a switch back to ARM64; wrapper selection and failure tests pass. Bundled executables and DLLs match their targets; ARM64 media DLLs load and libmpv initializes. Analysis reports 71 deprecation infos; full suite has 1100 passes and four existing visual failures. Representative native playback remains unverified. |
 | WP-windows-build-sdk | Select compatible Windows build SDK | Tooling | None | XS | VERIFIED (2026-12-07): Direct .\tool\build-windows.ps1 selects cached Flutter 3.41.9 on this ARM64 host and builds build/windows/x64/runner/Release/iptv_flutter.exe. Script diagnostics clean; global PATH unchanged. CMake policy warnings remain nonfatal. Dart analysis and full tests were not rerun for this wrapper-only change; prior playback validation limitations remain. |

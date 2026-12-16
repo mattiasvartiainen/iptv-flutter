@@ -51,8 +51,10 @@ The pointer-first Live catalog keeps a group sidebar to the left of narrow
 channel rows with playlist logos and a fallback icon, and video with scrollable
 channel information on the right. Extremely narrow channel columns omit artwork.
 Movies and Series also show their group sidebar. Activation stays on the catalog
-route; do not retain the old large focus-preview panel beside the player. Video clicks
-and an accessible fullscreen control toggle the full-window player without
+route. The first entry in each group picker is Favourites, identified with a
+heart icon and filtering the current section's saved items. Do not retain the
+old large focus-preview panel beside the player. Video clicks and an accessible
+fullscreen control toggle the full-window player without
 restarting the stream; Escape returns to
 the workspace. Narrow/short windows temporarily hide the browsing panes without
 discarding their state. The programme guide must say when data is unavailable,
@@ -236,7 +238,8 @@ A UI change that introduces or modifies interactive controls is not complete unt
 
 ## 8. Deferred Product Work
 
-Mini-player/system picture-in-picture, EPG/live preview, quality folding, rating enrichment/sorting,
+Mini-player/system picture-in-picture, EPG/live preview, quality folding outside
+the explicit desktop Live variant selector, rating enrichment/sorting,
 history-backed initial focus/favorites, next-episode autoplay, sports/recommendations,
 voice/suggestions/recent searches, subtitle/audio preferences, and branding/theme changes require
 separate delivery scope. Resume and viewing history are approved for future work

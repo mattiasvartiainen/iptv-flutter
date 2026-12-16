@@ -127,6 +127,15 @@ class SqliteCatalogRepository
   );
 
   @override
+  Future<List<CatalogItemSummary>> liveVariants(CatalogItemSummary channel) =>
+      queries.liveVariants(channel);
+
+  @override
+  Future<List<CatalogItemSummary>> liveVariantsFor(
+    List<CatalogItemSummary> channels,
+  ) => queries.liveVariantsFor(channels);
+
+  @override
   Future<CatalogPage<SeriesSummary>> favoriteSeriesPage(
     String playlistId, {
     int offset = 0,

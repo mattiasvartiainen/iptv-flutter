@@ -210,6 +210,13 @@ void main() {
         tester.getTopLeft(find.widgetWithText(ListTile, 'All groups')).dy,
       ),
     );
+    expect(
+      find.descendant(
+        of: find.widgetWithText(ListTile, 'Favourites'),
+        matching: find.byIcon(Icons.favorite_border),
+      ),
+      findsOneWidget,
+    );
     await tester.tap(find.widgetWithText(ListTile, 'Favourites'));
     await tester.pumpAndSettle();
     expect(find.widgetWithText(MediaTile, 'A channel'), findsOneWidget);
@@ -243,6 +250,13 @@ void main() {
     final favoriteOption = find.descendant(
       of: find.byKey(const ValueKey('compact-group-options')),
       matching: find.text('Favourites'),
+    );
+    expect(
+      find.descendant(
+        of: find.ancestor(of: favoriteOption, matching: find.byType(ListTile)),
+        matching: find.byIcon(Icons.favorite_border),
+      ),
+      findsOneWidget,
     );
     expect(Focus.of(tester.element(favoriteOption)).hasFocus, isTrue);
     await tester.sendKeyEvent(LogicalKeyboardKey.enter);

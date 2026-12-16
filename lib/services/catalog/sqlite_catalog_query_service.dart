@@ -228,6 +228,76 @@ ORDER BY g.ord, g.sort_title, g.id
   });
 
   @override
+  Future<List<CatalogItemSummary>> liveVariants(CatalogItemSummary channel) =>
+      telemetry.measure('db.query.live_variants', () async {
+        final tvgId = channel.tvgId?.trim();
+        final playlistId = channel.playlistId;
+        if (tvgId == null || tvgId.isEmpty || playlistId == null) {
+          return const [];
+        }
+        final db = await _databaseAdapter.database;
+        final rows = await db.rawQuery(
+          'SELECT $catalogItemSummaryColumns FROM items m '
+          'JOIN groups g ON g.id = m.group_id '
+          'WHERE m.playlist_id = ? AND m.kind = ? AND m.group_id = ? '
+          'AND lower(trim(m.tvg_id)) = lower(trim(?)) '
+          "AND NOT EXISTS (SELECT 1 FROM hidden_groups_v8 h "
+          'WHERE h.playlist_id = m.playlist_id AND h.kind = g.kind '
+          "AND h.group_title = g.title AND h.profile_id = 'default') "
+          'ORDER BY m.ord, m.id',
+          [
+            playlistId,
+            _itemKindValue(CatalogItemKind.live),
+            channel.groupId,
+            tvgId,
+          ],
+        );
+        return rows.map(CatalogItemSummary.fromRow).toList(growable: false);
+      });
+
+  @override
+  Future<List<CatalogItemSummary>> liveVariantsFor(
+    List<CatalogItemSummary> channels,
+  ) => telemetry.measure('db.query.live_variants_for_page', () async {
+    final playlistId = channels
+        .map((channel) => channel.playlistId)
+        .whereType<String>()
+        .firstOrNull;
+    if (playlistId == null) return const [];
+    final groupIds = <int>{};
+    final tvgIds = <String>{};
+    for (final channel in channels) {
+      if (channel.playlistId != playlistId || channel.groupId == null) continue;
+      final tvgId = channel.tvgId?.trim().toLowerCase();
+      if (tvgId == null || tvgId.isEmpty) continue;
+      groupIds.add(channel.groupId!);
+      tvgIds.add(tvgId);
+    }
+    if (groupIds.isEmpty || tvgIds.isEmpty) return const [];
+    final db = await _databaseAdapter.database;
+    final args = <Object?>[
+      playlistId,
+      _itemKindValue(CatalogItemKind.live),
+      ...groupIds,
+      ...tvgIds,
+    ];
+    final rows = await db.rawQuery(
+      'SELECT $catalogItemSummaryColumns FROM items m '
+      'JOIN groups g ON g.id = m.group_id '
+      'WHERE m.playlist_id = ? AND m.kind = ? '
+      'AND m.group_id IN (${List.filled(groupIds.length, '?').join(', ')}) '
+      'AND lower(trim(m.tvg_id)) IN '
+      '(${List.filled(tvgIds.length, '?').join(', ')}) '
+      "AND NOT EXISTS (SELECT 1 FROM hidden_groups_v8 h "
+      'WHERE h.playlist_id = m.playlist_id AND h.kind = g.kind '
+      "AND h.group_title = g.title AND h.profile_id = 'default') "
+      'ORDER BY m.ord, m.id',
+      args,
+    );
+    return rows.map(CatalogItemSummary.fromRow).toList(growable: false);
+  });
+
+  @override
   Future<CatalogPage<CatalogItemSummary>> itemsInGroup(
     String playlistId,
     int groupId, {

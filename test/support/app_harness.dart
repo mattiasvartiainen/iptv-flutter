@@ -7,6 +7,7 @@ import 'package:iptv_flutter/models/content_item.dart';
 import 'package:iptv_flutter/platform/platform_capabilities.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
 import 'package:iptv_flutter/services/catalog/catalog_repository.dart';
+import 'package:iptv_flutter/services/catalog/favorite_repository.dart';
 import 'package:iptv_flutter/services/metadata/movie_metadata.dart';
 import 'package:iptv_flutter/services/metadata/series_metadata.dart';
 import 'package:iptv_flutter/services/playback/fake_playback.dart';
@@ -46,6 +47,7 @@ TestAppControllers createTestControllers({
   CatalogQueryService? catalogQueryService,
   required SettingsRepository settingsRepository,
   required PlaybackAdapter playbackAdapter,
+  FavoriteRepository? favorites,
 }) {
   final catalogView = CatalogViewState(
     preferences: AppPreferences(settingsRepository: settingsRepository),
@@ -69,6 +71,8 @@ TestAppControllers createTestControllers({
   final player = PlayerController(
     playbackAdapter: playbackAdapter,
     navigationController: navigationController,
+    favorites: favorites,
+    onFavoriteChanged: catalogView.favoriteChanged,
   );
   return (
     app: app,
@@ -91,6 +95,7 @@ Future<TestAppHarness> pumpIptvApp(
   SettingsRepository? settingsRepository,
   CatalogRepository? catalogRepository,
   CatalogQueryService? catalogQueryService,
+  FavoriteRepository? favorites,
   PlaybackAdapter? playbackAdapter,
   MovieMetadataRepository? movieMetadataRepository,
   SeriesMetadataRepository? seriesMetadataRepository,
@@ -128,6 +133,7 @@ Future<TestAppHarness> pumpIptvApp(
     catalogQueryService: queries,
     settingsRepository: settings,
     playbackAdapter: playbackAdapter ?? FakePlaybackAdapter(),
+    favorites: favorites,
   );
   addTearDown(() => disposeTestControllers(controllers));
 

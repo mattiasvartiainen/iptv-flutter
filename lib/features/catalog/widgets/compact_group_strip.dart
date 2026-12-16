@@ -44,6 +44,9 @@ class CompactGroupStrip extends StatelessWidget {
                 child: ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 220),
                   child: ChoiceChip(
+                    avatar: favorite
+                        ? const Icon(Icons.favorite_border, size: 18)
+                        : null,
                     label: Text(
                       label,
                       maxLines: 1,
