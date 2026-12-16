@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/app/navigation/app_route.dart';
@@ -8,6 +7,7 @@ import 'package:iptv_flutter/features/catalog/widgets/catalog_focus_context.dart
 import 'package:iptv_flutter/models/content_item.dart';
 import 'package:iptv_flutter/platform/platform_capabilities.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../support/app_harness.dart';

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/app.dart';
 import 'package:iptv_flutter/app/app_dependencies.dart';
@@ -8,17 +8,99 @@ import 'package:iptv_flutter/features/player/player_controller.dart';
 import 'package:iptv_flutter/platform/platform_capabilities.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
+import 'package:iptv_flutter/services/catalog/m3u_parser.dart';
 import 'package:iptv_flutter/services/playback/fake_playback.dart';
 import 'package:iptv_flutter/state/app_controller.dart';
 import 'package:iptv_flutter/state/app_preferences_controller.dart';
 import 'package:iptv_flutter/state/catalog_view_state.dart';
 import 'package:iptv_flutter/state/playlists_controller.dart';
 import 'package:iptv_flutter/ui/theme/app_tokens.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../support/app_harness.dart';
 import '../support/catalog_fixtures.dart';
 import '../support/in_memory_settings_repository.dart';
 
 void main() {
+  testWidgets(
+    'pointer layout keeps top navigation and section groups visible',
+    (tester) async {
+      final service = InMemoryCatalogQueryService(
+        'test-fixture-playlist',
+        const M3uParser().parse(firstGroupsPlaylistText),
+      );
+      final harness = await pumpIptvApp(
+        tester,
+        catalogQueryService: service,
+        size: const Size(1280, 800),
+        capabilities: const PlatformCapabilities(
+          primaryInput: PrimaryInput.pointer,
+          hasHardwareBack: false,
+          supportsHover: true,
+        ),
+      );
+      for (final label in [
+        'Home',
+        'Live',
+        'Movies',
+        'Series',
+        'Search',
+        'Settings',
+      ]) {
+        expect(find.widgetWithText(TextButton, label), findsOneWidget);
+      }
+      expect(find.byType(NavigationRail), findsNothing);
+      Focus.of(tester.element(find.text('Live'))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, 'Alpha Live'), findsOneWidget);
+      expect(find.text('Groups: Sweden'), findsNothing);
+      Focus.of(tester.element(find.text('Alpha Live'))).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Movies'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, 'Alpha Movies'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ListTile, 'Alpha Movies'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Series'));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(ListTile, 'Alpha Series'), findsOneWidget);
+      await tester.tap(find.widgetWithText(ListTile, 'Alpha Series'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.widgetWithText(TextButton, 'Live'));
+      await tester.pumpAndSettle();
+      expect(
+        harness.controllers.app.catalogView.items.items.single.title,
+        'A channel',
+      );
+      await tester.tap(find.widgetWithText(TextButton, 'Movies'));
+      await tester.pumpAndSettle();
+      expect(
+        harness.controllers.app.catalogView.items.items.single.title,
+        'A movie',
+      );
+      await tester.tap(find.widgetWithText(TextButton, 'Series'));
+      await tester.pumpAndSettle();
+      expect(
+        harness.controllers.app.catalogView.series.items.single.title,
+        'A Show',
+      );
+      tester.view.physicalSize = const Size(500, 700);
+      await tester.pumpAndSettle();
+      expect(find.text('GROUPS'), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, 'Live'));
+      await tester.pumpAndSettle();
+      expect(find.text('GROUPS'), findsOneWidget);
+      tester.view.physicalSize = const Size(320, 700);
+      await tester.pumpAndSettle();
+      expect(find.text('GROUPS'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test('responsive page insets follow the approved width classes', () {
     expect(AppTokens.pageInsetFor(390), 16);
     expect(AppTokens.pageInsetFor(800), 24);

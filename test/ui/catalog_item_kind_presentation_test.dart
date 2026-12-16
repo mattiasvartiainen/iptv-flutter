@@ -1,7 +1,7 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/ui/catalog_item_kind_presentation.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   test('provides an icon and label for every catalog item kind', () {

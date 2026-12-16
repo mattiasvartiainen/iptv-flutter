@@ -1,11 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../app/navigation/app_route.dart';
 import '../../app/navigation/navigation_controller.dart';
 import '../../platform/app_environment.dart';
+import '../../platform/platform_capabilities.dart';
 import '../../services/catalog/catalog_query.dart';
 import '../../state/app_controller.dart';
 import '../../state/catalog_view_state.dart';
@@ -165,9 +166,14 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
       ]),
       builder: (context, _) => LayoutBuilder(
         builder: (context, constraints) {
+          final desktop =
+              AppEnvironment.maybeOf(context)?.primaryInput ==
+              PrimaryInput.pointer;
           final compact =
-              constraints.maxWidth < AppTokens.compactBreakpoint ||
-              constraints.maxHeight < AppTokens.compactNavigationFallbackHeight;
+              !desktop &&
+              (constraints.maxWidth < AppTokens.compactBreakpoint ||
+                  constraints.maxHeight <
+                      AppTokens.compactNavigationFallbackHeight);
           final extendedRail =
               !compact && constraints.maxWidth >= AppTokens.expandedBreakpoint;
           return _buildScaffold(
@@ -175,6 +181,7 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
             controller,
             compact: compact,
             extendedRail: extendedRail,
+            desktop: desktop,
           );
         },
       ),
@@ -186,13 +193,19 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
     AppController controller, {
     required bool compact,
     required bool extendedRail,
+    required bool desktop,
   }) {
     final theme = Theme.of(context);
     return FocusScope(
       node: _pageFocusScope,
       child: FocusTraversalGroup(
         child: Scaffold(
-          appBar: compact && !widget.fullscreen
+          appBar: desktop && !widget.fullscreen
+              ? PreferredSize(
+                  preferredSize: const Size.fromHeight(64),
+                  child: _buildTopNavigation(context, controller),
+                )
+              : compact && !widget.fullscreen
               ? AppBar(
                   automaticallyImplyLeading: false,
                   leading: widget.showBack
@@ -238,27 +251,29 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
             child: Row(
               children: [
                 Offstage(
-                  offstage: compact || widget.fullscreen,
-                  child: Shortcuts(
-                    shortcuts: const {
-                      SingleActivator(LogicalKeyboardKey.arrowRight):
-                          _FocusPageContentIntent(),
-                    },
-                    child: Actions(
-                      actions: _focusContentActions(),
-                      child: ExcludeFocus(
-                        excluding: widget.fullscreen,
-                        child: _buildNavigationRail(
-                          context,
-                          controller,
-                          extended: extendedRail,
+                  offstage: desktop || compact || widget.fullscreen,
+                  child: desktop
+                      ? const SizedBox.shrink()
+                      : Shortcuts(
+                          shortcuts: const {
+                            SingleActivator(LogicalKeyboardKey.arrowRight):
+                                _FocusPageContentIntent(),
+                          },
+                          child: Actions(
+                            actions: _focusContentActions(),
+                            child: ExcludeFocus(
+                              excluding: widget.fullscreen,
+                              child: _buildNavigationRail(
+                                context,
+                                controller,
+                                extended: extendedRail,
+                              ),
+                            ),
+                          ),
                         ),
-                      ),
-                    ),
-                  ),
                 ),
                 Offstage(
-                  offstage: compact || widget.fullscreen,
+                  offstage: desktop || compact || widget.fullscreen,
                   child: const VerticalDivider(width: 1),
                 ),
                 Expanded(
@@ -521,6 +536,64 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
           ),
         ),
       ],
+    );
+  }
+
+  Widget _buildTopNavigation(BuildContext context, AppController controller) {
+    final navigation = AppScope.navigationControllerOf(context);
+    final selected = navigation.currentRoute is SettingsRoute
+        ? 5
+        : switch (controller.activeNavItem) {
+            PrimaryNavItem.home => 0,
+            PrimaryNavItem.liveTv => 1,
+            PrimaryNavItem.movies => 2,
+            PrimaryNavItem.series => 3,
+            PrimaryNavItem.search => 4,
+          };
+    const labels = ['Home', 'Live', 'Movies', 'Series', 'Search', 'Settings'];
+    const icons = [
+      Icons.home_outlined,
+      Icons.live_tv_outlined,
+      Icons.movie_outlined,
+      Icons.tv_outlined,
+      Icons.search,
+      Icons.settings_outlined,
+    ];
+    return Material(
+      color: Theme.of(context).colorScheme.surface,
+      child: SafeArea(
+        bottom: false,
+        child: SizedBox(
+          height: 64,
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: [
+                for (var index = 0; index < labels.length; index++)
+                  Semantics(
+                    selected: selected == index,
+                    child: TextButton.icon(
+                      onPressed: () {
+                        navigation.requestedRailFocusIndex = index;
+                        _openRailDestination(controller, index);
+                        _scheduleFocusCheck();
+                      },
+                      icon: Icon(icons[index]),
+                      label: Text(labels[index], key: _railLabelKeys[index]),
+                      style: selected == index
+                          ? TextButton.styleFrom(
+                              backgroundColor: Theme.of(
+                                context,
+                              ).colorScheme.secondaryContainer,
+                            )
+                          : null,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 

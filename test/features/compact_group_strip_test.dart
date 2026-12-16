@@ -1,9 +1,9 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/features/catalog/widgets/compact_group_strip.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
 import 'package:iptv_flutter/services/catalog/m3u_parser.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../support/app_harness.dart';
 import '../support/catalog_fixtures.dart';

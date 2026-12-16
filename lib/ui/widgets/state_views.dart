@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../state/catalog_view_state.dart';
 
@@ -8,6 +8,8 @@ String catalogFailureMessage(CatalogFailure failure) => switch (failure) {
   CatalogFailure.groupsLoadFailed => 'Could not load groups. Please try again.',
   CatalogFailure.sortSaveFailed =>
     'Could not save sorting. Use the sort toggle again to retry.',
+  CatalogFailure.groupSaveFailed =>
+    'Could not remember the group. Select it again to retry.',
 };
 
 class LoadingView extends StatelessWidget {

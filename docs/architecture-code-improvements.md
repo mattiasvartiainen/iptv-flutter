@@ -38,6 +38,14 @@ Known toolchain gotchas (from repo memory, keep in mind):
 
 ## 1. Work package status
 
+WP-desktop-navigation revisits WP-first-playlist-group and
+WP-desktop-live-workspace for the 2026-12-16 user request. Pointer-first
+navigation moves to the top, with a persistent group sidebar for Live, Movies
+and Series. Remember explicit selections per playlist and section; restore
+them with automatic adult filtering. Preserve touch/remote layouts and inline
+Live player ownership. Skills: flutter-build-responsive-layout,
+playback-engineering, dart-add-unit-test, dart-run-static-analysis.
+
 WP-desktop-live-workspace implements the user-approved pointer-first Live
 catalog viewing layout. Dependencies: completed WP-live-channel-rows and
 WP-live-activation. Touches: Live catalog/player presentation, inline playback
@@ -520,7 +528,8 @@ rules, flutter analyze and flutter test; update completion evidence here.
 
 | WP | Title | Batch | Depends on | Size | Status |
 |----|-------|-------|-----------|------|--------|
-| WP-desktop-live-workspace | Add desktop Live viewing workspace | Player | WP-live-channel-rows, WP-live-activation | M | IMPLEMENTED (2026-12-11): Live catalog retains its route with a groups dropdown, narrow channels and inline video/details. Final 139 focused tests pass; full suite reached 1110 passes with the four documented visual baseline failures. Analyzer has no errors/warnings and 72 SDK deprecation infos. Windows ARM64 release builds. Fullscreen retains the video surface; route exit and background stop Live. Native provider playback, EPG and phone changes remain separate. |
+| WP-desktop-navigation | Top navigation and remembered groups | Navigation | WP-first-playlist-group, WP-live-channel-rows | M | IMPLEMENTED (2026-12-16): Pointer top navigation and group sidebars; filtered group restoration per playlist and section. Analyzer and focused navigation, playback, storage and architecture tests pass. Full suite has 1115 passes and four previously documented visual-baseline failures; native-device validation remains separate. |
+| WP-desktop-live-workspace | Add desktop Live viewing workspace | Player | WP-live-channel-rows, WP-live-activation | M | IMPLEMENTED (2026-12-11): Live catalog retains its route with a groups dropdown, narrow channels and inline video/details. Final 139 focused tests pass; full suite reached 1110 passes with the four documented visual baseline failures. Analyzer has no errors/warnings and 72 SDK deprecation infos. Windows ARM64 release builds. Fullscreen retains the video surface; route exit and background stop Live. Native provider playback, EPG and phone changes remain separate. Navigation and group placement superseded by WP-desktop-navigation. |
 | WP-windows-arm64-build | Build Windows ARM64 and x64 | Tooling | None | M | VERIFIED (2026-12-07): Flutter 3.50.2 builds ARM64 and x64 releases on Windows ARM64, including a switch back to ARM64; wrapper selection and failure tests pass. Bundled executables and DLLs match their targets; ARM64 media DLLs load and libmpv initializes. Analysis reports 71 deprecation infos; full suite has 1100 passes and four existing visual failures. Representative native playback remains unverified. |
 | WP-windows-build-sdk | Select compatible Windows build SDK | Tooling | None | XS | VERIFIED (2026-12-07): Direct .\tool\build-windows.ps1 selects cached Flutter 3.41.9 on this ARM64 host and builds build/windows/x64/runner/Release/iptv_flutter.exe. Script diagnostics clean; global PATH unchanged. CMake policy warnings remain nonfatal. Dart analysis and full tests were not rerun for this wrapper-only change; prior playback validation limitations remain. |
 | WP-playback-header-comparison | Compare working-player HTTP headers | Player | None | XS | IN PROGRESS (2026-12-07): Desktop/Android VLC-style User-Agent and no explicit Accept header match IPTV_PLAY; native-header regression passes. Flutter 3.50.2 full suite: 1100 pass, four visual golden failures; analysis reports 148 issues including vendored-controller errors. Cached 3.41.9 requires SDK-pinned lockfile updates and successfully builds the Windows x64 release via WP-windows-build-sdk. webOS custom headers remain unsupported. No app is connected for hot restart. Provider playback beyond 60 seconds and a causal trace are still required. |

@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../services/catalog/catalog_import_progress.dart';
 import '../../../services/errors/app_issue.dart';

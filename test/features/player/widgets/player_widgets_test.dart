@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/features/player/player_layout.dart';
@@ -8,6 +7,7 @@ import 'package:iptv_flutter/features/player/widgets/player_seek_bar.dart';
 import 'package:iptv_flutter/features/player/widgets/player_track_dialog.dart';
 import 'package:iptv_flutter/services/playback/playback_contract.dart';
 import 'package:iptv_flutter/ui/formatting.dart';
+import 'package:material_ui/material_ui.dart';
 
 Future<void> _pump(WidgetTester tester, Widget widget) =>
     tester.pumpWidget(MaterialApp(home: Scaffold(body: widget)));

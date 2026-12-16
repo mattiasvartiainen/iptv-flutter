@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/app.dart';
 import 'package:iptv_flutter/app/app_dependencies.dart';
@@ -18,6 +17,7 @@ import 'package:iptv_flutter/state/app_controller.dart';
 import 'package:iptv_flutter/state/app_preferences_controller.dart';
 import 'package:iptv_flutter/state/catalog_view_state.dart';
 import 'package:iptv_flutter/state/playlists_controller.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'catalog_fixtures.dart';
 import 'in_memory_settings_repository.dart';

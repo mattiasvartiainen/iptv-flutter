@@ -555,6 +555,42 @@ void main() {
         ]);
         expect(view.homeSeries.map((item) => item.title), ['Ordinary Show']);
         final db = await adapter.database;
+        final library = SqliteUserLibraryRepository(databaseAdapter: adapter);
+        final itemKeys = await db.query(
+          'items',
+          columns: ['item_key'],
+          where: 'playlist_id = ?',
+          whereArgs: [id],
+        );
+        for (final row in itemKeys) {
+          await library.setFavorite(
+            playlistId: id,
+            itemKey: row['item_key']! as int,
+            favorite: true,
+          );
+        }
+        expect(
+          (await queries.favoriteItemsPage(
+            id,
+            kind: CatalogItemKind.movie,
+            excludeMarkedAdult: true,
+          )).items.map((item) => item.title),
+          ['Another film', 'Ordinary film'],
+        );
+        expect(
+          (await queries.favoriteSeriesPage(
+            id,
+            excludeMarkedAdult: true,
+          )).items.map((item) => item.title),
+          ['Ordinary Show'],
+        );
+        expect(
+          (await queries.querySeries(
+            id,
+            excludeMarkedAdult: true,
+          )).items.map((item) => item.title),
+          ['Ordinary Show'],
+        );
         final plan = await db.rawQuery(
           '''
 EXPLAIN QUERY PLAN SELECT s.series_key FROM series_v8 s

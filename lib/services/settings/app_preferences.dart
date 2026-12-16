@@ -52,6 +52,19 @@ class AppPreferences {
     CatalogSort sort,
   ) => _settingsRepository.setAppSetting(_sortKey(playlistId, kind), sort.name);
 
+  String _groupKey(String playlistId, CatalogGroupKind kind) =>
+      'catalog_group:${kind.name}:$playlistId';
+
+  Future<String?> catalogGroup(String playlistId, CatalogGroupKind kind) =>
+      _settingsRepository.getAppSetting(_groupKey(playlistId, kind));
+
+  Future<void> setCatalogGroup(
+    String playlistId,
+    CatalogGroupKind kind,
+    String selection,
+  ) =>
+      _settingsRepository.setAppSetting(_groupKey(playlistId, kind), selection);
+
   Future<bool> useListView() => _readBool(_useListViewKey, defaultValue: false);
 
   Future<void> setUseListView(bool enabled) =>

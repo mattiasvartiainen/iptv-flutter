@@ -1,5 +1,4 @@
 import 'package:flutter/gestures.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/platform/app_environment.dart';
@@ -7,6 +6,7 @@ import 'package:iptv_flutter/platform/platform_capabilities.dart';
 import 'package:iptv_flutter/ui/theme/app_theme.dart';
 import 'package:iptv_flutter/ui/theme/app_tokens.dart';
 import 'package:iptv_flutter/ui/widgets/media_tile.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   testWidgets('remote profile scale increases the MediaTile target', (

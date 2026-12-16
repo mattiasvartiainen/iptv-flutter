@@ -35,7 +35,7 @@ Layout, input mode, and navigation are separate concerns:
 
 Do not rebuild navigation geometry on every pointer or keyboard event. Changing input mode must not unexpectedly change routes, selections, playback state, persisted settings, or loaded data.
 
-The initial width classes remain compact below 600, medium from 600 to 839, and expanded from 840 logical pixels. These are layout starting points, not device detection. Component constraints, height, text scaling, and safe areas may require a simpler composition. Retain the existing 1050-pixel catalog-sidebar threshold until the adaptive-shell package validates a replacement.
+The initial width classes remain compact below 600, medium from 600 to 839, and expanded from 840 logical pixels. These are layout starting points, not device detection. Component constraints, height, text scaling, and safe areas may require a simpler composition. Touch/remote catalog layouts retain the 1050-pixel sidebar threshold; pointer-first layouts keep the group sidebar visible.
 
 | Context | Composition | Interaction |
 |---|---|---|
@@ -43,15 +43,14 @@ The initial width classes remain compact below 600, medium from 600 to 839, and 
 | Medium | Rail when height/width permit, otherwise compact navigation; adaptive content columns | Touch, pointer, keyboard, and available remote navigation supported together |
 | Expanded | Labeled navigation rail; group sidebar when content constraints permit; organized multi-column content | Adapt density to the viewing and interaction context; support both efficient pointer use and remote/keyboard navigation |
 
-Navigation composition was approved under D-10 and implemented by WP-4.7. Keep all routes and commands reachable in every composition. Resizing must preserve route, selection, loaded page window, scroll context, and focus where the focused item still exists. Never shrink an entire TV canvas to fit a phone.
+Pointer-first windows use a horizontally scrollable top navigation for Home, Live, Movies, Series, Search and Settings. Navigation composition for touch and remote remains as approved under D-10. Keep all routes and commands reachable in every composition. Resizing must preserve route, selection, loaded page window, scroll context, and focus where the focused item still exists. Never shrink an entire TV canvas to fit a phone.
 
 ### Input Capabilities And Defaults
 
-The pointer-first Live catalog keeps a compact groups dropdown above narrow
-channel rows on the left, and video with scrollable channel information on
-the right. Activation stays on the catalog route with the existing app
-navigation; do not retain the old large focus-preview panel beside the player.
-Do not permanently show the group sidebar in this desktop layout. Video clicks
+The pointer-first Live catalog keeps a group sidebar to the left of narrow
+channel rows, and video with scrollable channel information on the right.
+Movies and Series also show their group sidebar. Activation stays on the catalog
+route; do not retain the old large focus-preview panel beside the player. Video clicks
 and an accessible fullscreen control toggle the full-window player without
 restarting the stream; Escape returns to
 the workspace. Narrow/short windows temporarily hide the browsing panes without
@@ -241,5 +240,5 @@ history-backed initial focus/favorites, next-episode autoplay, sports/recommenda
 voice/suggestions/recent searches, subtitle/audio preferences, and branding/theme changes require
 separate delivery scope. Resume and viewing history are approved for future work
 under D-11 in [decisions](decisions.md), not yet implemented. Preserve
-first-visible-group defaults under D-8 and existing activation destinations;
+the catalog-entry policy under D-8 and existing activation destinations;
 accessibility work is not approval to bypass Details or change playback behavior.

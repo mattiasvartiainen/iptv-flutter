@@ -8,8 +8,8 @@ import 'dart:math' as math show max;
 
 import 'package:collection/collection.dart' as collection;
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart'
     as platform_interface;
 

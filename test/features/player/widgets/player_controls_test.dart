@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/app/navigation/navigation_controller.dart';
 import 'package:iptv_flutter/features/player/player_controller.dart';
@@ -6,6 +5,7 @@ import 'package:iptv_flutter/features/player/widgets/player_controls.dart';
 import 'package:iptv_flutter/features/player/widgets/player_header.dart';
 import 'package:iptv_flutter/models/content_item.dart';
 import 'package:iptv_flutter/services/playback/playback_contract.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../support/controlled_playback.dart';
 

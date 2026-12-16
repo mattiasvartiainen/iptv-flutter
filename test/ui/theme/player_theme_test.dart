@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/features/player/player_layout.dart';
 import 'package:iptv_flutter/features/player/widgets/player_error_panel.dart';
@@ -7,6 +6,7 @@ import 'package:iptv_flutter/features/player/widgets/player_seek_bar.dart';
 import 'package:iptv_flutter/services/playback/playback_contract.dart';
 import 'package:iptv_flutter/ui/theme/app_theme.dart';
 import 'package:iptv_flutter/ui/theme/player_theme.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   test('defaults preserve the player palette and directional scrims', () {

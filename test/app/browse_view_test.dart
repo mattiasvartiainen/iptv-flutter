@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/app/navigation/app_route.dart';
@@ -10,6 +9,7 @@ import 'package:iptv_flutter/ui/theme/app_tokens.dart';
 import 'package:iptv_flutter/ui/widgets/media_artwork.dart';
 import 'package:iptv_flutter/ui/widgets/media_tile.dart';
 import 'package:iptv_flutter/ui/widgets/paged_grid_view.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../support/app_harness.dart';
 import '../support/catalog_fixtures.dart';

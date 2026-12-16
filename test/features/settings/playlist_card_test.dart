@@ -1,4 +1,3 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/features/settings/widgets/playlist_card.dart';
@@ -7,6 +6,7 @@ import 'package:iptv_flutter/services/catalog/catalog_import_worker.dart';
 import 'package:iptv_flutter/services/errors/playlist_issue_mapper.dart';
 import 'package:iptv_flutter/services/settings/settings_repository.dart';
 import 'package:iptv_flutter/ui/theme/app_theme.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   for (final viewport in [

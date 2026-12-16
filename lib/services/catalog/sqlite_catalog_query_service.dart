@@ -39,6 +39,7 @@ class SqliteCatalogQueryService
     int offset = 0,
     int limit = kCatalogPageSize,
     CatalogSort sort = CatalogSort.title,
+    bool excludeMarkedAdult = false,
   }) => telemetry.measure('db.query.favorite_items', () async {
     final db = await _databaseAdapter.database;
     return _queryItems(
@@ -49,6 +50,7 @@ class SqliteCatalogQueryService
         offset: offset,
         limit: limit,
         sort: sort,
+        excludeMarkedAdult: excludeMarkedAdult,
       ),
       favoritesOnly: true,
     );
@@ -60,6 +62,7 @@ class SqliteCatalogQueryService
     int offset = 0,
     int limit = kCatalogPageSize,
     CatalogSort sort = CatalogSort.title,
+    bool excludeMarkedAdult = false,
   }) => telemetry.measure('db.query.favorite_series', () async {
     final db = await _databaseAdapter.database;
     return _querySeries(
@@ -69,6 +72,7 @@ class SqliteCatalogQueryService
       limit: limit,
       sort: sort,
       favoritesOnly: true,
+      excludeMarkedAdult: excludeMarkedAdult,
     );
   });
 
@@ -106,6 +110,7 @@ class SqliteCatalogQueryService
     int limit = kCatalogPageSize,
     String? searchTerm,
     CatalogSort sort = CatalogSort.title,
+    bool excludeMarkedAdult = false,
   }) => telemetry.measure('db.query.series', () async {
     final db = await _databaseAdapter.database;
     return _querySeries(
@@ -115,6 +120,7 @@ class SqliteCatalogQueryService
       limit: limit,
       searchTerm: searchTerm,
       sort: sort,
+      excludeMarkedAdult: excludeMarkedAdult,
     );
   });
 

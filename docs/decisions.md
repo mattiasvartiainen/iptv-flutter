@@ -168,6 +168,11 @@ Home, Movies and Series. This does not start playback on focus or entry.
 
 ### Desktop Live viewing workspace (2026-12-11)
 
+The 2026-12-16 desktop navigation request supersedes the dropdown and app
+navigation placement below: pointer-first windows use top navigation and a
+visible group sidebar for Live, Movies and Series. Inline playback and
+fullscreen ownership are unchanged.
+
 The user approved immediate Live playback inside the existing pointer-first
 Live catalog screen, without navigating to a separate player screen. Keep the
 groups dropdown above narrow paged channel rows on the left, and video on the
@@ -197,6 +202,12 @@ selection, All and Search available. Future automatic Recently Viewed lists
 must use the same policy. This is a conservative label heuristic, not a
 complete content classifier or PIN-based parental lock. It does not modify
 imported data, hide groups globally, or process playlist URLs.
+
+On catalog re-entry, the last explicit group, All, or Favourites is restored
+per playlist and section, including across restarts. Restored results remain
+automatically filtered; a saved adult-labeled or missing group falls back to
+the first safe group. Selecting a group explicitly remains unfiltered. Home
+previews continue to use the first safe group.
 
 ### Series overview and enrichment (2026-11-25)
 The follow-up "now enrich series" approves WP-XM-series's selected-show Xtream
@@ -277,12 +288,13 @@ backend capabilities, explicit close behavior, and platform integration. Only on
 a time.
 
 ### D-8 - Catalog entry and activation behavior (partially resolved)
-The user approved direct Live activation and first-group entry for Live, Movies
-and Series. Home previews and catalog entry use the first visible group in
-playlist order independently for each kind; users can still choose All or any
-other group on compact and wide layouts. Item sort preferences remain
-independent. The approved continuity policy below retains the current Home
-initial focus and routes Continue Watching through Details.
+The user approved direct Live activation. Home previews use the first safe
+visible group in playlist order. Catalog entry restores the last selected group
+per section and playlist, falling back to the first safe group when necessary;
+users can still choose All or any other group. Restored results are subject to
+automatic adult filtering. Item sort preferences remain independent. The
+approved continuity policy below retains the current Home initial focus and
+routes Continue Watching through Details.
 
 ### D-11 - Viewing continuity policy (APPROVED 2026-11-27; not yet implemented)
 

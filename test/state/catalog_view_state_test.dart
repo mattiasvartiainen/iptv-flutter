@@ -60,7 +60,118 @@ void main() {
     await view.selectBrowseGroup(null);
     expect(view.series.total, 2);
     await view.showSeries(selectFirstGroup: true);
-    expect(view.series.items.single.title, 'Z Show');
+    expect(view.series.total, 2);
+  });
+
+  test(
+    'selected groups persist per section and playlist across rebinds',
+    () async {
+      final settings = InMemorySettingsRepository();
+      view.dispose();
+      view = CatalogViewState(
+        preferences: AppPreferences(settingsRepository: settings),
+      );
+
+      final items = const M3uParser().parse(firstGroupsPlaylistText);
+      final service = InMemoryCatalogQueryService('p1', items);
+      await view.bind(service: service, playlistId: 'p1');
+      await view.showItems(CatalogItemKind.live, selectFirstGroup: true);
+      await view.selectBrowseGroup(
+        view.browseGroups.singleWhere((g) => g.title == 'Alpha Live').id,
+      );
+      await view.showItems(CatalogItemKind.movie, selectFirstGroup: true);
+      await view.selectBrowseGroup(
+        view.browseGroups.singleWhere((g) => g.title == 'Alpha Movies').id,
+      );
+      await view.showSeries(selectFirstGroup: true);
+      await view.selectBrowseGroup(
+        view.browseGroups.singleWhere((g) => g.title == 'Alpha Series').id,
+      );
+
+      final restarted = CatalogViewState(
+        preferences: AppPreferences(settingsRepository: settings),
+      );
+      addTearDown(restarted.dispose);
+      await restarted.bind(
+        service: InMemoryCatalogQueryService('p1', items.reversed.toList()),
+        playlistId: 'p1',
+      );
+      await restarted.showItems(CatalogItemKind.live, selectFirstGroup: true);
+      expect(restarted.items.items.single.title, 'A channel');
+      await restarted.showItems(CatalogItemKind.movie, selectFirstGroup: true);
+      expect(restarted.items.items.single.title, 'A movie');
+      await restarted.showSeries(selectFirstGroup: true);
+      expect(restarted.series.items.single.title, 'A Show');
+
+      await restarted.bind(
+        service: InMemoryCatalogQueryService('p2', items),
+        playlistId: 'p2',
+      );
+      await restarted.showItems(CatalogItemKind.movie, selectFirstGroup: true);
+      expect(restarted.items.items.single.title, 'Z movie');
+
+      await restarted.bind(
+        service: InMemoryCatalogQueryService(
+          'p1',
+          items.where((item) => item.group != 'Alpha Movies').toList(),
+        ),
+        playlistId: 'p1',
+      );
+      await restarted.showItems(CatalogItemKind.movie, selectFirstGroup: true);
+      expect(restarted.items.items.single.title, 'Z movie');
+    },
+  );
+
+  test(
+    'a selection made during bind is not overwritten by an old read',
+    () async {
+      final settings = _GatedGroupReadSettings();
+      settings.appSettings['catalog_group:movie:p1'] = 'group:Zulu Movies';
+      view.dispose();
+      view = CatalogViewState(
+        preferences: AppPreferences(settingsRepository: settings),
+      );
+      final service = InMemoryCatalogQueryService(
+        'p1',
+        const M3uParser().parse(firstGroupsPlaylistText),
+      );
+      final binding = view.bind(service: service, playlistId: 'p1');
+      await settings.readRequested.future;
+      await view.showItems(CatalogItemKind.movie, selectFirstGroup: true);
+      await view.selectBrowseGroup(
+        view.browseGroups.singleWhere((g) => g.title == 'Alpha Movies').id,
+      );
+      settings.releaseRead.complete();
+      await binding;
+      await view.showItems(CatalogItemKind.movie, selectFirstGroup: true);
+      expect(view.items.items.single.title, 'A movie');
+    },
+  );
+
+  test('a failed group save is visible, logged and retryable', () async {
+    final settings = _FailOnceSortSettings();
+    view.dispose();
+    view = CatalogViewState(
+      logger: logger,
+      preferences: AppPreferences(settingsRepository: settings),
+    );
+    await view.bind(
+      service: InMemoryCatalogQueryService(
+        'p1',
+        const M3uParser().parse(firstGroupsPlaylistText),
+      ),
+      playlistId: 'p1',
+    );
+    await view.showItems(CatalogItemKind.movie, selectFirstGroup: true);
+    final group = view.browseGroups.last.id;
+    await view.selectBrowseGroup(group);
+    expect(
+      view.groupSaveFailureFor(CatalogGroupKind.movie),
+      CatalogFailure.groupSaveFailed,
+    );
+    expect(logger.errors, isNotEmpty);
+    await view.selectBrowseGroup(group);
+    expect(view.groupSaveFailureFor(CatalogGroupKind.movie), isNull);
   });
 
   test('first group selection retries after a group lookup failure', () async {
@@ -527,6 +638,21 @@ class _GatedPageService extends InMemoryCatalogQueryService {
       return pageResponse.future;
     }
     return page;
+  }
+}
+
+class _GatedGroupReadSettings extends InMemorySettingsRepository {
+  final readRequested = Completer<void>();
+  final releaseRead = Completer<void>();
+
+  @override
+  Future<String?> getAppSetting(String key) async {
+    final value = await super.getAppSetting(key);
+    if (key.startsWith('catalog_group:')) {
+      if (!readRequested.isCompleted) readRequested.complete();
+      await releaseRead.future;
+    }
+    return value;
   }
 }
 

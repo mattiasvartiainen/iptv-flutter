@@ -1,9 +1,9 @@
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/ui/widgets/media_artwork.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../support/visual_fixture_http.dart';
 

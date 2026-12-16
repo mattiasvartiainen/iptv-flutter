@@ -1,8 +1,8 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/ui/theme/app_theme.dart';
 import 'package:iptv_flutter/ui/theme/app_tokens.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   test('preserves the existing dark palette and background', () {

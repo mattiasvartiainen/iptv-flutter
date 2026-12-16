@@ -12,3 +12,4 @@ dependencies:
       url: https://github.com/lg-flutter-webos/plugins.git
       path: packages/video_player_drm
       ref: 3a742bb86b04e261044f0864f9b1f71acf0bbad3
+  material_ui: any

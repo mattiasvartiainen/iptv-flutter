@@ -1,5 +1,5 @@
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 class PlaylistErrorDetails extends StatefulWidget {
   const PlaylistErrorDetails({super.key, required this.diagnostics});

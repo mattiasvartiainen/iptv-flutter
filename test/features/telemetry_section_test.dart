@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/features/settings/widgets/telemetry_section.dart';
@@ -8,6 +7,7 @@ import 'package:iptv_flutter/platform/telemetry_settings_store.dart';
 import 'package:iptv_flutter/services/telemetry/otlp_app_telemetry.dart';
 import 'package:iptv_flutter/services/telemetry/telemetry_config.dart';
 import 'package:iptv_flutter/state/telemetry_controller.dart';
+import 'package:material_ui/material_ui.dart';
 
 class _MemoryStore implements TelemetrySettingsStore {
   final readResult = Completer<TelemetryConfig?>();

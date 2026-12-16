@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/app/navigation/app_route.dart';
@@ -11,6 +10,7 @@ import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
 import 'package:iptv_flutter/services/playback/playback_contract.dart';
 import 'package:iptv_flutter/ui/widgets/media_tile.dart';
 import 'package:iptv_flutter/ui/widgets/paged_grid_view.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../support/app_harness.dart';
 import '../support/controlled_playback.dart';
@@ -112,9 +112,9 @@ void main() {
       app.openLiveTv();
       await tester.pumpAndSettle();
       final origin = app.navigationController.currentRoute;
-      expect(find.text('GROUPS'), findsNothing);
-      expect(find.text('Groups: Live'), findsOneWidget);
-      expect(find.byType(NavigationRail), findsOneWidget);
+      expect(find.text('GROUPS'), findsOneWidget);
+      expect(find.text('Groups: Live'), findsNothing);
+      expect(find.byType(NavigationRail), findsNothing);
       final channelRect = tester.getRect(
         find.widgetWithText(ListTile, _live.title),
       );
@@ -126,7 +126,7 @@ void main() {
       await tester.tap(find.widgetWithText(ListTile, _live.title));
       await tester.pumpAndSettle();
       expect(app.navigationController.currentRoute, same(origin));
-      expect(find.byType(NavigationRail), findsOneWidget);
+      expect(find.byType(NavigationRail), findsNothing);
       final groupId = app.catalogView.selectedGroupId;
       final channel = find.widgetWithText(ListTile, second.title);
       final channelFocus = Focus.of(
@@ -152,8 +152,6 @@ void main() {
         'load:live',
         'load:live-2',
       ]);
-      await tester.tap(find.text('Groups: Live'));
-      await tester.pumpAndSettle();
       await tester.ensureVisible(find.widgetWithText(ListTile, 'Other'));
       await tester.pumpAndSettle();
       await tester.tap(find.widgetWithText(ListTile, 'Other'));

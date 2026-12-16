@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../features/playlists/playlist_form_validation.dart';
 import '../../../services/errors/exception_diagnostics.dart';

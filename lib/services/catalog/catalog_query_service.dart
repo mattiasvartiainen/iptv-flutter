@@ -15,6 +15,7 @@ abstract interface class CatalogQueryService {
     int offset = 0,
     int limit = kCatalogPageSize,
     CatalogSort sort = CatalogSort.title,
+    bool excludeMarkedAdult = false,
   });
 
   Future<CatalogPage<SeriesSummary>> favoriteSeriesPage(
@@ -22,6 +23,7 @@ abstract interface class CatalogQueryService {
     int offset = 0,
     int limit = kCatalogPageSize,
     CatalogSort sort = CatalogSort.title,
+    bool excludeMarkedAdult = false,
   });
 
   Future<CatalogSearchIndexStatus> searchIndexStatus(String playlistId);
@@ -64,6 +66,7 @@ abstract interface class CatalogQueryService {
     int limit = kCatalogPageSize,
     String? searchTerm,
     CatalogSort sort = CatalogSort.title,
+    bool excludeMarkedAdult = false,
   });
 
   Future<List<SeasonSummary>> seasons(String seriesId);
@@ -258,11 +261,17 @@ class InMemoryCatalogQueryService
     int offset = 0,
     int limit = kCatalogPageSize,
     CatalogSort sort = CatalogSort.title,
+    bool excludeMarkedAdult = false,
   }) async {
     if (playlistId != this.playlistId) return const CatalogPage.empty();
     final matches = _summaries
         .where(
-          (item) => item.kind == kind && _favoriteItemIds.contains(item.id),
+          (item) =>
+              item.kind == kind &&
+              _favoriteItemIds.contains(item.id) &&
+              (!excludeMarkedAdult ||
+                  (!AutomaticContentPolicy.excludesGroup(item.group ?? '') &&
+                      !AutomaticContentPolicy.excludesTitle(item.title))),
         )
         .toList();
     _sort(matches, sort);
@@ -275,6 +284,7 @@ class InMemoryCatalogQueryService
     int offset = 0,
     int limit = kCatalogPageSize,
     CatalogSort sort = CatalogSort.title,
+    bool excludeMarkedAdult = false,
   }) async {
     if (playlistId != this.playlistId) return const CatalogPage.empty();
     final ids = <String>{};
@@ -287,13 +297,25 @@ class InMemoryCatalogQueryService
         ids.add(entry.key);
       }
     }
-    final matches = _seriesById.values.where((s) => ids.contains(s.id)).toList()
-      ..sort((a, b) {
-        final order = sort == CatalogSort.title
-            ? a.sortTitle.compareTo(b.sortTitle)
-            : _seriesOrdinals[a.id]!.compareTo(_seriesOrdinals[b.id]!);
-        return order != 0 ? order : a.id.compareTo(b.id);
-      });
+    final matches =
+        _seriesById.values
+            .where(
+              (s) =>
+                  ids.contains(s.id) &&
+                  (!excludeMarkedAdult ||
+                      (!_adultSeries.contains(s.id) &&
+                          !AutomaticContentPolicy.excludesTitle(s.title) &&
+                          !AutomaticContentPolicy.excludesGroup(
+                            _groupById[s.groupId]?.$2 ?? '',
+                          ))),
+            )
+            .toList()
+          ..sort((a, b) {
+            final order = sort == CatalogSort.title
+                ? a.sortTitle.compareTo(b.sortTitle)
+                : _seriesOrdinals[a.id]!.compareTo(_seriesOrdinals[b.id]!);
+            return order != 0 ? order : a.id.compareTo(b.id);
+          });
     return _paginate(matches, offset: offset, limit: limit);
   }
 

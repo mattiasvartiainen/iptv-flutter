@@ -1,12 +1,12 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/logging/app_logger.dart';
 import 'package:iptv_flutter/state/catalog_view_state.dart';
 import 'package:iptv_flutter/ui/widgets/paged_grid_view.dart';
 import 'package:iptv_flutter/ui/widgets/paged_list_view.dart';
+import 'package:material_ui/material_ui.dart';
 
 void main() {
   test('failed page two retains page one and can be retried', () async {
@@ -47,7 +47,9 @@ void main() {
 
     expect(collection.isLoading, isTrue);
     collection.clear();
-    response.complete(const CatalogPage<int>(items: [1, 2], offset: 0, total: 2));
+    response.complete(
+      const CatalogPage<int>(items: [1, 2], offset: 0, total: 2),
+    );
     await loading;
 
     expect(collection.items, isEmpty);
@@ -120,7 +122,9 @@ void main() {
         ),
       );
       expect(
-        find.text('Could not load results. Check your connection and try again.'),
+        find.text(
+          'Could not load results. Check your connection and try again.',
+        ),
         findsOneWidget,
       );
       expect(find.textContaining('private-user'), findsNothing);

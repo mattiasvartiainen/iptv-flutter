@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../app/navigation/app_route.dart';
 import '../../features/catalog/widgets/catalog_focus_context.dart';
@@ -135,7 +135,8 @@ class _ContentGrid extends StatelessWidget {
         listenable: controller.catalogView,
         builder: (context, _) => Column(
           children: [
-            if (controller.catalogView.sortFailureFor(groupKind)
+            if (controller.catalogView.groupSaveFailureFor(groupKind) ??
+                    controller.catalogView.sortFailureFor(groupKind)
                 case final failure?)
               Padding(
                 padding: const EdgeInsets.all(12),
@@ -227,7 +228,8 @@ class _SeriesGrid extends StatelessWidget {
         listenable: controller.catalogView,
         builder: (context, _) => Column(
           children: [
-            if (controller.catalogView.sortFailureFor(groupKind)
+            if (controller.catalogView.groupSaveFailureFor(groupKind) ??
+                    controller.catalogView.sortFailureFor(groupKind)
                 case final failure?)
               Padding(
                 padding: const EdgeInsets.all(12),

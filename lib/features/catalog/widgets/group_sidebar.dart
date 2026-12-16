@@ -1,9 +1,10 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../../platform/app_environment.dart';
+import '../../../platform/platform_capabilities.dart';
 import '../../../services/catalog/catalog_query.dart';
 import '../../../state/catalog_view_state.dart';
 import '../../../ui/theme/app_tokens.dart';
@@ -19,6 +20,7 @@ class GroupSidebarLayout extends StatefulWidget {
     required this.seriesCollection,
     required this.child,
     this.compact = false,
+    this.hideSidebar = false,
   });
 
   final CatalogGroupKind kind;
@@ -26,6 +28,7 @@ class GroupSidebarLayout extends StatefulWidget {
   final PagedCollection<SeriesSummary>? seriesCollection;
   final Widget child;
   final bool compact;
+  final bool hideSidebar;
 
   static const double _sidebarBreakpoint = 1050;
   static const double _sidebarWidth = 250;
@@ -41,10 +44,13 @@ class _GroupSidebarLayoutState extends State<GroupSidebarLayout> {
   Widget build(BuildContext context) {
     final view = AppScope.appControllerOf(context).catalogView;
     final remoteScale = AppEnvironment.maybeOf(context)?.remoteUiScale ?? 1.0;
+    final pointer =
+        AppEnvironment.maybeOf(context)?.primaryInput == PrimaryInput.pointer;
     return LayoutBuilder(
       builder: (context, constraints) {
-        if (widget.compact ||
-            constraints.maxWidth < GroupSidebarLayout._sidebarBreakpoint) {
+        if (!pointer &&
+            (widget.compact ||
+                constraints.maxWidth < GroupSidebarLayout._sidebarBreakpoint)) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -71,35 +77,43 @@ class _GroupSidebarLayoutState extends State<GroupSidebarLayout> {
         return Row(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            FocusTraversalGroup(
-              child: SizedBox(
-                width: GroupSidebarLayout._sidebarWidth * remoteScale,
-                child: ListenableBuilder(
-                  listenable: Listenable.merge([
-                    view,
-                    ?widget.collection,
-                    ?widget.seriesCollection,
-                  ]),
-                  builder: (context, _) => _GroupFilterMenu(
-                    kind: widget.kind,
-                    groups: view.browseGroups,
-                    selectedGroupId: view.selectedGroupId,
-                    favoriteGroupSelected: view.favoriteGroupSelected,
-                    awaitingGroupSelection: view.awaitingGroupSelection,
-                    loading: view.isLoadingGroups,
-                    error: view.groupsFailure,
-                    totalItems:
-                        widget.collection?.total ??
-                        widget.seriesCollection?.total ??
-                        0,
-                    onSelected: view.selectBrowseGroup,
-                    onFavoritesSelected: view.selectFavorites,
-                    onRetry: () => unawaited(view.retryBrowseGroups()),
+            Offstage(
+              offstage: widget.hideSidebar,
+              child: ExcludeFocus(
+                excluding: widget.hideSidebar,
+                child: FocusTraversalGroup(
+                  child: SizedBox(
+                    width: pointer
+                        ? (constraints.maxWidth * 0.2).clamp(150.0, 220.0)
+                        : GroupSidebarLayout._sidebarWidth * remoteScale,
+                    child: ListenableBuilder(
+                      listenable: Listenable.merge([
+                        view,
+                        ?widget.collection,
+                        ?widget.seriesCollection,
+                      ]),
+                      builder: (context, _) => _GroupFilterMenu(
+                        kind: widget.kind,
+                        groups: view.browseGroups,
+                        selectedGroupId: view.selectedGroupId,
+                        favoriteGroupSelected: view.favoriteGroupSelected,
+                        awaitingGroupSelection: view.awaitingGroupSelection,
+                        loading: view.isLoadingGroups,
+                        error: view.groupsFailure,
+                        totalItems:
+                            widget.collection?.total ??
+                            widget.seriesCollection?.total ??
+                            0,
+                        onSelected: view.selectBrowseGroup,
+                        onFavoritesSelected: view.selectFavorites,
+                        onRetry: () => unawaited(view.retryBrowseGroups()),
+                      ),
+                    ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 24),
+            SizedBox(width: widget.hideSidebar ? 0 : 24),
             Expanded(
               child: FocusTraversalGroup(key: _contentKey, child: widget.child),
             ),
@@ -313,36 +327,41 @@ class _GroupFilterMenu extends StatelessWidget {
         Expanded(
           child: error == null
               ? FocusTraversalGroup(
-                  child: ListView(
-                    children: [
-                      _GroupChoice(
-                        label: 'Favourites',
-                        count: favoriteGroupSelected ? totalItems : null,
-                        selected: favoriteGroupSelected,
-                        onTap: onFavoritesSelected,
-                      ),
-                      _GroupChoice(
-                        label: 'All groups',
-                        count:
-                            selectedGroupId == null &&
-                                !awaitingGroupSelection &&
-                                !favoriteGroupSelected
-                            ? totalItems
-                            : null,
-                        selected:
-                            selectedGroupId == null &&
-                            !awaitingGroupSelection &&
-                            !favoriteGroupSelected,
-                        onTap: () => onSelected(null),
-                      ),
-                      for (final group in groups)
-                        _GroupChoice(
-                          label: group.title,
-                          count: group.itemCount,
-                          selected: selectedGroupId == group.id,
-                          onTap: () => onSelected(group.id),
-                        ),
-                    ],
+                  child: ListView.builder(
+                    itemCount: groups.length + 2,
+                    itemBuilder: (context, index) {
+                      if (index == 0) {
+                        return _GroupChoice(
+                          label: 'Favourites',
+                          count: favoriteGroupSelected ? totalItems : null,
+                          selected: favoriteGroupSelected,
+                          onTap: onFavoritesSelected,
+                        );
+                      }
+                      if (index == 1) {
+                        return _GroupChoice(
+                          label: 'All groups',
+                          count:
+                              selectedGroupId == null &&
+                                  !awaitingGroupSelection &&
+                                  !favoriteGroupSelected
+                              ? totalItems
+                              : null,
+                          selected:
+                              selectedGroupId == null &&
+                              !awaitingGroupSelection &&
+                              !favoriteGroupSelected,
+                          onTap: () => onSelected(null),
+                        );
+                      }
+                      final group = groups[index - 2];
+                      return _GroupChoice(
+                        label: group.title,
+                        count: group.itemCount,
+                        selected: selectedGroupId == group.id,
+                        onTap: () => onSelected(group.id),
+                      );
+                    },
                   ),
                 )
               : ErrorView(

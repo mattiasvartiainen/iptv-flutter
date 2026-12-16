@@ -12,7 +12,12 @@ import '../services/settings/app_preferences.dart';
 
 typedef PageFetcher<T> = Future<CatalogPage<T>> Function(int offset, int limit);
 
-enum CatalogFailure { pageLoadFailed, groupsLoadFailed, sortSaveFailed }
+enum CatalogFailure {
+  pageLoadFailed,
+  groupsLoadFailed,
+  sortSaveFailed,
+  groupSaveFailed,
+}
 
 enum ItemActivationFailure { notFound, lookupFailed }
 
@@ -180,7 +185,12 @@ class CatalogViewState extends ChangeNotifier {
   int _bindingGeneration = 0;
   bool _selectFirstGroupOnRetry = false;
   bool _automaticGroup = false;
+  bool _automaticAll = false;
   bool favoriteGroupSelected = false;
+  final Map<CatalogGroupKind, String> _rememberedGroups = {};
+  final Set<CatalogGroupKind> _groupsSelectedDuringBind = {};
+  final Map<CatalogGroupKind, CatalogFailure> _groupSaveFailures = {};
+  Future<void> _groupSaveTail = Future<void>.value();
   final Map<CatalogGroupKind, CatalogSort> _sorts = {};
   final Map<CatalogGroupKind, CatalogFailure> _sortFailures = {};
   bool isSavingSort = false;
@@ -192,6 +202,8 @@ class CatalogViewState extends ChangeNotifier {
           : CatalogSort.title);
   CatalogSort get liveTvSort => sortFor(CatalogGroupKind.live);
   CatalogFailure? sortFailureFor(CatalogGroupKind kind) => _sortFailures[kind];
+  CatalogFailure? groupSaveFailureFor(CatalogGroupKind kind) =>
+      _groupSaveFailures[kind];
   CatalogFailure? get sortFailure =>
       browseGroupKind == null ? null : _sortFailures[browseGroupKind];
 
@@ -203,7 +215,11 @@ class CatalogViewState extends ChangeNotifier {
   CatalogQueryService? get queryService => _service;
   int get bindingGeneration => _bindingGeneration;
   bool get awaitingGroupSelection =>
-      _automaticGroup && selectedGroupId == null && !isLoadingGroups;
+      _automaticGroup &&
+      !_automaticAll &&
+      !favoriteGroupSelected &&
+      selectedGroupId == null &&
+      !isLoadingGroups;
   final activationFailure = ValueNotifier<ItemActivationFailure?>(null);
 
   Future<void> bind({
@@ -224,12 +240,16 @@ class CatalogViewState extends ChangeNotifier {
     selectedGroupId = null;
     _selectFirstGroupOnRetry = false;
     _automaticGroup = false;
+    _automaticAll = false;
     favoriteGroupSelected = false;
     groupsFailure = null;
     searchIndexStatus = null;
     _searchTerm = '';
     _searchKind = null;
     _sorts.clear();
+    _rememberedGroups.clear();
+    _groupsSelectedDuringBind.clear();
+    _groupSaveFailures.clear();
     isSavingSort = false;
     _sortFailures.clear();
     homeLive = const [];
@@ -242,6 +262,8 @@ class CatalogViewState extends ChangeNotifier {
     _notify();
     final preferences = _preferences;
     if (preferences != null) {
+      await _groupSaveTail;
+      if (binding != _bindingGeneration || _disposed) return;
       final sorts = await Future.wait(
         CatalogGroupKind.values.map(
           (kind) => preferences.catalogSort(playlistId, kind),
@@ -250,6 +272,19 @@ class CatalogViewState extends ChangeNotifier {
       if (binding != _bindingGeneration || _disposed) return;
       for (final kind in CatalogGroupKind.values) {
         _sorts[kind] = sorts[kind.index];
+      }
+      final groups = await Future.wait(
+        CatalogGroupKind.values.map(
+          (kind) => preferences.catalogGroup(playlistId, kind),
+        ),
+      );
+      if (binding != _bindingGeneration || _disposed) return;
+      for (final kind in CatalogGroupKind.values) {
+        if (groups[kind.index] case final selection?) {
+          if (!_groupsSelectedDuringBind.contains(kind)) {
+            _rememberedGroups[kind] = selection;
+          }
+        }
       }
     }
     await refreshHomeSections();
@@ -270,12 +305,16 @@ class CatalogViewState extends ChangeNotifier {
     selectedGroupId = null;
     _selectFirstGroupOnRetry = false;
     _automaticGroup = false;
+    _automaticAll = false;
     favoriteGroupSelected = false;
     groupsFailure = null;
     searchIndexStatus = null;
     _searchTerm = '';
     _searchKind = null;
     _sorts.clear();
+    _rememberedGroups.clear();
+    _groupsSelectedDuringBind.clear();
+    _groupSaveFailures.clear();
     isSavingSort = false;
     _sortFailures.clear();
     homeLive = const [];
@@ -453,6 +492,7 @@ class CatalogViewState extends ChangeNotifier {
     }
     final selectedGroup = selectedGroupId;
     final automatic = _automaticGroup;
+    final automaticAll = _automaticAll;
     final favorites = favoriteGroupSelected;
     await items.load(
       (offset, limit) => favorites
@@ -462,9 +502,10 @@ class CatalogViewState extends ChangeNotifier {
               offset: offset,
               limit: limit,
               sort: sort,
+              excludeMarkedAdult: automatic,
             )
           : selectedGroup == null
-          ? automatic
+          ? automatic && !automaticAll
                 ? Future.value(
                     CatalogPage<CatalogItemSummary>(
                       items: const [],
@@ -479,6 +520,7 @@ class CatalogViewState extends ChangeNotifier {
                       offset: offset,
                       limit: limit,
                       sort: sort,
+                      excludeMarkedAdult: automatic,
                     ),
                   )
           : service.itemsInGroup(
@@ -586,6 +628,7 @@ class CatalogViewState extends ChangeNotifier {
     }
     final selectedGroup = selectedGroupId;
     final automatic = _automaticGroup;
+    final automaticAll = _automaticAll;
     final favorites = favoriteGroupSelected;
     await series.load(
       (offset, limit) => favorites
@@ -594,9 +637,10 @@ class CatalogViewState extends ChangeNotifier {
               offset: offset,
               limit: limit,
               sort: sort,
+              excludeMarkedAdult: automatic,
             )
           : selectedGroup == null
-          ? automatic
+          ? automatic && !automaticAll
                 ? Future.value(
                     CatalogPage<SeriesSummary>(
                       items: const [],
@@ -609,6 +653,7 @@ class CatalogViewState extends ChangeNotifier {
                     offset: offset,
                     limit: limit,
                     sort: sort,
+                    excludeMarkedAdult: automatic,
                   )
           : service.seriesInGroup(
               playlistId,
@@ -624,12 +669,20 @@ class CatalogViewState extends ChangeNotifier {
   Future<void> selectBrowseGroup(int? groupId) async {
     final kind = browseGroupKind;
     if (kind == null) return;
+    final group = groupId == null
+        ? null
+        : browseGroups.where((group) => group.id == groupId).firstOrNull;
+    if (groupId != null && group == null) {
+      throw ArgumentError.value(groupId, 'groupId', 'Unknown catalog group');
+    }
+    _rememberGroup(kind, group == null ? 'all' : 'group:${group.title}');
     if (kind == CatalogGroupKind.series) {
       series.clear();
     } else {
       items.clear();
     }
     _automaticGroup = false;
+    _automaticAll = false;
     favoriteGroupSelected = false;
     selectedGroupId = groupId;
     _notify();
@@ -641,17 +694,20 @@ class CatalogViewState extends ChangeNotifier {
       case CatalogGroupKind.series:
         await showSeries(groupId: groupId);
     }
+    await _groupSaveTail;
   }
 
   Future<void> selectFavorites() async {
     final kind = browseGroupKind;
     if (kind == null) return;
+    _rememberGroup(kind, 'favorites');
     if (kind == CatalogGroupKind.series) {
       series.clear();
     } else {
       items.clear();
     }
     _automaticGroup = false;
+    _automaticAll = false;
     favoriteGroupSelected = true;
     selectedGroupId = null;
     _notify();
@@ -663,6 +719,37 @@ class CatalogViewState extends ChangeNotifier {
       case CatalogGroupKind.series:
         await showSeries();
     }
+    await _groupSaveTail;
+  }
+
+  void _rememberGroup(CatalogGroupKind kind, String selection) {
+    final playlistId = _playlistId;
+    if (playlistId == null) return;
+    _rememberedGroups[kind] = selection;
+    _groupsSelectedDuringBind.add(kind);
+    final binding = _bindingGeneration;
+    _groupSaveTail = _groupSaveTail.then((_) async {
+      try {
+        await _preferences?.setCatalogGroup(playlistId, kind, selection);
+        if (binding == _bindingGeneration && !_disposed) {
+          _groupSaveFailures.remove(kind);
+          _notify();
+        }
+      } catch (error, stackTrace) {
+        _logger.error(
+          'catalog_group_save_failed',
+          error: redactSensitiveText(error.toString()),
+          stackTrace: StackTrace.fromString(
+            redactSensitiveText(stackTrace.toString()),
+          ),
+          context: {'kind': kind.name},
+        );
+        if (binding == _bindingGeneration && !_disposed) {
+          _groupSaveFailures[kind] = CatalogFailure.groupSaveFailed;
+          _notify();
+        }
+      }
+    });
   }
 
   void favoriteChanged(String playlistId) {
@@ -704,7 +791,21 @@ class CatalogViewState extends ChangeNotifier {
       }
       browseGroups = loaded;
       if (selectFirstGroup) {
-        selectedGroupId = _firstAutomaticGroup(loaded)?.id;
+        final selection = _rememberedGroups[kind];
+        _automaticAll = selection == 'all';
+        favoriteGroupSelected = selection == 'favorites';
+        final remembered = selection != null && selection.startsWith('group:')
+            ? loaded
+                  .where(
+                    (group) =>
+                        group.title == selection.substring(6) &&
+                        !AutomaticContentPolicy.excludesGroup(group.title),
+                  )
+                  .firstOrNull
+            : null;
+        selectedGroupId = _automaticAll || favoriteGroupSelected
+            ? null
+            : (remembered ?? _firstAutomaticGroup(loaded))?.id;
       } else if (selectedGroupId != null &&
           !loaded.any((group) => group.id == selectedGroupId)) {
         selectedGroupId = null;

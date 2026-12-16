@@ -3,11 +3,81 @@ import 'package:iptv_flutter/services/catalog/automatic_content_policy.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
 import 'package:iptv_flutter/services/catalog/m3u_parser.dart';
+import 'package:iptv_flutter/services/settings/app_preferences.dart';
 import 'package:iptv_flutter/state/catalog_view_state.dart';
 
 import '../support/catalog_fixtures.dart';
+import '../support/in_memory_settings_repository.dart';
 
 void main() {
+  test(
+    'restored groups, All and favourites retain automatic filtering',
+    () async {
+      final items = const M3uParser().parse(adultLabelsPlaylistText);
+      final service = InMemoryCatalogQueryService(
+        'p',
+        items,
+        favoriteItemIds: items.map((item) => item.id).toSet(),
+      );
+      final settings = InMemorySettingsRepository();
+      final view = CatalogViewState(
+        preferences: AppPreferences(settingsRepository: settings),
+      );
+      addTearDown(view.dispose);
+      await view.bind(service: service, playlistId: 'p');
+      await view.showItems(CatalogItemKind.movie, selectFirstGroup: true);
+      await view.selectBrowseGroup(
+        view.browseGroups
+            .singleWhere((group) => group.title == 'Adults (VOD)')
+            .id,
+      );
+      await view.showItems(CatalogItemKind.movie, selectFirstGroup: true);
+      expect(view.items.items.map((item) => item.title), [
+        'Another film',
+        'Ordinary film',
+      ]);
+      await view.selectBrowseGroup(null);
+      expect(view.items.total, 4);
+      await view.showItems(CatalogItemKind.movie, selectFirstGroup: true);
+      expect(view.items.items.map((item) => item.title), [
+        'Another film',
+        'Ordinary film',
+      ]);
+      await view.selectFavorites();
+      expect(view.items.total, 4);
+      await view.showItems(CatalogItemKind.movie, selectFirstGroup: true);
+      expect(view.favoriteGroupSelected, isTrue);
+      expect(view.items.items.map((item) => item.title), [
+        'Another film',
+        'Ordinary film',
+      ]);
+      await view.showSeries(selectFirstGroup: true);
+      await view.selectFavorites();
+      expect(view.series.total, 3);
+      await view.showSeries(selectFirstGroup: true);
+      expect(view.series.items.map((item) => item.title), ['Ordinary Show']);
+      await view.selectBrowseGroup(null);
+      await view.showSeries(selectFirstGroup: true);
+      expect(view.series.items.map((item) => item.title), ['Ordinary Show']);
+      final restarted = CatalogViewState(
+        preferences: AppPreferences(settingsRepository: settings),
+      );
+      addTearDown(restarted.dispose);
+      await restarted.bind(service: service, playlistId: 'p');
+      await restarted.showItems(CatalogItemKind.movie, selectFirstGroup: true);
+      expect(restarted.favoriteGroupSelected, isTrue);
+      expect(restarted.items.items.map((item) => item.title), [
+        'Another film',
+        'Ordinary film',
+      ]);
+      await restarted.showSeries(selectFirstGroup: true);
+      expect(restarted.selectedGroupId, isNull);
+      expect(restarted.awaitingGroupSelection, isFalse);
+      expect(restarted.series.items.map((item) => item.title), [
+        'Ordinary Show',
+      ]);
+    },
+  );
   test(
     'explicit markers are case insensitive without excluding ordinary titles',
     () {

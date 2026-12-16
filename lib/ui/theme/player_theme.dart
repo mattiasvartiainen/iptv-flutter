@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Customizable player colors and motion, independent of playback behavior.
 @immutable

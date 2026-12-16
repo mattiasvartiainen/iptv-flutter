@@ -1,6 +1,5 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/app/navigation/app_route.dart';
@@ -8,6 +7,7 @@ import 'package:iptv_flutter/features/details/movie_details_controller.dart';
 import 'package:iptv_flutter/models/content_item.dart';
 import 'package:iptv_flutter/services/metadata/movie_metadata.dart';
 import 'package:iptv_flutter/ui/widgets/media_artwork.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../../support/app_harness.dart';
 
