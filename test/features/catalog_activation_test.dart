@@ -7,13 +7,16 @@ import 'package:iptv_flutter/models/content_item.dart';
 import 'package:iptv_flutter/platform/platform_capabilities.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
+import 'package:iptv_flutter/services/catalog/m3u_parser.dart';
 import 'package:iptv_flutter/services/playback/playback_contract.dart';
+import 'package:iptv_flutter/ui/widgets/media_artwork.dart';
 import 'package:iptv_flutter/ui/widgets/media_tile.dart';
 import 'package:iptv_flutter/ui/widgets/paged_grid_view.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../support/app_harness.dart';
 import '../support/controlled_playback.dart';
+import '../support/visual_fixture_http.dart';
 
 const _movie = ContentItem(
   id: 'movie',
@@ -31,6 +34,101 @@ const _live = ContentItem(
 );
 
 void main() {
+  testWidgets('desktop Live rows show playlist logos and fallback icons', (
+    tester,
+  ) async {
+    installVisualFixtureHttp();
+    PaintingBinding.instance.imageCache.clear();
+    PaintingBinding.instance.imageCache.clearLiveImages();
+    addTearDown(() {
+      uninstallVisualFixtureHttp();
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    });
+    const logoUrl = 'https://example.invalid/landscape.png?raw=true';
+    final channels = const M3uParser().parse('''
+#EXTM3U
+#EXTINF:-1 tvg-logo="$logoUrl" group-title="Live",With logo
+https://example.invalid/live/logo.m3u8
+#EXTINF:-1 tvg-logo="https://example.invalid/missing.png" group-title="Live",Broken logo
+https://example.invalid/live/broken.m3u8
+#EXTINF:-1 group-title="Live",No logo
+https://example.invalid/live/no-logo.m3u8
+''');
+    final harness = await pumpIptvApp(
+      tester,
+      catalogQueryService: InMemoryCatalogQueryService(
+        'test-fixture-playlist',
+        channels,
+      ),
+      capabilities: const PlatformCapabilities(
+        primaryInput: PrimaryInput.pointer,
+        hasHardwareBack: false,
+        supportsHover: true,
+      ),
+      size: const Size(1280, 800),
+    );
+    harness.controllers.app.openLiveTv();
+    await tester.pumpAndSettle();
+    final logoRow = find.widgetWithText(ListTile, 'With logo');
+    final artwork = find.descendant(
+      of: logoRow,
+      matching: find.byType(MediaArtwork),
+    );
+    expect(tester.widget<MediaArtwork>(artwork).imageUrl, logoUrl);
+    final image = tester.widget<Image>(
+      find.descendant(of: artwork, matching: find.byType(Image)),
+    );
+    final provider = image.image as ResizeImage;
+    expect((provider.imageProvider as NetworkImage).url, logoUrl);
+    final rawImage = find.descendant(
+      of: artwork,
+      matching: find.byWidgetPredicate(
+        (widget) => widget is RawImage && widget.image != null,
+      ),
+    );
+    for (
+      var attempt = 0;
+      attempt < 100 && rawImage.evaluate().isEmpty;
+      attempt++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(rawImage, findsOneWidget);
+    final noLogo = find.widgetWithText(ListTile, 'No logo');
+    expect(
+      find.descendant(of: noLogo, matching: find.byIcon(Icons.live_tv)),
+      findsOneWidget,
+    );
+    final broken = find.widgetWithText(ListTile, 'Broken logo');
+    final brokenImage = tester.widget<Image>(
+      find.descendant(of: broken, matching: find.byType(Image)),
+    );
+    var failed = false;
+    final stream = brokenImage.image.resolve(ImageConfiguration.empty);
+    final listener = ImageStreamListener(
+      (_, _) {},
+      onError: (Object error, StackTrace? stackTrace) => failed = true,
+    );
+    stream.addListener(listener);
+    for (var attempt = 0; attempt < 100 && !failed; attempt++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    stream.removeListener(listener);
+    expect(failed, isTrue);
+    expect(
+      find.descendant(of: broken, matching: find.byIcon(Icons.live_tv)),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('desktop Live channel list loads further pages on scroll', (
     tester,
   ) async {

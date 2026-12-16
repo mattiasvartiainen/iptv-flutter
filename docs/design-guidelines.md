@@ -48,7 +48,8 @@ Pointer-first windows use a horizontally scrollable top navigation for Home, Liv
 ### Input Capabilities And Defaults
 
 The pointer-first Live catalog keeps a group sidebar to the left of narrow
-channel rows, and video with scrollable channel information on the right.
+channel rows with playlist logos and a fallback icon, and video with scrollable
+channel information on the right. Extremely narrow channel columns omit artwork.
 Movies and Series also show their group sidebar. Activation stays on the catalog
 route; do not retain the old large focus-preview panel beside the player. Video clicks
 and an accessible fullscreen control toggle the full-window player without

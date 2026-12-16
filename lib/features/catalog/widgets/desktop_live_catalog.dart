@@ -8,6 +8,7 @@ import '../../../services/playback/playback_contract.dart';
 import '../../../services/playback/playback_labels.dart';
 import '../../../ui/widgets/app_scope.dart';
 import '../../../ui/widgets/app_shell_scaffold.dart';
+import '../../../ui/widgets/media_artwork.dart';
 import '../../../ui/widgets/paged_grid_view.dart';
 import '../../../ui/widgets/selected_value_builder.dart';
 import '../../../ui/widgets/state_views.dart';
@@ -107,6 +108,21 @@ class _DesktopLiveCatalogState extends State<DesktopLiveCatalog> {
                                               'live-channel-${channel.id}',
                                             ),
                                             selected: item?.id == channel.id,
+                                            leading: workspace.maxWidth >= 350
+                                                ? SizedBox(
+                                                    width: 40,
+                                                    height: 40,
+                                                    child: MediaArtwork(
+                                                      imageUrl: channel.logoUrl,
+                                                      decodeWidth: 96,
+                                                      decodeHeight: 96,
+                                                      resizePolicy:
+                                                          ResizeImagePolicy.fit,
+                                                      fallbackIcon:
+                                                          Icons.live_tv,
+                                                    ),
+                                                  )
+                                                : null,
                                             title: Text(
                                               safePlaybackLabel(channel.title),
                                               maxLines: 2,
