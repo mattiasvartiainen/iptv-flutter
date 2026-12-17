@@ -217,8 +217,8 @@ class CatalogSyncService implements CatalogRepository {
     await db.insert('playlist_settings', {
       'playlist_id': playlistId,
       'refresh_enabled': 1,
-      'refresh_mode': 'weekly',
-      'refresh_interval_hours': 168,
+      'refresh_mode': 'every_3_days',
+      'refresh_interval_hours': 72,
       'last_refresh_at': null,
       'next_refresh_at': null,
       'last_refresh_status': null,

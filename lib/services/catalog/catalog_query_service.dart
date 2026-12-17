@@ -37,6 +37,7 @@ abstract interface class CatalogQueryService {
     String playlistId, {
     required CatalogGroupKind kind,
     String profileId = 'default',
+    bool includeHidden = false,
   });
 
   Future<CatalogPage<CatalogItemSummary>> itemsInGroup(
@@ -462,6 +463,7 @@ class InMemoryCatalogQueryService
     String playlistId, {
     required CatalogGroupKind kind,
     String profileId = 'default',
+    bool includeHidden = false,
   }) async {
     if (playlistId != this.playlistId) return const [];
     final summaries = <int, GroupSummary>{};

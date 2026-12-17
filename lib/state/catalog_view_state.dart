@@ -454,6 +454,47 @@ class CatalogViewState extends ChangeNotifier {
     _notify();
   }
 
+  Future<void> refreshGroupVisibility() async {
+    final kind = browseGroupKind;
+    final selected = selectedGroupId;
+    final binding = _bindingGeneration;
+    final generation = _browseGeneration;
+    await refreshHomeSections();
+    if (_disposed || binding != _bindingGeneration) return;
+    if (generation != _browseGeneration) {
+      await _reloadSearchResults();
+      return;
+    }
+    switch (kind) {
+      case CatalogGroupKind.live:
+        await showItems(CatalogItemKind.live, groupId: selected);
+        if (generation + 1 == _browseGeneration &&
+            selected != null &&
+            selectedGroupId == null) {
+          await showItems(CatalogItemKind.live, selectFirstGroup: true);
+        }
+      case CatalogGroupKind.movie:
+        await showItems(CatalogItemKind.movie, groupId: selected);
+        if (generation + 1 == _browseGeneration &&
+            selected != null &&
+            selectedGroupId == null) {
+          await showItems(CatalogItemKind.movie, selectFirstGroup: true);
+        }
+      case CatalogGroupKind.series:
+        await showSeries(groupId: selected);
+        if (generation + 1 == _browseGeneration &&
+            selected != null &&
+            selectedGroupId == null) {
+          await showSeries(selectFirstGroup: true);
+        }
+      case null:
+        break;
+    }
+    if (!_disposed && binding == _bindingGeneration) {
+      await _reloadSearchResults();
+    }
+  }
+
   Future<void> showItems(
     CatalogItemKind kind, {
     int? groupId,

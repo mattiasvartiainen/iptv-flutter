@@ -163,6 +163,23 @@ void main() {
     expect(result.itemCount, 2);
     expect(server.requestCount, 1);
     expect(indexer.events, isEmpty);
+    await db.update(
+      'playlist_settings',
+      {
+        'next_refresh_at': DateTime.now()
+            .toUtc()
+            .subtract(const Duration(minutes: 1))
+            .toIso8601String(),
+      },
+      where: 'playlist_id = ?',
+      whereArgs: ['cache-first'],
+    );
+    await sync.load(
+      playlistId: 'cache-first',
+      playlistUrl: server.url('/playlist.m3u'),
+      policy: CatalogLoadPolicy.cacheFirst,
+    );
+    expect(server.requestCount, 2);
   });
 }
 

@@ -71,6 +71,11 @@ The old question is not a gate to reintroduce full-playlist parsing/UI state.
 Any new startup/refresh product policy still needs separately approved work.
 - Affects: [architecture.md](architecture.md) §4/§7, [implementation-plan.md](implementation-plan.md) Phase 7.
 
+Playlist settings follow-up (2026-12-17): New playlists default to a three-day
+refresh interval; existing playlist intervals are preserved. When normally
+loading a playlist, refresh it first if its interval is due. Hidden groups and
+their contents are excluded from browsing, Search and Favourites.
+
 ### D5 — Off-main-thread parsing (historical proposal; implemented)
 Historical initial-MVP proposal, implemented as worker download/incremental
 parsing with bounded backpressure and application-owned staging/reconciliation.

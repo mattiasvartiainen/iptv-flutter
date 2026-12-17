@@ -208,6 +208,7 @@ ORDER BY season_number
     String playlistId, {
     required CatalogGroupKind kind,
     String profileId = 'default',
+    bool includeHidden = false,
   }) => telemetry.measure('db.query.group_summaries', () async {
     final db = await _databaseAdapter.database;
     final rows = await db.rawQuery(
@@ -215,14 +216,14 @@ ORDER BY season_number
 SELECT g.id, g.kind, g.title, g.sort_title, g.item_count, g.ord
 FROM groups g
 WHERE g.playlist_id = ? AND g.kind = ?
-  AND NOT EXISTS (
+  AND (? = 1 OR NOT EXISTS (
     SELECT 1 FROM hidden_groups_v8 h
     WHERE h.playlist_id = g.playlist_id AND h.kind = g.kind
       AND h.group_title = g.title AND h.profile_id = ?
-  )
+  ))
 ORDER BY g.ord, g.sort_title, g.id
 ''',
-      [playlistId, _groupKindValue(kind), profileId],
+      [playlistId, _groupKindValue(kind), includeHidden ? 1 : 0, profileId],
     );
     return rows.map(GroupSummary.fromRow).toList(growable: false);
   });

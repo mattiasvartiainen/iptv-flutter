@@ -11,6 +11,8 @@ import 'package:iptv_flutter/features/settings/widgets/playlist_editor_dialog.da
 import 'package:iptv_flutter/features/settings/widgets/playlist_error_details.dart';
 import 'package:iptv_flutter/features/settings/widgets/playlist_pairing_dialog.dart';
 import 'package:iptv_flutter/features/settings/widgets/playlist_section.dart';
+import 'package:iptv_flutter/services/catalog/catalog_query.dart';
+import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
 import 'package:iptv_flutter/services/catalog/catalog_repository.dart';
 import 'package:iptv_flutter/services/playback/fake_playback.dart';
 import 'package:iptv_flutter/services/settings/settings_repository.dart';
@@ -23,6 +25,7 @@ import 'package:iptv_flutter/state/catalog_view_state.dart';
 import 'package:iptv_flutter/state/playlists_controller.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../../support/catalog_fixtures.dart';
 import '../../support/in_memory_settings_repository.dart';
 
 const _url =
@@ -33,6 +36,185 @@ const _verified = XtreamAuthResult(
 );
 
 void main() {
+  testWidgets(
+    'a saved playlist cannot be duplicated when display refresh fails',
+    (tester) async {
+      final fixture = _Fixture();
+      addTearDown(fixture.dispose);
+      await fixture.open(tester);
+      await _enter(tester, 'Name', 'New playlist');
+      await _enter(tester, 'Playlist URL', 'https://provider.test/list.m3u');
+      fixture.settings.failRefreshAfterSave = true;
+      await _tap(tester, find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('The playlist was saved'), findsOneWidget);
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Save'))
+            .onPressed,
+        isNull,
+      );
+      expect(fixture.settings.saved, hasLength(1));
+    },
+  );
+
+  testWidgets('playlist editor saves interval and group switches', (
+    tester,
+  ) async {
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    final initial = await fixture.settings.upsertPlaylist(
+      const PlaylistSourceConfig.url(
+        name: 'Existing',
+        url: 'https://provider.test/list.m3u',
+      ),
+    );
+    await fixture.open(tester, playlist: initial);
+    expect(find.text('Every 3 days'), findsOneWidget);
+    await tester.ensureVisible(find.text('News'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('News'));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Update interval'));
+    await tester.tap(find.text('Every 3 days'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Every day').last);
+    await tester.pumpAndSettle();
+    await _tap(tester, find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(
+      await fixture.settings.isGroupHidden(
+        playlistId: initial.playlistId,
+        kind: CatalogGroupKind.live,
+        groupTitle: 'News',
+      ),
+      isTrue,
+    );
+    expect(
+      fixture
+          .settings
+          .refreshSettings[initial.playlistId]
+          ?.refreshIntervalHours,
+      24,
+    );
+    fixture.navigation.push(PlaylistEditorRoute(playlist: initial));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('News'));
+    expect(
+      tester
+          .widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'News'))
+          .value,
+      isFalse,
+    );
+    await tester.tap(find.text('News'));
+    await tester.pump();
+    await _tap(tester, find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(
+      await fixture.settings.isGroupHidden(
+        playlistId: initial.playlistId,
+        kind: CatalogGroupKind.live,
+        groupTitle: 'News',
+      ),
+      isFalse,
+    );
+  });
+
+  testWidgets('group switches support keyboard and cancel discards changes', (
+    tester,
+  ) async {
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    final initial = await fixture.settings.upsertPlaylist(
+      const PlaylistSourceConfig.url(
+        name: 'Existing',
+        url: 'https://provider.test/list.m3u',
+      ),
+    );
+    await fixture.open(tester, playlist: initial);
+    await tester.ensureVisible(find.text('News'));
+    await tester.pumpAndSettle();
+    final tile = find.widgetWithText(SwitchListTile, 'News');
+    expect(
+      find.descendant(of: tile, matching: find.text('Visible')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: tile,
+        matching: find.byIcon(Icons.visibility_outlined),
+      ),
+      findsOneWidget,
+    );
+    bool hasTileFocus() {
+      var found = false;
+      FocusManager.instance.primaryFocus?.context?.visitAncestorElements((
+        element,
+      ) {
+        if (element == tile.evaluate().single) found = true;
+        return !found;
+      });
+      return found;
+    }
+
+    for (var i = 0; i < 20 && !hasTileFocus(); i++) {
+      await tester.sendKeyEvent(LogicalKeyboardKey.tab);
+      await tester.pumpAndSettle();
+    }
+    expect(hasTileFocus(), isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pump();
+    expect(tester.widget<SwitchListTile>(tile).value, isFalse);
+    expect(
+      find.descendant(of: tile, matching: find.text('Hidden')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(
+        of: tile,
+        matching: find.byIcon(Icons.visibility_off_outlined),
+      ),
+      findsOneWidget,
+    );
+    await _tap(tester, find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(
+      await fixture.settings.isGroupHidden(
+        playlistId: initial.playlistId,
+        kind: CatalogGroupKind.live,
+        groupTitle: 'News',
+      ),
+      isFalse,
+    );
+  });
+
+  testWidgets('visibility indicators fit a narrow screen with large text', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(360, 800);
+    addTearDown(tester.view.reset);
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    final initial = await fixture.settings.upsertPlaylist(
+      const PlaylistSourceConfig.url(
+        name: 'Existing',
+        url: 'https://provider.test/list.m3u',
+      ),
+    );
+    await fixture.open(tester, playlist: initial, textScale: 2);
+    await tester.ensureVisible(find.text('News'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('News'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+    final tile = find.widgetWithText(SwitchListTile, 'News');
+    expect(
+      find.descendant(of: tile, matching: find.text('Hidden')),
+      findsOneWidget,
+    );
+  });
+
   testWidgets('phone pairing requires TV confirmation before saving', (
     tester,
   ) async {
@@ -561,6 +743,10 @@ class _Fixture {
     preferences = AppPreferencesController(settingsRepository: settings);
     playlists = PlaylistsController(
       catalogRepository: catalog,
+      catalogQueryService: InMemoryCatalogQueryService(
+        'playlist-1',
+        fixtureCatalog,
+      ),
       settingsRepository: settings,
       catalogView: view,
       navigationController: navigation,
@@ -637,12 +823,30 @@ class _Pairing implements PlaylistPairingService {
 class _Settings extends InMemorySettingsRepository {
   final saved = <PlaylistSourceConfig>[];
   bool fail = false;
+  bool failRefreshAfterSave = false;
+  bool _failList = false;
 
   @override
-  Future<ManagedPlaylist> upsertPlaylist(PlaylistSourceConfig config) async {
+  Future<List<ManagedPlaylist>> listPlaylists() async {
+    if (_failList) throw StateError('Unable to reload playlists');
+    return super.listPlaylists();
+  }
+
+  @override
+  Future<ManagedPlaylist> upsertPlaylist(
+    PlaylistSourceConfig config, {
+    RefreshMode? refreshMode,
+    Map<(CatalogGroupKind, String), bool> groupVisibility = const {},
+  }) async {
     if (fail) throw StateError(_url);
     saved.add(config);
-    return super.upsertPlaylist(config);
+    final result = await super.upsertPlaylist(
+      config,
+      refreshMode: refreshMode,
+      groupVisibility: groupVisibility,
+    );
+    if (failRefreshAfterSave) _failList = true;
+    return result;
   }
 }
 

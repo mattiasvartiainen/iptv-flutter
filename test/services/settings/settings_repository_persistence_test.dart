@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/settings/settings_repository.dart';
 import 'package:iptv_flutter/services/sources/source_contracts.dart';
 import 'package:iptv_flutter/services/sources/source_verification_record.dart';
@@ -68,6 +69,104 @@ void main() {
 
   Future<List<Map<String, Object?>>> journal() =>
       database.query('source_secret_journal');
+
+  test(
+    'new playlists default to three days and edits preserve intervals',
+    () async {
+      await repository.upsertPlaylist(url());
+      final initial = (await repository.getPlaylistRefreshSettings('source'))!;
+      expect(initial.refreshMode, RefreshMode.every3Days);
+      expect(initial.refreshIntervalHours, 72);
+      await repository.upsertPlaylistRefreshSettings(
+        const PlaylistRefreshSettings(
+          playlistId: 'source',
+          refreshEnabled: true,
+          refreshMode: RefreshMode.weekly,
+          refreshIntervalHours: 168,
+        ),
+      );
+      await repository.upsertPlaylist(url(name: 'Changed'));
+      final saved = (await repository.getPlaylistRefreshSettings('source'))!;
+      expect(saved.refreshMode, RefreshMode.weekly);
+      expect(saved.refreshIntervalHours, 168);
+    },
+  );
+
+  test(
+    'playlist edits commit source, schedule and group visibility together',
+    () async {
+      await repository.upsertPlaylist(url());
+      final last = DateTime.utc(2026, 10, 15);
+      await repository.upsertPlaylistRefreshSettings(
+        PlaylistRefreshSettings(
+          playlistId: 'source',
+          refreshEnabled: true,
+          refreshMode: RefreshMode.weekly,
+          refreshIntervalHours: 168,
+          lastRefreshAt: last,
+          lastRefreshStatus: 'success',
+        ),
+      );
+      await database.execute('''
+CREATE TRIGGER fail_group_insert BEFORE INSERT ON hidden_groups_v8
+BEGIN SELECT RAISE(ABORT, 'injected group failure'); END
+''');
+      await expectLater(
+        repository.upsertPlaylist(
+          url(name: 'Changed'),
+          refreshMode: RefreshMode.daily,
+          groupVisibility: {(CatalogGroupKind.live, 'News'): false},
+        ),
+        throwsA(isA<DatabaseException>()),
+      );
+      expect((await repository.getPlaylist('source'))?.name, 'Original');
+      expect(
+        (await repository.getPlaylistRefreshSettings('source'))?.refreshMode,
+        RefreshMode.weekly,
+      );
+      expect(
+        await repository.isGroupHidden(
+          playlistId: 'source',
+          kind: CatalogGroupKind.live,
+          groupTitle: 'News',
+        ),
+        isFalse,
+      );
+
+      await database.execute('DROP TRIGGER fail_group_insert');
+      await repository.upsertPlaylist(
+        url(name: 'Changed'),
+        refreshMode: RefreshMode.daily,
+        groupVisibility: {(CatalogGroupKind.live, 'News'): false},
+      );
+      final refresh = (await repository.getPlaylistRefreshSettings('source'))!;
+      expect((await repository.getPlaylist('source'))?.name, 'Changed');
+      expect(refresh.nextRefreshAt, last.add(const Duration(days: 1)));
+      expect(refresh.lastRefreshStatus, 'success');
+      expect(
+        await repository.isGroupHidden(
+          playlistId: 'source',
+          kind: CatalogGroupKind.live,
+          groupTitle: 'News',
+        ),
+        isTrue,
+      );
+      expect(
+        await repository.hiddenGroupTitles(
+          playlistId: 'source',
+          kind: CatalogGroupKind.live,
+        ),
+        {'News'},
+      );
+      expect(
+        await repository.hiddenGroupTitles(
+          playlistId: 'source',
+          kind: CatalogGroupKind.movie,
+        ),
+        isEmpty,
+      );
+    },
+  );
 
   test(
     'verification is safe, separate from unchanged source JSON and M3U',

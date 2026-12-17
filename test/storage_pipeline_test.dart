@@ -1301,7 +1301,11 @@ class _FakeSettingsRepository implements SettingsRepository {
   Future<ManagedPlaylist?> getPlaylist(String playlistId) async => null;
 
   @override
-  Future<ManagedPlaylist> upsertPlaylist(PlaylistSourceConfig config) async {
+  Future<ManagedPlaylist> upsertPlaylist(
+    PlaylistSourceConfig config, {
+    RefreshMode? refreshMode,
+    Map<(CatalogGroupKind, String), bool> groupVisibility = const {},
+  }) async {
     throw UnimplementedError();
   }
 
@@ -1341,6 +1345,13 @@ class _FakeSettingsRepository implements SettingsRepository {
     required String groupTitle,
     String? profileId,
   }) async => false;
+
+  @override
+  Future<Set<String>> hiddenGroupTitles({
+    required String playlistId,
+    required CatalogGroupKind kind,
+    String? profileId,
+  }) async => {};
 
   @override
   Future<void> setGroupHidden({

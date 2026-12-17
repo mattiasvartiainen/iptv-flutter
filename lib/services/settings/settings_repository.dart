@@ -230,7 +230,11 @@ abstract interface class SettingsRepository {
   Future<void> setAppSetting(String key, String value);
   Future<List<ManagedPlaylist>> listPlaylists();
   Future<ManagedPlaylist?> getPlaylist(String playlistId);
-  Future<ManagedPlaylist> upsertPlaylist(PlaylistSourceConfig config);
+  Future<ManagedPlaylist> upsertPlaylist(
+    PlaylistSourceConfig config, {
+    RefreshMode? refreshMode,
+    Map<(CatalogGroupKind, String), bool> groupVisibility = const {},
+  });
   Future<void> deletePlaylist(String playlistId);
   Future<String?> resolvePlaylistUrl(String playlistId);
   Future<PlaylistRefreshSettings?> getPlaylistRefreshSettings(
@@ -259,6 +263,12 @@ abstract interface class SettingsRepository {
     required String playlistId,
     required CatalogGroupKind kind,
     required String groupTitle,
+    String? profileId,
+  });
+
+  Future<Set<String>> hiddenGroupTitles({
+    required String playlistId,
+    required CatalogGroupKind kind,
     String? profileId,
   });
 }
@@ -445,10 +455,23 @@ LIMIT 1
   }
 
   @override
-  Future<ManagedPlaylist> upsertPlaylist(PlaylistSourceConfig config) =>
-      _serializeSourceOperation(() => _upsertPlaylist(config));
+  Future<ManagedPlaylist> upsertPlaylist(
+    PlaylistSourceConfig config, {
+    RefreshMode? refreshMode,
+    Map<(CatalogGroupKind, String), bool> groupVisibility = const {},
+  }) => _serializeSourceOperation(
+    () => _upsertPlaylist(
+      config,
+      refreshMode: refreshMode,
+      groupVisibility: groupVisibility,
+    ),
+  );
 
-  Future<ManagedPlaylist> _upsertPlaylist(PlaylistSourceConfig config) async {
+  Future<ManagedPlaylist> _upsertPlaylist(
+    PlaylistSourceConfig config, {
+    RefreshMode? refreshMode,
+    Map<(CatalogGroupKind, String), bool> groupVisibility = const {},
+  }) async {
     final db = await _databaseAdapter.database;
     final now = DateTime.now().toUtc().toIso8601String();
     final playlistId = config.playlistId ?? _createPlaylistId(config);
@@ -524,13 +547,66 @@ LIMIT 1
       await txn.insert('playlist_settings', {
         'playlist_id': playlistId,
         'refresh_enabled': 1,
-        'refresh_mode': 'weekly',
-        'refresh_interval_hours': 168,
+        'refresh_mode': 'every_3_days',
+        'refresh_interval_hours': 72,
         'last_refresh_at': null,
         'next_refresh_at': null,
         'last_refresh_status': null,
         'updated_at': now,
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
+      if (refreshMode != null) {
+        final hours = switch (refreshMode) {
+          RefreshMode.manual => 0,
+          RefreshMode.daily => 24,
+          RefreshMode.every3Days => 72,
+          RefreshMode.weekly => 168,
+          RefreshMode.every2Weeks => 336,
+        };
+        final rows = await txn.query(
+          'playlist_settings',
+          columns: ['last_refresh_at'],
+          where: 'playlist_id = ?',
+          whereArgs: [playlistId],
+          limit: 1,
+        );
+        final last = _tryParseDateTime(rows.first['last_refresh_at']);
+        await txn.update(
+          'playlist_settings',
+          {
+            'refresh_enabled': refreshMode == RefreshMode.manual ? 0 : 1,
+            'refresh_mode': _refreshModeToDb[refreshMode],
+            'refresh_interval_hours': hours,
+            'next_refresh_at': refreshMode == RefreshMode.manual || last == null
+                ? null
+                : last.add(Duration(hours: hours)).toUtc().toIso8601String(),
+            'updated_at': now,
+          },
+          where: 'playlist_id = ?',
+          whereArgs: [playlistId],
+        );
+      }
+      for (final entry in groupVisibility.entries) {
+        final kind = switch (entry.key.$1) {
+          CatalogGroupKind.live => 1,
+          CatalogGroupKind.movie => 2,
+          CatalogGroupKind.series => 3,
+        };
+        if (entry.value) {
+          await txn.delete(
+            'hidden_groups_v8',
+            where:
+                'profile_id = ? AND playlist_id = ? AND kind = ? AND group_title = ?',
+            whereArgs: ['default', playlistId, kind, entry.key.$2],
+          );
+        } else {
+          await txn.insert('hidden_groups_v8', {
+            'profile_id': 'default',
+            'playlist_id': playlistId,
+            'kind': kind,
+            'group_title': entry.key.$2,
+          }, conflictAlgorithm: ConflictAlgorithm.ignore);
+        }
+      }
       await _queueSecretCleanup(txn, oldKey);
       await txn.delete(
         'source_secret_journal',
@@ -837,6 +913,27 @@ SELECT 'delete', id, title FROM items WHERE playlist_id = ?
       limit: 1,
     );
     return rows.isNotEmpty;
+  }
+
+  @override
+  Future<Set<String>> hiddenGroupTitles({
+    required String playlistId,
+    required CatalogGroupKind kind,
+    String? profileId,
+  }) async {
+    final db = await _databaseAdapter.database;
+    final kindValue = switch (kind) {
+      CatalogGroupKind.live => 1,
+      CatalogGroupKind.movie => 2,
+      CatalogGroupKind.series => 3,
+    };
+    final rows = await db.query(
+      'hidden_groups_v8',
+      columns: ['group_title'],
+      where: 'profile_id = ? AND playlist_id = ? AND kind = ?',
+      whereArgs: [profileId ?? 'default', playlistId, kindValue],
+    );
+    return rows.map((row) => row['group_title']! as String).toSet();
   }
 
   Future<ManagedPlaylist> _rowToManagedPlaylist(

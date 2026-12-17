@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../../features/playlists/playlist_form_validation.dart';
+import '../../../services/catalog/catalog_query.dart';
 import '../../../services/errors/exception_diagnostics.dart';
 import '../../../services/settings/settings_repository.dart';
 import '../../../state/playlists_controller.dart';
@@ -39,6 +40,15 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
   late final TextEditingController _passwordController;
   late final PlaylistEditorController _editor;
   bool _saving = false;
+  bool _savedButRefreshFailed = false;
+  late RefreshMode _refreshMode;
+  late RefreshMode _initialRefreshMode;
+  CatalogGroupKind _groupKind = CatalogGroupKind.live;
+  final Map<CatalogGroupKind, Map<String, bool>> _groups = {};
+  final Map<(CatalogGroupKind, String), bool> _groupChanges = {};
+  bool _loadingGroups = false;
+  bool _groupLoadFailed = false;
+  int _groupLoadGeneration = 0;
   String? _saveError;
   String? _saveDiagnostics;
 
@@ -55,9 +65,45 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
     _serverController = TextEditingController(text: _editor.server);
     _usernameController = TextEditingController(text: _editor.username);
     _passwordController = TextEditingController(text: _editor.password);
+    final refresh = widget.playlist?.refreshSettings;
+    _refreshMode = refresh == null
+        ? RefreshMode.every3Days
+        : refresh.refreshEnabled
+        ? refresh.refreshMode
+        : RefreshMode.manual;
+    _initialRefreshMode = _refreshMode;
+    if (widget.playlist != null) _loadGroups();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _nameFocusNode.requestFocus();
     });
+  }
+
+  Future<void> _loadGroups() async {
+    final playlist = widget.playlist;
+    if (playlist == null) return;
+    final kind = _groupKind;
+    final generation = ++_groupLoadGeneration;
+    setState(() {
+      _loadingGroups = true;
+      _groupLoadFailed = false;
+    });
+    try {
+      final groups = await widget.controller.groupVisibility(
+        playlist.playlistId,
+        kind,
+      );
+      if (!mounted || generation != _groupLoadGeneration) return;
+      setState(() {
+        _groups[kind] = groups;
+        _loadingGroups = false;
+      });
+    } on Exception {
+      if (!mounted || generation != _groupLoadGeneration) return;
+      setState(() {
+        _groupLoadFailed = true;
+        _loadingGroups = false;
+      });
+    }
   }
 
   @override
@@ -89,15 +135,22 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
       final success = await widget.controller.savePlaylistConfig(
         config,
         expectedRevision: widget.playlist?.connectionRevision,
+        refreshMode:
+            widget.playlist == null || _refreshMode != _initialRefreshMode
+            ? _refreshMode
+            : null,
+        groupVisibility: _groupChanges,
       );
       if (!mounted) return;
       if (success) {
         widget.onBack();
       } else {
         setState(() {
-          _saveError =
-              widget.controller.errorMessage ??
-              'Could not save the playlist. Try again.';
+          _savedButRefreshFailed = widget.controller.playlistSaveCommitted;
+          _saveError = _savedButRefreshFailed
+              ? 'The playlist was saved, but the display could not be refreshed. Close and reopen settings.'
+              : widget.controller.errorMessage ??
+                    'Could not save the playlist. Try again.';
           _saveDiagnostics = widget.controller.errorDiagnostics;
         });
       }
@@ -178,6 +231,43 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
                               : (value) {
                                   if (value == null) return;
                                   _editor.updateSourceKind(value);
+                                },
+                        ),
+                        const SizedBox(height: 12),
+                        DropdownButtonFormField<RefreshMode>(
+                          initialValue: _refreshMode,
+                          isExpanded: true,
+                          decoration: const InputDecoration(
+                            labelText: 'Update interval',
+                          ),
+                          items: const [
+                            DropdownMenuItem(
+                              value: RefreshMode.manual,
+                              child: Text('Manual'),
+                            ),
+                            DropdownMenuItem(
+                              value: RefreshMode.daily,
+                              child: Text('Every day'),
+                            ),
+                            DropdownMenuItem(
+                              value: RefreshMode.every3Days,
+                              child: Text('Every 3 days'),
+                            ),
+                            DropdownMenuItem(
+                              value: RefreshMode.weekly,
+                              child: Text('Every week'),
+                            ),
+                            DropdownMenuItem(
+                              value: RefreshMode.every2Weeks,
+                              child: Text('Every 2 weeks'),
+                            ),
+                          ],
+                          onChanged: _saving
+                              ? null
+                              : (value) {
+                                  if (value != null) {
+                                    setState(() => _refreshMode = value);
+                                  }
                                 },
                         ),
                         const SizedBox(height: 12),
@@ -300,6 +390,110 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
                               ),
                           ],
                         ],
+                        if (widget.playlist != null) ...[
+                          const SizedBox(height: 20),
+                          Text(
+                            'Group visibility',
+                            style: Theme.of(context).textTheme.titleMedium,
+                          ),
+                          DropdownButtonFormField<CatalogGroupKind>(
+                            initialValue: _groupKind,
+                            decoration: const InputDecoration(
+                              labelText: 'Content type',
+                            ),
+                            items: const [
+                              DropdownMenuItem(
+                                value: CatalogGroupKind.live,
+                                child: Text('Live TV'),
+                              ),
+                              DropdownMenuItem(
+                                value: CatalogGroupKind.movie,
+                                child: Text('Movies'),
+                              ),
+                              DropdownMenuItem(
+                                value: CatalogGroupKind.series,
+                                child: Text('Series'),
+                              ),
+                            ],
+                            onChanged: _saving
+                                ? null
+                                : (kind) {
+                                    if (kind == null || kind == _groupKind) {
+                                      return;
+                                    }
+                                    setState(() {
+                                      _groupKind = kind;
+                                      _groupLoadGeneration++;
+                                      _loadingGroups = false;
+                                      _groupLoadFailed = false;
+                                    });
+                                    if (!_groups.containsKey(kind)) {
+                                      _loadGroups();
+                                    }
+                                  },
+                          ),
+                          if (_loadingGroups)
+                            const LinearProgressIndicator()
+                          else if (_groupLoadFailed)
+                            Row(
+                              children: [
+                                const Expanded(
+                                  child: Text('Could not load groups.'),
+                                ),
+                                TextButton(
+                                  onPressed: _loadGroups,
+                                  child: const Text('Retry'),
+                                ),
+                              ],
+                            )
+                          else if (_groups[_groupKind]?.isEmpty ?? true)
+                            const Padding(
+                              padding: EdgeInsets.symmetric(vertical: 12),
+                              child: Text(
+                                'No groups available. Import the playlist first.',
+                              ),
+                            )
+                          else
+                            SizedBox(
+                              height: 240,
+                              child: Builder(
+                                builder: (context) {
+                                  final groups = _groups[_groupKind]!;
+                                  final titles = groups.keys.toList();
+                                  return ListView.builder(
+                                    itemCount: titles.length,
+                                    itemBuilder: (context, index) {
+                                      final title = titles[index];
+                                      final key = (_groupKind, title);
+                                      final visible =
+                                          _groupChanges[key] ?? groups[title]!;
+                                      return SwitchListTile(
+                                        title: Text(title),
+                                        subtitle: Text(
+                                          visible ? 'Visible' : 'Hidden',
+                                        ),
+                                        secondary: Icon(
+                                          visible
+                                              ? Icons.visibility_outlined
+                                              : Icons.visibility_off_outlined,
+                                        ),
+                                        value: visible,
+                                        onChanged: _saving
+                                            ? null
+                                            : (visible) => setState(() {
+                                                if (visible == groups[title]) {
+                                                  _groupChanges.remove(key);
+                                                } else {
+                                                  _groupChanges[key] = visible;
+                                                }
+                                              }),
+                                      );
+                                    },
+                                  );
+                                },
+                              ),
+                            ),
+                        ],
                         if (_saveError != null) ...[
                           const SizedBox(height: 12),
                           Text(
@@ -333,7 +527,10 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
                             ),
                             FilledButton(
                               focusNode: _saveFocusNode,
-                              onPressed: _saving || _editor.checking
+                              onPressed:
+                                  _saving ||
+                                      _editor.checking ||
+                                      _savedButRefreshFailed
                                   ? null
                                   : _save,
                               child: _saving

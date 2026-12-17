@@ -4,6 +4,8 @@ import 'package:iptv_flutter/services/settings/settings_repository.dart';
 class InMemorySettingsRepository implements SettingsRepository {
   final Map<String, String> appSettings = {};
   final Map<String, ManagedPlaylist> _playlists = {};
+  final Map<String, PlaylistRefreshSettings> refreshSettings = {};
+  final Set<(String, CatalogGroupKind, String, String)> hiddenGroups = {};
   final List<String> calls = [];
 
   @override
@@ -31,7 +33,11 @@ class InMemorySettingsRepository implements SettingsRepository {
   }
 
   @override
-  Future<ManagedPlaylist> upsertPlaylist(PlaylistSourceConfig config) async {
+  Future<ManagedPlaylist> upsertPlaylist(
+    PlaylistSourceConfig config, {
+    RefreshMode? refreshMode,
+    Map<(CatalogGroupKind, String), bool> groupVisibility = const {},
+  }) async {
     calls.add('upsertPlaylist');
     final id = config.playlistId ?? 'playlist-${_playlists.length + 1}';
     final playlist = ManagedPlaylist(
@@ -49,6 +55,36 @@ class InMemorySettingsRepository implements SettingsRepository {
       refreshSettings: null,
     );
     _playlists[id] = playlist;
+    if (refreshMode != null) {
+      final previous = refreshSettings[id];
+      final hours = switch (refreshMode) {
+        RefreshMode.manual => 0,
+        RefreshMode.daily => 24,
+        RefreshMode.every3Days => 72,
+        RefreshMode.weekly => 168,
+        RefreshMode.every2Weeks => 336,
+      };
+      final last = previous?.lastRefreshAt;
+      refreshSettings[id] = PlaylistRefreshSettings(
+        playlistId: id,
+        refreshEnabled: refreshMode != RefreshMode.manual,
+        refreshMode: refreshMode,
+        refreshIntervalHours: hours,
+        lastRefreshAt: last,
+        nextRefreshAt: last == null || refreshMode == RefreshMode.manual
+            ? null
+            : last.add(Duration(hours: hours)),
+        lastRefreshStatus: previous?.lastRefreshStatus,
+      );
+    }
+    for (final entry in groupVisibility.entries) {
+      await setGroupHidden(
+        playlistId: id,
+        kind: entry.key.$1,
+        groupTitle: entry.key.$2,
+        hidden: !entry.value,
+      );
+    }
     return playlist;
   }
 
@@ -65,12 +101,14 @@ class InMemorySettingsRepository implements SettingsRepository {
   @override
   Future<PlaylistRefreshSettings?> getPlaylistRefreshSettings(
     String playlistId,
-  ) async => null;
+  ) async => refreshSettings[playlistId];
 
   @override
   Future<void> upsertPlaylistRefreshSettings(
     PlaylistRefreshSettings settings,
-  ) async {}
+  ) async {
+    refreshSettings[settings.playlistId] = settings;
+  }
 
   @override
   Future<void> setCategoryHidden({
@@ -94,7 +132,14 @@ class InMemorySettingsRepository implements SettingsRepository {
     required String groupTitle,
     required bool hidden,
     String? profileId,
-  }) async {}
+  }) async {
+    final key = (playlistId, kind, groupTitle, profileId ?? 'default');
+    if (hidden) {
+      hiddenGroups.add(key);
+    } else {
+      hiddenGroups.remove(key);
+    }
+  }
 
   @override
   Future<bool> isGroupHidden({
@@ -102,5 +147,23 @@ class InMemorySettingsRepository implements SettingsRepository {
     required CatalogGroupKind kind,
     required String groupTitle,
     String? profileId,
-  }) async => false;
+  }) async => hiddenGroups.contains((
+    playlistId,
+    kind,
+    groupTitle,
+    profileId ?? 'default',
+  ));
+
+  @override
+  Future<Set<String>> hiddenGroupTitles({
+    required String playlistId,
+    required CatalogGroupKind kind,
+    String? profileId,
+  }) async => {
+    for (final entry in hiddenGroups)
+      if (entry.$1 == playlistId &&
+          entry.$2 == kind &&
+          entry.$4 == (profileId ?? 'default'))
+        entry.$3,
+  };
 }

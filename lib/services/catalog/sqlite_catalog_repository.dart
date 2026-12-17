@@ -159,7 +159,13 @@ class SqliteCatalogRepository
     String playlistId, {
     required CatalogGroupKind kind,
     String profileId = 'default',
-  }) => queries.queryGroups(playlistId, kind: kind, profileId: profileId);
+    bool includeHidden = false,
+  }) => queries.queryGroups(
+    playlistId,
+    kind: kind,
+    profileId: profileId,
+    includeHidden: includeHidden,
+  );
 
   @override
   Future<CatalogPage<CatalogItemSummary>> itemsInGroup(

@@ -282,6 +282,32 @@ void main() {
     });
 
     test(
+      'visibility refresh preserves browsing and replaces a hidden group',
+      () async {
+        final view = CatalogViewState();
+        addTearDown(view.dispose);
+        await view.bind(service: queries, playlistId: playlistId);
+        await view.showItems(CatalogItemKind.live, selectFirstGroup: true);
+        expect(view.browseGroups.first.title, 'News');
+        expect(
+          view.items.items.map((item) => item.title),
+          contains('Alpha News'),
+        );
+        final db = await adapter.database;
+        await db.insert('hidden_groups_v8', {
+          'playlist_id': playlistId,
+          'kind': 1,
+          'group_title': 'News',
+          'profile_id': 'default',
+        });
+        await view.refreshGroupVisibility();
+        expect(view.browseGroupKind, CatalogGroupKind.live);
+        expect(view.browseGroups.map((group) => group.title), ['Sports']);
+        expect(view.items.items.map((item) => item.title), ['Beta Sports']);
+      },
+    );
+
+    test(
       'stable lookup survives row renumbering and respects playlist',
       () async {
         final page = await queries.queryItems(
@@ -451,6 +477,27 @@ void main() {
           'group_title': 'News',
           'profile_id': 'default',
         });
+        expect(
+          (await queries.queryGroups(
+            playlistId,
+            kind: CatalogGroupKind.live,
+          )).map((group) => group.title),
+          isNot(contains('News')),
+        );
+        expect(
+          (await queries.queryGroups(
+            playlistId,
+            kind: CatalogGroupKind.live,
+            includeHidden: true,
+          )).map((group) => group.title),
+          contains('News'),
+        );
+        expect(
+          (await queries.queryItems(
+            CatalogQuery(playlistId: playlistId, searchTerm: 'Alpha'),
+          )).items.map((item) => item.title),
+          isNot(contains('Alpha News')),
+        );
         expect(
           (await queries.favoriteItemsPage(
             playlistId,

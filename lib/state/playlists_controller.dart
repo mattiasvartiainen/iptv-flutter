@@ -3,6 +3,7 @@ import 'package:flutter/foundation.dart';
 import '../app/navigation/app_route.dart';
 import '../app/navigation/navigation_controller.dart';
 import '../services/catalog/catalog_import_worker.dart';
+import '../services/catalog/catalog_query.dart';
 import '../services/catalog/catalog_query_service.dart';
 import '../services/catalog/catalog_repository.dart';
 import '../services/errors/app_issue.dart';
@@ -82,10 +83,15 @@ class PlaylistsController extends ChangeNotifier {
   SourceVerifier get sourceVerifier =>
       _sourceVerifier ?? const _UnavailableSourceVerifier();
 
+  bool playlistSaveCommitted = false;
+
   Future<bool> savePlaylistConfig(
     PlaylistSourceConfig config, {
     int? expectedRevision,
+    RefreshMode? refreshMode,
+    Map<(CatalogGroupKind, String), bool> groupVisibility = const {},
   }) async {
+    playlistSaveCommitted = false;
     return _runPlaylistOperation(
       'playlist_save',
       host: Uri.tryParse(config.server ?? config.url ?? '')?.host ?? '',
@@ -99,7 +105,16 @@ class PlaylistsController extends ChangeNotifier {
             throw StateError('Source changed while editing.');
           }
         }
-        await _settingsRepository.upsertPlaylist(config);
+        final saved = await _settingsRepository.upsertPlaylist(
+          config,
+          refreshMode: refreshMode,
+          groupVisibility: groupVisibility,
+        );
+        playlistSaveCommitted = true;
+        if (groupVisibility.isNotEmpty &&
+            _catalogView.playlistId == saved.playlistId) {
+          await _catalogView.refreshGroupVisibility();
+        }
         if (config.playlistId case final id?) _clearPlaylistIssue(id);
         await refreshPlaylists();
         errorMessage = null;
@@ -108,6 +123,37 @@ class PlaylistsController extends ChangeNotifier {
         notifyListeners();
       },
     );
+  }
+
+  Future<Map<String, bool>> groupVisibility(
+    String playlistId,
+    CatalogGroupKind kind,
+  ) async {
+    try {
+      final service = _queryService;
+      if (service == null) throw StateError('Catalog groups are unavailable.');
+      final groups = await service.queryGroups(
+        playlistId,
+        kind: kind,
+        includeHidden: true,
+      );
+      final hidden = await _settingsRepository.hiddenGroupTitles(
+        playlistId: playlistId,
+        kind: kind,
+      );
+      return {
+        for (final group in groups) group.title: !hidden.contains(group.title),
+      };
+    } catch (error, stack) {
+      _logger.error(
+        'playlist_groups_load_failed',
+        error: redactSensitiveText(error.toString()),
+        stackTrace: StackTrace.fromString(
+          redactSensitiveText(stack.toString()),
+        ),
+      );
+      rethrow;
+    }
   }
 
   CatalogQueryService? _queryService;
@@ -261,9 +307,9 @@ class PlaylistsController extends ChangeNotifier {
     Map<String, Object?>? logContext,
   }) async {
     final policy = switch (intent) {
+      PlaylistLoadIntent.refreshCompleted => CatalogLoadPolicy.cacheOnly,
       PlaylistLoadIntent.startup ||
       PlaylistLoadIntent.activate ||
-      PlaylistLoadIntent.refreshCompleted => CatalogLoadPolicy.cacheOnly,
       PlaylistLoadIntent.activateNext => CatalogLoadPolicy.cacheFirst,
       PlaylistLoadIntent.setup ||
       PlaylistLoadIntent.refreshActive ||
@@ -400,10 +446,6 @@ class PlaylistsController extends ChangeNotifier {
   }
 
   Future<bool> selectPlaylist(String playlistId) async {
-    if (playlistId == activePlaylistId && _catalogView.hasContent) {
-      _navigationController.resetTo(const HomeRoute());
-      return true;
-    }
     return loadPlaylist(
       playlistId,
       intent: PlaylistLoadIntent.activate,

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/app/navigation/app_route.dart';
 import 'package:iptv_flutter/app/navigation/navigation_controller.dart';
 import 'package:iptv_flutter/services/catalog/catalog_import_worker.dart';
+import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
 import 'package:iptv_flutter/services/catalog/catalog_repository.dart';
 import 'package:iptv_flutter/services/errors/app_issue.dart';
@@ -265,7 +266,7 @@ void main() {
   }
 
   test(
-    'startup restores the stored active playlist with cache-only policy',
+    'startup restores the stored active playlist with cache-first policy',
     () async {
       final fixture = await _Fixture.create();
       addTearDown(fixture.dispose);
@@ -276,7 +277,7 @@ void main() {
       expect(fixture.playlists.activePlaylistId, 'second');
       expect(fixture.repository.calls.single, (
         'second',
-        CatalogLoadPolicy.cacheOnly,
+        CatalogLoadPolicy.cacheFirst,
       ));
     },
   );
@@ -707,9 +708,17 @@ class _FailingSettingsRepository extends InMemorySettingsRepository {
   }
 
   @override
-  Future<ManagedPlaylist> upsertPlaylist(PlaylistSourceConfig config) async {
+  Future<ManagedPlaylist> upsertPlaylist(
+    PlaylistSourceConfig config, {
+    RefreshMode? refreshMode,
+    Map<(CatalogGroupKind, String), bool> groupVisibility = const {},
+  }) async {
     if (failure case final error?) throw error;
-    return super.upsertPlaylist(config);
+    return super.upsertPlaylist(
+      config,
+      refreshMode: refreshMode,
+      groupVisibility: groupVisibility,
+    );
   }
 }
 

@@ -699,9 +699,15 @@ class _GatedGroupsService extends InMemoryCatalogQueryService {
     String playlistId, {
     required CatalogGroupKind kind,
     String profileId = 'default',
+    bool includeHidden = false,
   }) => gate
       ? _groupResponses[kind]!.future
-      : super.queryGroups(playlistId, kind: kind, profileId: profileId);
+      : super.queryGroups(
+          playlistId,
+          kind: kind,
+          profileId: profileId,
+          includeHidden: includeHidden,
+        );
 }
 
 class _FailOnceGroupsService extends InMemoryCatalogQueryService {
@@ -714,6 +720,7 @@ class _FailOnceGroupsService extends InMemoryCatalogQueryService {
     String playlistId, {
     required CatalogGroupKind kind,
     String profileId = 'default',
+    bool includeHidden = false,
   }) {
     if (failNext) {
       failNext = false;
@@ -721,7 +728,12 @@ class _FailOnceGroupsService extends InMemoryCatalogQueryService {
         'Failed URL: https://provider.test/live/private-user/private-pass/list.m3u',
       );
     }
-    return super.queryGroups(playlistId, kind: kind, profileId: profileId);
+    return super.queryGroups(
+      playlistId,
+      kind: kind,
+      profileId: profileId,
+      includeHidden: includeHidden,
+    );
   }
 }
 
