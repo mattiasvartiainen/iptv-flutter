@@ -9,6 +9,7 @@ import '../metadata/movie_metadata.dart';
 import '../sources/source_contracts.dart';
 import 'bounded_xtream_json.dart';
 import 'xtream_authentication.dart';
+import 'xtream_epg.dart';
 import 'xtream_series_metadata.dart';
 import 'xtream_vod_metadata.dart';
 
@@ -95,11 +96,88 @@ class XtreamApiClient {
     return result;
   }
 
+  Future<XtreamShortEpgResult> getShortEpg({
+    required String playlistId,
+    required int connectionRevision,
+    required String streamId,
+    required XtreamCancellation cancellation,
+    int limit = 4,
+  }) async {
+    final id = positiveProviderId(streamId);
+    if (id == null || limit < 1 || limit > 20) {
+      throw ArgumentError('Invalid short EPG request.');
+    }
+    return _getEpg(
+      playlistId: playlistId,
+      connectionRevision: connectionRevision,
+      streamId: id,
+      cancellation: cancellation,
+      action: 'get_short_epg',
+      limit: limit,
+    );
+  }
+
+  Future<XtreamShortEpgResult> getEpgTimeline({
+    required String playlistId,
+    required int connectionRevision,
+    required String streamId,
+    required XtreamCancellation cancellation,
+  }) async {
+    final id = positiveProviderId(streamId);
+    if (id == null) throw ArgumentError('Invalid EPG stream ID.');
+    return _getEpg(
+      playlistId: playlistId,
+      connectionRevision: connectionRevision,
+      streamId: id,
+      cancellation: cancellation,
+      action: 'get_simple_data_table',
+    );
+  }
+
+  Future<XtreamShortEpgResult> _getEpg({
+    required String playlistId,
+    required int connectionRevision,
+    required String streamId,
+    required XtreamCancellation cancellation,
+    required String action,
+    int? limit,
+  }) async {
+    final response = await _request(
+      playlistId: playlistId,
+      connectionRevision: connectionRevision,
+      cancellation: cancellation,
+      byteLimit: maxResponseBytes,
+      parameters: {
+        'action': action,
+        'stream_id': streamId,
+        if (limit != null) 'limit': '$limit',
+      },
+      decode: (bytes, credentials) => compute(decodeTransferredXtreamShortEpg, (
+        bytes,
+        streamId,
+        credentials,
+      )),
+    );
+    final result =
+        response.value ??
+        XtreamShortEpgResult(failure: _metadataFailure(response.failure!));
+    _logger.info(
+      'xtream_epg_completed',
+      context: {
+        'action': action,
+        'programmeCount': result.programmes.length,
+        if (result.failure != null) 'failure': result.failure!.name,
+      },
+    );
+    return result;
+  }
+
   Future<_RequestResult<T>> _request<T>({
     required String playlistId,
     required int connectionRevision,
     required int byteLimit,
-    required FutureOr<T> Function(TransferableTypedData, XtreamCredentials) decode,
+    required FutureOr<T> Function(TransferableTypedData, XtreamCredentials)
+    decode,
     Map<String, String> parameters = const {},
     XtreamCancellation? cancellation,
   }) async {

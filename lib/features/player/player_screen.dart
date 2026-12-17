@@ -29,11 +29,13 @@ class PlayerScreen extends StatefulWidget {
     required this.item,
     this.onToggleFullscreen,
     this.fullscreen = false,
+    this.compactInline = false,
   });
 
   final ContentItem item;
   final VoidCallback? onToggleFullscreen;
   final bool fullscreen;
+  final bool compactInline;
 
   @override
   State<PlayerScreen> createState() => _PlayerScreenState();
@@ -151,6 +153,14 @@ class _PlayerScreenState extends State<PlayerScreen> {
   void _handleBack(PlayerController player) {
     if (player.handleBackRequest()) return;
     AppScope.navigationControllerOf(context).pop();
+  }
+
+  void _handleBackButton() {
+    if (widget.onToggleFullscreen != null && widget.fullscreen) {
+      _toggleFullscreen();
+    } else {
+      AppScope.navigationControllerOf(context).pop();
+    }
   }
 
   void _handleControlFocus(bool focused) {
@@ -307,8 +317,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                       if (selected.status == PlaybackStatus.error)
                         PlayerErrorPanel(
                           errorKind: selected.errorKind,
-                          onBack: () =>
-                              AppScope.navigationControllerOf(context).pop(),
+                          onBack: _handleBackButton,
                           onRetry: () => unawaited(
                             player.open(
                               widget.item,
@@ -337,6 +346,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                   builder: (_, _) => PlayerControls(
                                     item: widget.item,
                                     player: player,
+                                    compactInline: widget.compactInline,
                                     positionUpdatesEnabled: _controlsVisible,
                                     showDiagnostics:
                                         preferences.verboseRefreshInfo,
@@ -358,10 +368,7 @@ class _PlayerScreenState extends State<PlayerScreen> {
                                       );
                                       _scheduleHide();
                                     },
-                                    onBack: () =>
-                                        AppScope.navigationControllerOf(
-                                          context,
-                                        ).pop(),
+                                    onBack: _handleBackButton,
                                     onChooseSubtitles: () => unawaited(
                                       _chooseTrack(player, subtitle: true),
                                     ),

@@ -1,14 +1,17 @@
 import 'dart:async';
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/app/navigation/app_route.dart';
+import 'package:iptv_flutter/features/player/player_screen.dart';
 import 'package:iptv_flutter/models/content_item.dart';
 import 'package:iptv_flutter/platform/platform_capabilities.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
 import 'package:iptv_flutter/services/catalog/favorite_repository.dart';
 import 'package:iptv_flutter/services/catalog/m3u_parser.dart';
+import 'package:iptv_flutter/services/epg/live_epg_repository.dart';
 import 'package:iptv_flutter/services/playback/playback_contract.dart';
 import 'package:iptv_flutter/ui/widgets/media_artwork.dart';
 import 'package:iptv_flutter/ui/widgets/media_tile.dart';
@@ -77,6 +80,7 @@ void main() {
         channels,
       ),
       playbackAdapter: playback,
+      liveEpgRepository: _FixtureLiveEpgRepository(),
       capabilities: const PlatformCapabilities(
         primaryInput: PrimaryInput.pointer,
         hasHardwareBack: false,
@@ -93,7 +97,7 @@ void main() {
     expect(find.widgetWithText(ListTile, 'SVT1 HD SE'), findsNothing);
     expect(find.widgetWithText(ListTile, 'SVT1 SD SE'), findsNothing);
     expect(find.widgetWithText(ListTile, 'SVT1 FHD SE'), findsNothing);
-    await tester.tap(find.text('SVT1 SE'));
+    await tester.tap(find.text('Fixture current programme'));
     await tester.pumpAndSettle();
     expect(
       playback.state.item?.streamUrl,
@@ -111,6 +115,60 @@ void main() {
     await tester.pumpAndSettle();
     expect(playback.state.item?.streamUrl, 'https://fixture.test/svt1-sd.m3u8');
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('programme hover waits and only on-air cells start playback', (
+    tester,
+  ) async {
+    final playback = ControlledPlayback();
+    final harness = await pumpIptvApp(
+      tester,
+      catalogQueryService: InMemoryCatalogQueryService(
+        'test-fixture-playlist',
+        const [_live],
+      ),
+      liveEpgRepository: _FixtureLiveEpgRepository(),
+      playbackAdapter: playback,
+      capabilities: const PlatformCapabilities(
+        primaryInput: PrimaryInput.pointer,
+        hasHardwareBack: false,
+        supportsHover: true,
+      ),
+      size: const Size(1280, 800),
+    );
+    harness.controllers.app.openLiveTv();
+    await tester.pumpAndSettle();
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(
+      location: tester.getCenter(find.text('Fixture current programme')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+    await mouse.moveTo(tester.getCenter(find.text('Fixture next programme')));
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('A useful description'), findsNothing);
+    await mouse.moveTo(
+      tester.getCenter(find.text('Fixture current programme')),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 1999));
+    expect(find.text('A useful description'), findsNothing);
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('A useful description'), findsOneWidget);
+    await mouse.moveTo(tester.getCenter(find.text('Fixture next programme')));
+    await tester.pumpAndSettle();
+    expect(find.text('A useful description'), findsNothing);
+    await tester.tap(find.text('Fixture next programme'));
+    await tester.pumpAndSettle();
+    expect(playback.state.item, isNull);
+    await tester.tap(find.text('Fixture previous programme'));
+    await tester.pumpAndSettle();
+    expect(playback.state.item, isNull);
+    await tester.tap(find.text('Fixture current programme'));
+    await tester.pumpAndSettle();
+    expect(playback.state.item?.id, _live.id);
+    await mouse.removePointer();
   });
 
   testWidgets('desktop Live can favorite all grouped stream variants', (
@@ -156,6 +214,156 @@ void main() {
     await tester.pumpAndSettle();
     expect(favorites.favoriteKeys, isEmpty);
     expect(find.byTooltip('Add all 3 streams to favourites'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets(
+    'desktop Live shows an aligned timeline and keeps it while playing',
+    (tester) async {
+      final epg = _FixtureLiveEpgRepository();
+      final harness = await pumpIptvApp(
+        tester,
+        catalogQueryService: InMemoryCatalogQueryService(
+          'test-fixture-playlist',
+          const [_live],
+        ),
+        liveEpgRepository: epg,
+        capabilities: const PlatformCapabilities(
+          primaryInput: PrimaryInput.pointer,
+          hasHardwareBack: false,
+          supportsHover: true,
+        ),
+        size: const Size(1280, 800),
+      );
+      harness.controllers.app.openLiveTv();
+      await tester.pumpAndSettle();
+
+      final channel = find.widgetWithText(ListTile, _live.title);
+      final row = find.byKey(const ValueKey('epg-row-live'));
+      expect(tester.getRect(row).top, tester.getRect(channel).top);
+      expect(find.text('Fixture current programme'), findsOneWidget);
+      expect(find.text('Fixture next programme'), findsOneWidget);
+      Finder cell(String title) => find.ancestor(
+        of: find.text(title),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is Container &&
+              widget.key is ValueKey<String> &&
+              (widget.key! as ValueKey<String>).value.startsWith(
+                'epg-programme-',
+              ),
+        ),
+      );
+      final currentCell = tester.getRect(cell('Fixture current programme'));
+      final nextCell = tester.getRect(cell('Fixture next programme'));
+      expect(currentCell.width, closeTo(180, 0.1));
+      expect(nextCell.left, closeTo(currentCell.right, 0.1));
+      final before = tester.getTopLeft(find.text('Fixture next programme')).dx;
+      final laterIcon = find.descendant(
+        of: find.byTooltip('Later programmes'),
+        matching: find.byIcon(Icons.chevron_right),
+      );
+      Focus.of(tester.element(laterIcon)).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(find.text('Fixture current programme'), findsNothing);
+      await tester.tap(find.byTooltip('Jump to now'));
+      await tester.pumpAndSettle();
+      expect(
+        tester.getTopLeft(find.text('Fixture next programme')).dx,
+        closeTo(before, 1),
+      );
+      await tester.tap(channel);
+      await tester.pumpAndSettle();
+      expect(find.byType(PlayerScreen), findsOneWidget);
+      expect(find.byKey(const ValueKey('epg-row-live')), findsOneWidget);
+      expect(
+        tester.getRect(find.byType(PlayerScreen)).bottom,
+        lessThan(tester.getRect(row).top),
+      );
+      expect(epg.calls, 1);
+      await tester.pump(const Duration(minutes: 1));
+      await tester.pumpAndSettle();
+      expect(epg.calls, 2);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('timeline rows stay aligned when dragged horizontally', (
+    tester,
+  ) async {
+    const second = ContentItem(
+      id: 'live-2',
+      title: 'Second Channel',
+      type: ContentType.live,
+      streamUrl: 'https://fixture.test/second.m3u8',
+      group: 'Live',
+    );
+    final harness = await pumpIptvApp(
+      tester,
+      catalogQueryService: InMemoryCatalogQueryService(
+        'test-fixture-playlist',
+        const [_live, second],
+      ),
+      liveEpgRepository: _FixtureLiveEpgRepository(),
+      capabilities: const PlatformCapabilities(
+        primaryInput: PrimaryInput.pointer,
+        hasHardwareBack: false,
+        supportsHover: true,
+      ),
+      size: const Size(1280, 800),
+    );
+    harness.controllers.app.openLiveTv();
+    await tester.pumpAndSettle();
+
+    final firstRow = find.byKey(const ValueKey('epg-row-live'));
+    final secondRow = find.byKey(const ValueKey('epg-row-live-2'));
+    Finder programme(Finder row) => find.descendant(
+      of: row,
+      matching: find.text('Fixture current programme'),
+    );
+    final firstBefore = tester.getTopLeft(programme(firstRow)).dx;
+    final secondBefore = tester.getTopLeft(programme(secondRow)).dx;
+    expect(firstBefore, closeTo(secondBefore, 0.1));
+
+    await tester.drag(firstRow, const Offset(-100, 0));
+    await tester.pumpAndSettle();
+    final firstAfter = tester.getTopLeft(programme(firstRow)).dx;
+    final secondAfter = tester.getTopLeft(programme(secondRow)).dx;
+    expect(firstAfter, closeTo(firstBefore - 100, 1));
+    expect(secondAfter, closeTo(secondBefore - 100, 1));
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('long current programmes remain labelled at the viewport edge', (
+    tester,
+  ) async {
+    final harness = await pumpIptvApp(
+      tester,
+      catalogQueryService: InMemoryCatalogQueryService(
+        'test-fixture-playlist',
+        const [_live],
+      ),
+      liveEpgRepository: _FixtureLiveEpgRepository(longCurrent: true),
+      capabilities: const PlatformCapabilities(
+        primaryInput: PrimaryInput.pointer,
+        hasHardwareBack: false,
+        supportsHover: true,
+      ),
+      size: const Size(1280, 800),
+    );
+    harness.controllers.app.openLiveTv();
+    await tester.pumpAndSettle();
+
+    final row = find.byKey(const ValueKey('epg-row-live'));
+    final title = find.text('Fixture current programme');
+    expect(title, findsOneWidget);
+    expect(
+      tester.getRect(title).left,
+      greaterThanOrEqualTo(tester.getRect(row).left),
+    );
+    expect(tester.getRect(title).left, lessThan(tester.getRect(row).right));
     expect(tester.takeException(), isNull);
   });
 
@@ -400,8 +608,8 @@ https://example.invalid/live/no-logo.m3u8
       );
       expect(channelRect.width, lessThanOrEqualTo(240));
       expect(
-        tester.getRect(find.text('Select a channel to watch.')).left,
-        greaterThan(channelRect.right),
+        tester.getRect(find.byKey(const ValueKey('epg-row-live'))).left,
+        channelRect.right,
       );
       await tester.tap(find.widgetWithText(ListTile, _live.title));
       await tester.pumpAndSettle();
@@ -688,5 +896,51 @@ class _MemoryFavoriteRepository implements FavoriteRepository {
     } else {
       favoriteKeys.remove(key);
     }
+  }
+}
+
+class _FixtureLiveEpgRepository implements LiveEpgRepository {
+  _FixtureLiveEpgRepository({this.longCurrent = false});
+
+  final bool longCurrent;
+  int calls = 0;
+
+  @override
+  Future<LiveEpgGroupResult> loadNowNext(
+    List<CatalogItemSummary> channels,
+  ) async {
+    calls++;
+    final now = DateTime.now().toUtc();
+    final current = LiveEpgProgram(
+      title: 'Fixture current programme',
+      description: 'A useful description',
+      startsAt: now.subtract(
+        longCurrent ? const Duration(hours: 4) : const Duration(minutes: 30),
+      ),
+      endsAt: now.add(
+        longCurrent ? const Duration(hours: 4) : const Duration(minutes: 30),
+      ),
+    );
+    final next = LiveEpgProgram(
+      title: 'Fixture next programme',
+      startsAt: current.endsAt,
+      endsAt: current.endsAt.add(const Duration(hours: 1)),
+    );
+    final previous = LiveEpgProgram(
+      title: 'Fixture previous programme',
+      startsAt: current.startsAt.subtract(const Duration(minutes: 30)),
+      endsAt: current.startsAt,
+    );
+    return LiveEpgGroupResult(
+      isAvailable: true,
+      schedules: {
+        for (final channel in channels)
+          channel.id: LiveEpgNowNext(
+            current: current,
+            next: next,
+            programmes: [previous, current, next],
+          ),
+      },
+    );
   }
 }

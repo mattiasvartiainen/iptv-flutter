@@ -3,6 +3,7 @@ import 'package:flutter/widgets.dart';
 import '../../app/navigation/navigation_controller.dart';
 import '../../features/player/player_controller.dart';
 import '../../services/catalog/catalog_query.dart';
+import '../../services/epg/live_epg_repository.dart';
 import '../../services/metadata/movie_metadata.dart';
 import '../../services/metadata/series_metadata.dart';
 import '../../services/sources/playlist_pairing_server.dart';
@@ -23,6 +24,7 @@ class AppScope extends InheritedWidget {
     this.telemetryController,
     this.movieMetadataRepository,
     this.seriesMetadataRepository,
+    this.liveEpgRepository,
     required super.child,
   });
 
@@ -35,6 +37,10 @@ class AppScope extends InheritedWidget {
   final TelemetryController? telemetryController;
   final MovieMetadataRepository? movieMetadataRepository;
   final SeriesMetadataRepository? seriesMetadataRepository;
+  final LiveEpgRepository? liveEpgRepository;
+
+  static LiveEpgRepository? liveEpgRepositoryOf(BuildContext context) =>
+      _scopeOf(context).liveEpgRepository;
 
   static SeriesMetadataRepository? seriesMetadataRepositoryOf(
     BuildContext context,
@@ -105,5 +111,6 @@ class AppScope extends InheritedWidget {
       navigationController != oldWidget.navigationController ||
       movieMetadataRepository != oldWidget.movieMetadataRepository ||
       seriesMetadataRepository != oldWidget.seriesMetadataRepository ||
+      liveEpgRepository != oldWidget.liveEpgRepository ||
       telemetryController != oldWidget.telemetryController;
 }

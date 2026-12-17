@@ -38,6 +38,16 @@ Known toolchain gotchas (from repo memory, keep in mind):
 
 ## 1. Work package status
 
+WP-desktop-xtream-epg adds a pointer-first Live group programme timeline
+using the verified Xtream account's per-stream EPG endpoints. Dependencies:
+WP-desktop-navigation and WP-desktop-live-variants. Touches: Xtream client,
+EPG repository and desktop Live workspace, dependency wiring, focused tests
+and decisions. Use paged channels and bounded requests with in-memory caching;
+show the timeline below a smaller video with channel information beside it.
+Preserve active playback and touch/remote layouts. No database migration or
+full XMLTV download. Skills: playback-engineering, dart-add-unit-test,
+dart-run-static-analysis, flutter-build-responsive-layout.
+
 WP-desktop-navigation revisits WP-first-playlist-group and
 WP-desktop-live-workspace for the 2026-12-16 user request. Pointer-first
 navigation moves to the top, with a persistent group sidebar for Live, Movies
@@ -64,8 +74,8 @@ active stream, stop on route exit and existing touch/remote presentation.
 Keep an always-compact groups dropdown above narrow paged channel rows on the
 left, and video/information on the right, inside the existing Live catalog route.
 Video clicks and a hover-revealed control toggle in-app fullscreen without
-reloading or pushing a player route. Show channel information and an unavailable
-programme guide; EPG integration and portrait-phone changes are deferred.
+reloading or pushing a player route. The initial unavailable programme guide is
+superseded by WP-desktop-xtream-epg; portrait-phone changes remain deferred.
 
 WP-windows-arm64-build supports native ARM64 and x64 Windows builds with
 architecture-specific media libraries. Dependency: none. Touches: Windows
@@ -535,6 +545,7 @@ rules, flutter analyze and flutter test; update completion evidence here.
 
 | WP | Title | Batch | Depends on | Size | Status |
 |----|-------|-------|-----------|------|--------|
+| WP-desktop-xtream-epg | Desktop Live group programme timeline | Catalog | WP-desktop-navigation, WP-desktop-live-variants | M | IN PROGRESS: Desktop displays a scrollable time grid aligned with paged channels, delayed programme details and on-air channel activation, with enlarged inline video and bottom controls. Verified account-bound stream IDs use bounded per-stream EPG with short-EPG fallback and in-memory caching. Live seeking awaits stream-level seekability; no schema change or full XMLTV ingestion. Analyzer and focused tests pass; full suite has 1136 passes and the same four documented visual-baseline failures. Provider validation remains outstanding. |
 | WP-desktop-navigation | Top navigation and remembered groups | Navigation | WP-first-playlist-group, WP-live-channel-rows | M | IMPLEMENTED (2026-12-16): Pointer top navigation and group sidebars; filtered group restoration per playlist and section. The Favourites shortcut is marked with a heart icon. Desktop Live rows show playlist logos with a fallback. Analyzer and focused artwork, navigation and playback tests pass; the full suite has 1116 passes and four previously documented visual-baseline failures. Native-device validation remains separate. |
 | WP-desktop-live-variants | Group desktop Live stream variants | Catalog | WP-desktop-navigation | S | IMPLEMENTED (2026-12-16): Desktop UI groups non-empty `tvg-id` variants over raw paged results, defaults to FHD > HD > SD, and offers a sorted stream menu. Blank IDs and touch/remote routes remain ungrouped; no schema migration or database collapsing. Focused query/UI and architecture tests pass; analysis is clean. Full suite: 1121 passed with the four known visual-baseline failures. Native-device validation remains separate. |
 | WP-desktop-live-workspace | Add desktop Live viewing workspace | Player | WP-live-channel-rows, WP-live-activation | M | IMPLEMENTED (2026-12-11): Live catalog retains its route with a groups dropdown, narrow channels and inline video/details. Final 139 focused tests pass; full suite reached 1110 passes with the four documented visual baseline failures. Analyzer has no errors/warnings and 72 SDK deprecation infos. Windows ARM64 release builds. Fullscreen retains the video surface; route exit and background stop Live. Native provider playback, EPG and phone changes remain separate. Navigation and group placement superseded by WP-desktop-navigation. |

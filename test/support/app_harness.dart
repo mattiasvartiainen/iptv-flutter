@@ -8,6 +8,7 @@ import 'package:iptv_flutter/platform/platform_capabilities.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
 import 'package:iptv_flutter/services/catalog/catalog_repository.dart';
 import 'package:iptv_flutter/services/catalog/favorite_repository.dart';
+import 'package:iptv_flutter/services/epg/live_epg_repository.dart';
 import 'package:iptv_flutter/services/metadata/movie_metadata.dart';
 import 'package:iptv_flutter/services/metadata/series_metadata.dart';
 import 'package:iptv_flutter/services/playback/fake_playback.dart';
@@ -96,6 +97,7 @@ Future<TestAppHarness> pumpIptvApp(
   CatalogRepository? catalogRepository,
   CatalogQueryService? catalogQueryService,
   FavoriteRepository? favorites,
+  LiveEpgRepository? liveEpgRepository,
   PlaybackAdapter? playbackAdapter,
   MovieMetadataRepository? movieMetadataRepository,
   SeriesMetadataRepository? seriesMetadataRepository,
@@ -161,6 +163,7 @@ Future<TestAppHarness> pumpIptvApp(
           extraShortcuts: extraShortcuts,
           movieMetadataRepository: movieMetadataRepository,
           seriesMetadataRepository: seriesMetadataRepository,
+          liveEpgRepository: liveEpgRepository,
         ),
       ),
     ),

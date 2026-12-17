@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../models/content_item.dart';
 import '../../../services/playback/playback_contract.dart';
+import '../../../services/playback/playback_labels.dart';
 import '../../../ui/formatting.dart';
 import '../../../ui/theme/player_theme.dart';
 import '../../../ui/widgets/selected_value_builder.dart';
@@ -17,6 +18,7 @@ class PlayerControls extends StatelessWidget {
     super.key,
     required this.item,
     required this.player,
+    this.compactInline = false,
     this.positionUpdatesEnabled = true,
     required this.showDiagnostics,
     required this.playFocus,
@@ -34,6 +36,7 @@ class PlayerControls extends StatelessWidget {
 
   final ContentItem item;
   final PlayerController player;
+  final bool compactInline;
   final bool positionUpdatesEnabled;
   final bool showDiagnostics;
   final FocusNode playFocus;
@@ -79,6 +82,140 @@ class PlayerControls extends StatelessWidget {
         item.type != ContentType.live;
     final canPause = player.capabilities.supportsPause;
     final playerTheme = PlayerTheme.of(context);
+    if (compactInline) {
+      final ready =
+          playback.status == PlaybackStatus.playing ||
+          playback.status == PlaybackStatus.paused;
+      return Align(
+        alignment: Alignment.bottomCenter,
+        child: DecoratedBox(
+          key: const ValueKey('inline-player-controls'),
+          decoration: BoxDecoration(gradient: playerTheme.bottomGradient),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 8),
+                child: Text(
+                  safePlaybackLabel(playback.item?.title ?? item.title),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(color: playerTheme.foreground),
+                ),
+              ),
+              if (player.controlError case final error?)
+                Text(error, style: TextStyle(color: playerTheme.warning)),
+              SingleChildScrollView(
+                scrollDirection: Axis.horizontal,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      focusNode: playFocus,
+                      tooltip: playback.status == PlaybackStatus.playing
+                          ? 'Pause'
+                          : 'Play',
+                      color: playerTheme.foreground,
+                      onPressed:
+                          (ready && canPause) ||
+                              playback.status == PlaybackStatus.stopped
+                          ? () => unawaited(
+                              playback.status == PlaybackStatus.playing
+                                  ? player.pause()
+                                  : player.play(),
+                            )
+                          : null,
+                      icon: Icon(
+                        playback.status == PlaybackStatus.playing
+                            ? Icons.pause
+                            : Icons.play_arrow,
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Rewind 10 seconds',
+                      color: playerTheme.foreground,
+                      onPressed: canSeek && ready
+                          ? () => unawaited(
+                              player.seekBy(const Duration(seconds: -10)),
+                            )
+                          : null,
+                      icon: const Icon(Icons.replay_10),
+                    ),
+                    IconButton(
+                      tooltip: 'Forward 10 seconds',
+                      color: playerTheme.foreground,
+                      onPressed: canSeek && ready
+                          ? () => unawaited(
+                              player.seekBy(const Duration(seconds: 10)),
+                            )
+                          : null,
+                      icon: const Icon(Icons.forward_10),
+                    ),
+                    IconButton(
+                      tooltip: 'Stop',
+                      color: playerTheme.foreground,
+                      onPressed:
+                          ready || playback.status == PlaybackStatus.loading
+                          ? () => unawaited(player.stop())
+                          : null,
+                      icon: const Icon(Icons.stop),
+                    ),
+                    IconButton(
+                      tooltip: player.capabilities.supportsSubtitleTracks
+                          ? 'Subtitles'
+                          : 'Subtitles unavailable',
+                      color: playerTheme.foreground,
+                      onPressed:
+                          ready && player.capabilities.supportsSubtitleTracks
+                          ? onChooseSubtitles
+                          : null,
+                      icon: const Icon(Icons.subtitles),
+                    ),
+                    if (player.capabilities.supportsVolume)
+                      SizedBox(
+                        width: PlayerLayout.volumeWidth,
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.volume_up,
+                              color: playerTheme.foreground,
+                            ),
+                            Expanded(
+                              child:
+                                  SelectedValueBuilder<PlaybackState, double>(
+                                    valueListenable: player.playbackState,
+                                    select: (state) => state.volume,
+                                    builder: (_, volume) => Slider(
+                                      key: const ValueKey('player-volume'),
+                                      value: volume.clamp(0, 100),
+                                      max: 100,
+                                      onChanged: ready
+                                          ? (value) => unawaited(
+                                              player.setVolume(value),
+                                            )
+                                          : null,
+                                    ),
+                                  ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    if (onToggleFullscreen != null)
+                      IconButton(
+                        tooltip: 'Fullscreen',
+                        color: playerTheme.foreground,
+                        onPressed: onToggleFullscreen,
+                        icon: const Icon(Icons.fullscreen),
+                      ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
         final layout = PlayerLayout.fromConstraints(constraints);

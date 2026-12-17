@@ -181,7 +181,7 @@ group sidebar with an always-compact selector. Replace the former large
 channel-focus preview rather than displaying both. Preserve the existing app
 navigation. Channel information
 and an honest programme-guide-unavailable message sit below the video.
-Real Now / Next data requires a separate EPG integration and is deferred.
+The later desktop Xtream EPG request supersedes the deferred Now / Next scope.
 The proposed portrait-phone inline player is also explicitly deferred.
 
 Clicking the video or its hover-revealed fullscreen/minimize control toggles
@@ -193,6 +193,27 @@ Resizing preserves the mounted video and page state; windows below
 720 logical pixels wide or 480 high temporarily use the full player surface.
 Touch/remote-first Live presentation, Home/Search activation, and movie/episode
 playback are unchanged.
+
+### Desktop Xtream Live EPG
+
+The user approved a time-based programme grid for the desktop Live workspace,
+with a smaller video above it and channel information beside the video.
+For a verified Xtream account, request the per-stream guide for loaded, grouped
+channels using account-bound stream identities, falling back to short EPG when
+the full per-stream response is unsupported, malformed, too large or empty.
+The timeline covers approximately 12 hours before and 36 hours after opening;
+the bounded in-memory cache retains at most 512 nearby programmes per stream.
+Refresh the guide while the workspace is open and show unavailable or error
+states when appropriate. Keep catalog paging, touch/remote layouts, storage
+schema and existing secret handling unchanged. Full XMLTV ingestion and
+real-provider verification are separate work.
+
+On desktop, programme descriptions appear after a two-second hover and only
+an on-air programme activates its preferred channel stream. Enlarge the inline
+video to three times its former maximum area when space permits, with playback
+controls at its bottom. Fullscreen Back returns to the guide without restarting
+playback. Live seek buttons remain disabled until a backend can report that the
+particular stream is seekable; backend-wide seek support alone is insufficient.
 
 ### Automatic adult-label exclusion (2026-11-26)
 

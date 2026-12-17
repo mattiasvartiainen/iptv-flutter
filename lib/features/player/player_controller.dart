@@ -498,6 +498,13 @@ class PlayerController extends ChangeNotifier {
     );
   }
 
+  Future<void> stop() async {
+    if (_disposed) return;
+    _finishProgress();
+    _resumeVodOnForeground = false;
+    await _stopPlayback();
+  }
+
   Future<void> close() async {
     if (_disposed) return;
     _inlinePlaybackRoute = null;

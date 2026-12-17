@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../models/content_item.dart';
 import '../../../services/catalog/catalog_query.dart';
+import '../../../services/epg/live_epg_repository.dart';
 import '../../../services/playback/playback_contract.dart';
 import '../../../services/playback/playback_labels.dart';
 import '../../../state/app_controller.dart';
@@ -11,11 +12,11 @@ import '../../../state/catalog_view_state.dart';
 import '../../../ui/widgets/app_scope.dart';
 import '../../../ui/widgets/app_shell_scaffold.dart';
 import '../../../ui/widgets/media_artwork.dart';
-import '../../../ui/widgets/paged_grid_view.dart';
 import '../../../ui/widgets/selected_value_builder.dart';
 import '../../../ui/widgets/state_views.dart';
 import '../../player/player_controller.dart';
 import '../../player/player_screen.dart';
+import 'desktop_epg_timeline.dart';
 import 'group_sidebar.dart';
 import 'live_channel_grouping.dart';
 
@@ -30,6 +31,13 @@ class _DesktopLiveCatalogState extends State<DesktopLiveCatalog> {
   bool _fullscreen = false;
   CatalogViewState? _observedView;
   AppController? _observedApp;
+  LiveEpgRepository? _epgRepository;
+  String? _epgRequestKey;
+  int _epgGeneration = 0;
+  bool _epgLoading = false;
+  bool _epgLoadFailed = false;
+  LiveEpgGroupResult? _epgResult;
+  Timer? _epgRefreshTimer;
   int _variantGeneration = 0;
   bool _variantLoadFailureShown = false;
   final Map<LiveChannelKey, List<CatalogItemSummary>> _completeVariants = {};
@@ -39,6 +47,11 @@ class _DesktopLiveCatalogState extends State<DesktopLiveCatalog> {
   void didChangeDependencies() {
     super.didChangeDependencies();
     final app = AppScope.appControllerOf(context);
+    final epgRepository = AppScope.liveEpgRepositoryOf(context);
+    if (_epgRepository != epgRepository) {
+      _epgRepository = epgRepository;
+      _epgRequestKey = null;
+    }
     if (_observedView != app.catalogView) {
       _observedView?.items.removeListener(_catalogItemsChanged);
       _observedView = app.catalogView;
@@ -49,10 +62,12 @@ class _DesktopLiveCatalogState extends State<DesktopLiveCatalog> {
       _pendingVariantKeys.clear();
     }
     _requestVariants(app, app.catalogView.items.items);
+    _requestEpg(epgRepository, app, app.catalogView.items.items);
   }
 
   @override
   void dispose() {
+    _epgRefreshTimer?.cancel();
     _observedView?.items.removeListener(_catalogItemsChanged);
     super.dispose();
   }
@@ -66,9 +81,18 @@ class _DesktopLiveCatalogState extends State<DesktopLiveCatalog> {
       _completeVariants.clear();
       _pendingVariantKeys.clear();
       _variantLoadFailureShown = false;
+      _epgGeneration++;
+      _epgRequestKey = null;
+      _epgResult = null;
+      _epgLoading = false;
+      _epgLoadFailed = false;
+      _epgRefreshTimer?.cancel();
+      _epgRefreshTimer = null;
+      if (mounted) setState(() {});
       return;
     }
     _requestVariants(app, view.items.items);
+    _requestEpg(_epgRepository, app, view.items.items);
   }
 
   void _requestVariants(AppController app, List<CatalogItemSummary> items) {
@@ -115,18 +139,229 @@ class _DesktopLiveCatalogState extends State<DesktopLiveCatalog> {
         _pendingVariantKeys.removeAll(requestKeys);
         _variantLoadFailureShown = false;
       });
+      _requestEpg(_epgRepository, app, app.catalogView.items.items);
     } on Exception {
+      if (!mounted || generation != _variantGeneration) return;
       _pendingVariantKeys.removeAll(requestKeys);
-      if (!mounted ||
-          generation != _variantGeneration ||
-          _variantLoadFailureShown) {
-        return;
+      if (!_variantLoadFailureShown) {
+        _variantLoadFailureShown = true;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Could not load stream options.')),
+        );
       }
-      _variantLoadFailureShown = true;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not load stream options.')),
+      _requestEpg(_epgRepository, app, app.catalogView.items.items);
+    }
+  }
+
+  void _requestEpg(
+    LiveEpgRepository? repository,
+    AppController app,
+    List<CatalogItemSummary> items,
+  ) {
+    final view = app.catalogView;
+    final channels = LiveChannelGrouping.groupPage(
+      items,
+      _completeVariants,
+    ).where((channel) => channel.kind == CatalogItemKind.live).toList();
+    final waitingForVariants = items.any((item) {
+      final key = LiveChannelGrouping.keyOf(item);
+      return key != null &&
+          item.variantCount > 1 &&
+          _pendingVariantKeys.contains(key);
+    });
+    if (waitingForVariants) {
+      _epgGeneration++;
+      _epgRequestKey = null;
+      _epgResult = null;
+      _epgLoading = true;
+      _epgLoadFailed = false;
+      return;
+    }
+
+    final requestKey = [
+      view.bindingGeneration,
+      view.selectedGroupId,
+      view.favoriteGroupSelected,
+      for (final channel in channels) channel.id,
+    ].join('|');
+    if (requestKey == _epgRequestKey) return;
+    _epgRequestKey = requestKey;
+    final generation = ++_epgGeneration;
+    _epgResult = null;
+    _epgLoadFailed = false;
+    _epgLoading = repository != null && channels.isNotEmpty;
+    if (mounted) setState(() {});
+    if (repository == null || channels.isEmpty) {
+      _epgRefreshTimer?.cancel();
+      _epgRefreshTimer = null;
+      return;
+    }
+    _epgRefreshTimer ??= Timer.periodic(const Duration(minutes: 1), (_) {
+      if (mounted) _retryEpg(app);
+    });
+    unawaited(_loadEpg(repository, channels, generation));
+  }
+
+  Future<void> _loadEpg(
+    LiveEpgRepository repository,
+    List<CatalogItemSummary> channels,
+    int generation,
+  ) async {
+    try {
+      final result = await repository.loadNowNext(channels);
+      if (!mounted || generation != _epgGeneration) return;
+      setState(() {
+        _epgResult = result;
+        _epgLoading = false;
+        _epgLoadFailed = false;
+      });
+    } on Exception {
+      if (!mounted || generation != _epgGeneration) return;
+      setState(() {
+        _epgResult = null;
+        _epgLoading = false;
+        _epgLoadFailed = true;
+      });
+    }
+  }
+
+  void _retryEpg(AppController app) {
+    _epgRequestKey = null;
+    _requestEpg(_epgRepository, app, app.catalogView.items.items);
+  }
+
+  Widget _buildPlayingNowNext(BuildContext context, ContentItem item) {
+    final view = _observedView;
+    final schedules = _epgResult?.schedules;
+    LiveEpgNowNext? schedule = schedules?[item.id];
+    if (schedule == null && view != null) {
+      final tvgId = item.metadata['tvg-id']?.trim().toLowerCase();
+      if (tvgId != null && tvgId.isNotEmpty) {
+        for (final channel in LiveChannelGrouping.groupPage(
+          view.items.items,
+          _completeVariants,
+        )) {
+          if (channel.tvgId?.trim().toLowerCase() == tvgId) {
+            schedule = schedules?[channel.id];
+            if (schedule != null) break;
+          }
+        }
+      }
+    }
+    if (schedule == null) {
+      return Text(
+        _epgLoading
+            ? 'Loading programme data for this group.'
+            : 'Programme data is unavailable for this channel.',
       );
     }
+    return _buildScheduleLines(context, schedule);
+  }
+
+  Widget _buildScheduleLines(BuildContext context, LiveEpgNowNext schedule) {
+    String line(String label, LiveEpgProgram programme) {
+      final localizations = MaterialLocalizations.of(context);
+      final start = localizations.formatTimeOfDay(
+        TimeOfDay.fromDateTime(programme.startsAt.toLocal()),
+      );
+      final end = localizations.formatTimeOfDay(
+        TimeOfDay.fromDateTime(programme.endsAt.toLocal()),
+      );
+      return '$label  $start-$end  ${safePlaybackLabel(programme.title)}';
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (schedule.current case final current?)
+          Text(
+            line('Now', current),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+        if (schedule.next case final next?)
+          Text(
+            line('Next', next),
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+          ),
+      ],
+    );
+  }
+
+  Widget _buildChannelRow(
+    BuildContext context,
+    CatalogItemSummary channel,
+    ContentItem? item,
+    AppController app,
+    PlayerController player,
+    double workspaceWidth,
+  ) {
+    final key = LiveChannelGrouping.keyOf(channel);
+    final variants = key == null ? null : _completeVariants[key];
+    final channelWidth = (workspaceWidth * 0.35).clamp(0.0, 240.0);
+    return ListTile(
+      key: ValueKey('live-channel-${channel.id}'),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+      selected:
+          item?.id == channel.id ||
+          variants?.any((variant) => variant.id == item?.id) == true,
+      leading: channelWidth >= 200
+          ? SizedBox(
+              width: 40,
+              height: 40,
+              child: MediaArtwork(
+                imageUrl: channel.logoUrl,
+                decodeWidth: 96,
+                decodeHeight: 96,
+                resizePolicy: ResizeImagePolicy.fit,
+                fallbackIcon: Icons.live_tv,
+              ),
+            )
+          : null,
+      title: Text(
+        safePlaybackLabel(
+          channel.variantCount > 1
+              ? LiveChannelGrouping.displayName(channel.title)
+              : channel.title,
+        ),
+        maxLines: 2,
+        overflow: TextOverflow.ellipsis,
+      ),
+      trailing: channel.variantCount > 1
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Builder(
+                  builder: (buttonContext) => IconButton(
+                    tooltip: 'Choose stream (${channel.variantCount})',
+                    visualDensity: VisualDensity.compact,
+                    onPressed: () => unawaited(
+                      _showStreamVariants(
+                        buttonContext,
+                        app,
+                        player.openInlineLive,
+                        channel,
+                      ),
+                    ),
+                    icon: Badge(
+                      label: Text('${channel.variantCount}'),
+                      child: const Icon(Icons.video_library_outlined),
+                    ),
+                  ),
+                ),
+                _VariantFavoriteButton(
+                  key: ValueKey('favorite-streams-${channel.id}'),
+                  player: player,
+                  variants: variants,
+                ),
+              ],
+            )
+          : null,
+      onTap: () => unawaited(
+        app.activateSummary(channel, playLive: player.openInlineLive),
+      ),
+    );
   }
 
   @override
@@ -159,245 +394,151 @@ class _DesktopLiveCatalogState extends State<DesktopLiveCatalog> {
                   seriesCollection: null,
                   hideSidebar: fullscreen,
                   child: LayoutBuilder(
-                    builder: (context, workspace) => Row(
+                    builder: (context, workspace) => Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
-                        SizedBox(
-                          width: fullscreen
-                              ? 0
-                              : (workspace.maxWidth * 0.35).clamp(0.0, 240.0),
-                          child: Offstage(
-                            offstage: fullscreen,
-                            child: ExcludeFocus(
-                              excluding: fullscreen,
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  ListenableBuilder(
-                                    listenable: view,
-                                    builder: (context, _) {
-                                      final failure =
-                                          view.groupSaveFailureFor(
-                                            CatalogGroupKind.live,
-                                          ) ??
-                                          view.sortFailureFor(
-                                            CatalogGroupKind.live,
-                                          );
-                                      return failure == null
-                                          ? const SizedBox.shrink()
-                                          : Text(
-                                              catalogFailureMessage(failure),
-                                            );
-                                    },
+                        if (item != null)
+                          SizedBox(
+                            height: fullscreen
+                                ? workspace.maxHeight
+                                : (workspace.maxHeight * 0.48).clamp(
+                                    120.0,
+                                    346.4101615,
                                   ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                SizedBox(
+                                  width: fullscreen
+                                      ? workspace.maxWidth
+                                      : (workspace.maxWidth * 0.69).clamp(
+                                          0.0,
+                                          554.2562584,
+                                        ),
+                                  child: PlayerScreen(
+                                    item: item,
+                                    fullscreen: fullscreen,
+                                    compactInline: !fullscreen,
+                                    onToggleFullscreen: canExpand
+                                        ? () => setState(
+                                            () => _fullscreen = !_fullscreen,
+                                          )
+                                        : null,
+                                  ),
+                                ),
+                                if (!fullscreen)
                                   Expanded(
-                                    child: ListenableBuilder(
-                                      listenable: view.items,
-                                      builder: (context, _) {
-                                        final displayItems =
-                                            LiveChannelGrouping.groupPage(
-                                              view.items.items,
-                                              _completeVariants,
-                                            );
-                                        return PagedGridView<
-                                          CatalogItemSummary
-                                        >(
-                                          collection: view.items,
-                                          displayItems: displayItems,
-                                          resetScrollOnLoad: true,
-                                          emptyMessage:
-                                              'No channels in this group.',
-                                          gridDelegate:
-                                              SliverGridDelegateWithFixedCrossAxisCount(
-                                                crossAxisCount: 1,
-                                                mainAxisExtent:
-                                                    MediaQuery.textScalerOf(
-                                                          context,
-                                                        ).scale(16) *
-                                                        2.6 +
-                                                    24,
-                                              ),
-                                          itemBuilder: (context, channel, _) {
-                                            final key =
-                                                LiveChannelGrouping.keyOf(
-                                                  channel,
-                                                );
-                                            final selectedVariants = key == null
-                                                ? null
-                                                : _completeVariants[key];
-                                            return ListTile(
-                                              key: ValueKey(
-                                                'live-channel-${channel.id}',
-                                              ),
-                                              selected:
-                                                  item?.id == channel.id ||
-                                                  selectedVariants?.any(
-                                                        (variant) =>
-                                                            variant.id ==
-                                                            item?.id,
-                                                      ) ==
-                                                      true,
-                                              leading: workspace.maxWidth >= 350
-                                                  ? SizedBox(
-                                                      width: 40,
-                                                      height: 40,
-                                                      child: MediaArtwork(
-                                                        imageUrl:
-                                                            channel.logoUrl,
-                                                        decodeWidth: 96,
-                                                        decodeHeight: 96,
-                                                        resizePolicy:
-                                                            ResizeImagePolicy
-                                                                .fit,
-                                                        fallbackIcon:
-                                                            Icons.live_tv,
-                                                      ),
-                                                    )
-                                                  : null,
-                                              title: Text(
-                                                safePlaybackLabel(
-                                                  channel.variantCount > 1
-                                                      ? LiveChannelGrouping.displayName(
-                                                          channel.title,
-                                                        )
-                                                      : channel.title,
-                                                ),
-                                                maxLines: 2,
-                                                overflow: TextOverflow.ellipsis,
-                                              ),
-                                              trailing: channel.variantCount > 1
-                                                  ? Row(
-                                                      mainAxisSize:
-                                                          MainAxisSize.min,
-                                                      children: [
-                                                        Builder(
-                                                          builder: (buttonContext) => IconButton(
-                                                            tooltip:
-                                                                'Choose stream (${channel.variantCount})',
-                                                            onPressed: () => unawaited(
-                                                              _showStreamVariants(
-                                                                buttonContext,
-                                                                app,
-                                                                player
-                                                                    .openInlineLive,
-                                                                channel,
-                                                              ),
-                                                            ),
-                                                            icon: Badge(
-                                                              label: Text(
-                                                                '${channel.variantCount}',
-                                                              ),
-                                                              child: const Icon(
-                                                                Icons
-                                                                    .video_library_outlined,
-                                                              ),
-                                                            ),
-                                                          ),
-                                                        ),
-                                                        _VariantFavoriteButton(
-                                                          key: ValueKey(
-                                                            'favorite-streams-${channel.id}',
-                                                          ),
-                                                          player: player,
-                                                          variants:
-                                                              selectedVariants,
-                                                        ),
-                                                      ],
-                                                    )
-                                                  : null,
-                                              onTap: () => unawaited(
-                                                app.activateSummary(
-                                                  channel,
-                                                  playLive:
-                                                      player.openInlineLive,
-                                                ),
-                                              ),
-                                            );
-                                          },
-                                        );
-                                      },
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                          ),
-                        ),
-                        SizedBox(
-                          width: fullscreen
-                              ? 0
-                              : (workspace.maxWidth * 0.05).clamp(0.0, 16.0),
-                        ),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.stretch,
-                            children: [
-                              Expanded(
-                                child: item == null
-                                    ? const EmptyView(
-                                        message: 'Select a channel to watch.',
-                                        icon: Icons.live_tv,
-                                      )
-                                    : PlayerScreen(
-                                        item: item,
-                                        fullscreen: fullscreen,
-                                        onToggleFullscreen: canExpand
-                                            ? () => setState(
-                                                () =>
-                                                    _fullscreen = !_fullscreen,
-                                              )
-                                            : null,
-                                      ),
-                              ),
-                              SizedBox(
-                                height: fullscreen ? 0 : pane.maxHeight * 0.34,
-                                child: Offstage(
-                                  offstage: fullscreen,
-                                  child: SingleChildScrollView(
-                                    padding: const EdgeInsets.all(16),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        if (item != null) ...[
+                                    child: SingleChildScrollView(
+                                      padding: const EdgeInsets.all(16),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
                                           Text(
                                             safePlaybackLabel(item.title),
                                             style: Theme.of(
                                               context,
-                                            ).textTheme.headlineSmall,
+                                            ).textTheme.titleLarge,
                                           ),
-                                          if (item.group.isNotEmpty) ...[
-                                            const SizedBox(height: 8),
+                                          if (item.group.isNotEmpty)
                                             Text(safePlaybackLabel(item.group)),
-                                          ],
-                                          if (item.description.isNotEmpty) ...[
-                                            const SizedBox(height: 12),
+                                          if (item.description.isNotEmpty)
                                             Text(
                                               safePlaybackLabel(
                                                 item.description,
                                               ),
                                             ),
-                                          ],
-                                          const SizedBox(height: 20),
+                                          const SizedBox(height: 8),
                                           Text(
                                             'Now / Next',
                                             style: Theme.of(
                                               context,
                                             ).textTheme.titleMedium,
                                           ),
-                                          const SizedBox(height: 8),
-                                          const Text(
-                                            'Programme guide unavailable. Current and upcoming programmes are not provided yet.',
-                                          ),
+                                          _buildPlayingNowNext(context, item),
                                         ],
-                                      ],
+                                      ),
                                     ),
                                   ),
-                                ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
+                        if (!fullscreen) ...[
+                          ListenableBuilder(
+                            listenable: view,
+                            builder: (context, _) {
+                              final failure =
+                                  view.groupSaveFailureFor(
+                                    CatalogGroupKind.live,
+                                  ) ??
+                                  view.sortFailureFor(CatalogGroupKind.live);
+                              return failure == null
+                                  ? const SizedBox.shrink()
+                                  : Text(catalogFailureMessage(failure));
+                            },
+                          ),
+                          if (_epgLoading)
+                            const LinearProgressIndicator()
+                          else if (_epgLoadFailed ||
+                              (_epgResult?.hasFailures ?? false))
+                            Row(
+                              children: [
+                                const Expanded(
+                                  child: Text(
+                                    'Some programme data could not be loaded.',
+                                  ),
+                                ),
+                                TextButton(
+                                  onPressed: () => _retryEpg(app),
+                                  child: const Text('Retry'),
+                                ),
+                              ],
+                            )
+                          else if (_epgResult == null ||
+                              !_epgResult!.isAvailable)
+                            const Text(
+                              'EPG is available for verified Xtream sources.',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          Expanded(
+                            key: const ValueKey('desktop-epg-guide'),
+                            child: ListenableBuilder(
+                              listenable: view.items,
+                              builder: (context, _) => DesktopEpgTimeline(
+                                collection: view.items,
+                                channels: LiveChannelGrouping.groupPage(
+                                  view.items.items,
+                                  _completeVariants,
+                                ),
+                                schedules: _epgResult?.schedules ?? const {},
+                                onProgrammeSelected: (channel) => unawaited(
+                                  app.activateSummary(
+                                    channel,
+                                    playLive: player.openInlineLive,
+                                  ),
+                                ),
+                                channelWidth: (workspace.maxWidth * 0.35).clamp(
+                                  0.0,
+                                  240.0,
+                                ),
+                                rowHeight:
+                                    MediaQuery.textScalerOf(context).scale(16) *
+                                        2.6 +
+                                    24,
+                                channelBuilder: (context, channel) =>
+                                    _buildChannelRow(
+                                      context,
+                                      channel,
+                                      item,
+                                      app,
+                                      player,
+                                      workspace.maxWidth,
+                                    ),
+                              ),
+                            ),
+                          ),
+                        ],
                       ],
                     ),
                   ),

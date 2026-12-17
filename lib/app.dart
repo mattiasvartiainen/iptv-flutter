@@ -180,6 +180,7 @@ class _IptvAppState extends State<IptvApp> with WidgetsBindingObserver {
                 widget.dependencies.movieMetadataRepository,
             seriesMetadataRepository:
                 widget.dependencies.seriesMetadataRepository,
+            liveEpgRepository: widget.dependencies.liveEpgRepository,
             appController: controller,
             playerController: widget.dependencies.playerController,
             playlistsController: widget.dependencies.playlistsController,

@@ -8,8 +8,8 @@ import '../logging/app_logger.dart';
 import '../storage/storage_contracts.dart';
 import '../xtream/xtream_api_client.dart';
 import '../xtream/xtream_authentication.dart';
-import '../xtream/xtream_movie_metadata_provider.dart';
 import '../xtream/xtream_series_metadata.dart';
+import '../xtream/xtream_stream_identity.dart';
 import 'series_metadata.dart';
 
 class SqliteSeriesMetadataRepository implements SeriesMetadataRepository {
@@ -202,9 +202,11 @@ WHERE s.series_key = ? AND s.playlist_id = ? AND p.enabled = 1
     } on FormatException {
       logger.error('series_metadata_cache_invalid');
       try {
-        await (await database.database).delete('series_metadata_cache',
+        await (await database.database).delete(
+          'series_metadata_cache',
           where: 'playlist_id = ? AND series_key = ? AND locale = ?',
-          whereArgs: [subject.playlistId, subject.seriesId, subject.locale]);
+          whereArgs: [subject.playlistId, subject.seriesId, subject.locale],
+        );
       } on DatabaseException {
         logger.error('series_metadata_cache_cleanup_failed');
       }
@@ -345,10 +347,12 @@ AND p.source_verification = 'verified' AND p.enabled = 1
     XtreamCancellation operation,
   ) async {
     final metadata = result.metadata;
-    final payload = metadata == null ? null : jsonEncode({
-      for (final entry in metadata.fields.entries)
-        entry.key.name: entry.value,
-    });
+    final payload = metadata == null
+        ? null
+        : jsonEncode({
+            for (final entry in metadata.fields.entries)
+              entry.key.name: entry.value,
+          });
     return database.transaction((txn) async {
       final current = await txn.rawQuery(
         '''
@@ -372,13 +376,23 @@ AND s.title = ?
         orderBy: 'id',
         limit: 20,
       );
-      if (operation.isCancelled || current.isEmpty || jsonEncode(episodes) != binding.evidence) {
+      if (operation.isCancelled ||
+          current.isEmpty ||
+          jsonEncode(episodes) != binding.evidence) {
         return const SeriesMetadataResult(failure: MetadataFailure.cancelled);
       }
-      final matches = await _membersMatch(txn, binding, providerEpisodes, operation);
+      final matches = await _membersMatch(
+        txn,
+        binding,
+        providerEpisodes,
+        operation,
+      );
       if (!matches) {
-        return SeriesMetadataResult(failure: operation.isCancelled ?
-          MetadataFailure.cancelled : MetadataFailure.unmapped);
+        return SeriesMetadataResult(
+          failure: operation.isCancelled
+              ? MetadataFailure.cancelled
+              : MetadataFailure.unmapped,
+        );
       }
       if (operation.isCancelled) {
         return const SeriesMetadataResult(failure: MetadataFailure.cancelled);
@@ -396,9 +410,12 @@ AND s.title = ?
         'accessed_at': timestamp,
         'byte_size': utf8.encode(payload).length + 512,
       }, conflictAlgorithm: ConflictAlgorithm.replace);
-      await txn.rawDelete('''
+      await txn.rawDelete(
+        '''
 DELETE FROM series_metadata_cache WHERE fetched_at < ?
-''', [timestamp - const Duration(days: 30).inMilliseconds]);
+''',
+        [timestamp - const Duration(days: 30).inMilliseconds],
+      );
       await txn.rawDelete('''
 DELETE FROM series_metadata_cache WHERE rowid IN (
 SELECT rowid FROM (SELECT rowid, SUM(byte_size) OVER (
@@ -409,19 +426,36 @@ WHERE total > 52428800)
     });
   }
 
-  Future<bool> _membersMatch(DatabaseExecutor db, _SeriesBinding binding,
-    Set<String> providerEpisodes, XtreamCancellation operation) async {
+  Future<bool> _membersMatch(
+    DatabaseExecutor db,
+    _SeriesBinding binding,
+    Set<String> providerEpisodes,
+    XtreamCancellation operation,
+  ) async {
     if (providerEpisodes.isEmpty) return false;
     int? lastId;
     while (true) {
       if (operation.isCancelled) return false;
-      final rows = await db.query('items', columns: ['id', 'stream_url'],
-        where: 'playlist_id = ? AND series_key = ? AND kind = 3'
-          '${lastId == null ? '' : ' AND id > ?'}',
-        whereArgs: [binding.subject.playlistId, binding.subject.seriesId, ?lastId],
-        orderBy: 'id', limit: 100);
+      final rows = await db.query(
+        'items',
+        columns: ['id', 'stream_url'],
+        where:
+            'playlist_id = ? AND series_key = ? AND kind = 3'
+            '${lastId == null ? '' : ' AND id > ?'}',
+        whereArgs: [
+          binding.subject.playlistId,
+          binding.subject.seriesId,
+          ?lastId,
+        ],
+        orderBy: 'id',
+        limit: 100,
+      );
       for (final row in rows) {
-        final id = xtreamStreamId(row['stream_url']! as String, binding.credentials, kind: 'series');
+        final id = xtreamStreamId(
+          row['stream_url']! as String,
+          binding.credentials,
+          kind: 'series',
+        );
         if (id == null || !providerEpisodes.contains(id)) return false;
       }
       if (rows.length < 100) return lastId != null || rows.isNotEmpty;

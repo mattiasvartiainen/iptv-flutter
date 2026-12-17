@@ -10,6 +10,7 @@ import '../platform/telemetry_settings_store.dart';
 import '../services/catalog/sqlite_catalog_repository.dart';
 import '../services/catalog/sqlite_playback_checkpoint_store.dart';
 import '../services/diagnostics/startup_preflight.dart';
+import '../services/epg/live_epg_repository.dart';
 import '../services/logging/app_logger.dart';
 import '../services/metadata/movie_metadata.dart';
 import '../services/metadata/series_metadata.dart';
@@ -25,6 +26,7 @@ import '../services/telemetry/app_telemetry.dart';
 import '../services/telemetry/otlp_app_telemetry.dart';
 import '../services/xtream/stored_xtream_credentials.dart';
 import '../services/xtream/xtream_api_client.dart';
+import '../services/xtream/xtream_live_epg_repository.dart';
 import '../services/xtream/xtream_movie_metadata_provider.dart';
 import '../services/xtream/xtream_source_verifier.dart';
 import '../state/app_controller.dart';
@@ -45,6 +47,7 @@ class AppDependencies {
     required this.logger,
     this.movieMetadataRepository,
     this.seriesMetadataRepository,
+    this.liveEpgRepository,
     this.telemetryController,
     required AppStartup? startup,
     required this.capabilities,
@@ -115,6 +118,15 @@ class AppDependencies {
       ),
       logger: logger,
     );
+    final liveEpgRepository = XtreamLiveEpgRepository(
+      settings: settingsRepository,
+      catalog: catalogRepository,
+      resolveCredentials: credentials.resolve,
+      client: XtreamApiClient(
+        resolveCredentials: credentials.resolve,
+        logger: logger,
+      ),
+    );
     final catalogView = CatalogViewState(
       logger: logger,
       preferences: AppPreferences(settingsRepository: settingsRepository),
@@ -180,6 +192,7 @@ class AppDependencies {
       telemetryController: telemetryController,
       movieMetadataRepository: movieMetadata,
       seriesMetadataRepository: seriesMetadata,
+      liveEpgRepository: liveEpgRepository,
       startup: startup,
       capabilities: profile.capabilities,
       extraShortcuts: profile.extraShortcuts,
@@ -198,6 +211,7 @@ class AppDependencies {
     AppLogger logger = const DebugAppLogger(),
     MovieMetadataRepository? movieMetadataRepository,
     SeriesMetadataRepository? seriesMetadataRepository,
+    LiveEpgRepository? liveEpgRepository,
     PlaylistPairingService? playlistPairingService,
     PlatformCapabilities capabilities = const PlatformCapabilities(
       primaryInput: PrimaryInput.touch,
@@ -214,6 +228,7 @@ class AppDependencies {
     logger: logger,
     movieMetadataRepository: movieMetadataRepository,
     seriesMetadataRepository: seriesMetadataRepository,
+    liveEpgRepository: liveEpgRepository,
     startup: null,
     capabilities: capabilities,
     extraShortcuts: extraShortcuts,
@@ -231,6 +246,7 @@ class AppDependencies {
   final AppLogger logger;
   final MovieMetadataRepository? movieMetadataRepository;
   final SeriesMetadataRepository? seriesMetadataRepository;
+  final LiveEpgRepository? liveEpgRepository;
   final TelemetryController? telemetryController;
   final AppStartup? _startup;
   final PlatformCapabilities capabilities;

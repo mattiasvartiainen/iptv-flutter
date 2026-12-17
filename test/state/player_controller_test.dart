@@ -108,6 +108,38 @@ void main() {
     },
   );
 
+  test(
+    'stopping an inline load cancels it without leaving the catalog',
+    () async {
+      player.dispose();
+      await player.disposalComplete;
+      final controlled = ControlledPlayback();
+      final gate = controlled.loadGate = Completer<void>();
+      adapter = controlled;
+      player = PlayerController(
+        playbackAdapter: adapter,
+        navigationController: navigation,
+      );
+      const route = CatalogRoute(CatalogItemKind.live);
+      navigation.push(route);
+      final loading = adapter.states.firstWhere(
+        (state) => state.status == PlaybackStatus.loading,
+      );
+      final opening = player.openInlineLive(fixtureCatalog.first);
+      await loading;
+      final stopping = player.stop();
+      await Future.wait([opening, stopping]);
+      gate.complete();
+      await Future<void>.delayed(Duration.zero);
+      expect(navigation.currentRoute, same(route));
+      expect(adapter.state.status, PlaybackStatus.stopped);
+      expect(controlled.calls, isNot(contains('play')));
+      await player.openInlineLive(fixtureCatalog[1]);
+      expect(adapter.state.item, fixtureCatalog[1]);
+      expect(adapter.state.status, PlaybackStatus.playing);
+    },
+  );
+
   test('backgrounding stops inline Live without foreground autoplay', () async {
     navigation.push(const CatalogRoute(CatalogItemKind.live));
     await player.openInlineLive(fixtureCatalog.first);

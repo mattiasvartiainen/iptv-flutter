@@ -7,6 +7,7 @@ import 'package:iptv_flutter/app/navigation/app_route.dart';
 import 'package:iptv_flutter/app/navigation/navigation_controller.dart';
 import 'package:iptv_flutter/features/catalog/widgets/desktop_live_catalog.dart';
 import 'package:iptv_flutter/features/player/player_controller.dart';
+import 'package:iptv_flutter/features/player/player_screen.dart';
 import 'package:iptv_flutter/features/player/player_track_screen.dart';
 import 'package:iptv_flutter/features/player/widgets/player_header.dart';
 import 'package:iptv_flutter/features/player/widgets/player_track_dialog.dart';
@@ -160,12 +161,26 @@ void main() {
 
       await tester.tapAt(
         tester.getTopLeft(find.byType(_CountingVideoView)) +
-            const Offset(80, 200),
+            const Offset(80, 80),
       );
       await tester.pumpAndSettle();
       expect(find.byTooltip('Exit fullscreen'), findsOneWidget);
       expect(find.text('Now / Next'), findsNothing);
       expect(tester.getSize(find.byType(_CountingVideoView)).width, 1280);
+      await tester.tap(
+        find.descendant(
+          of: find.byType(PlayerHeader),
+          matching: find.byTooltip('Back'),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Now / Next'), findsOneWidget);
+      expect(harness.navigation.currentRoute, isA<CatalogRoute>());
+      expect(adapter.loads, loads);
+      expect(harness.player.playbackSession, session);
+      expect(tester.element(find.byType(_CountingVideoView)), same(surface));
+      await tester.tap(find.byTooltip('Fullscreen'));
+      await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.escape);
       await tester.pumpAndSettle();
       expect(find.text('Now / Next'), findsOneWidget);
@@ -211,6 +226,70 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Now / Next'), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'inline player uses bottom controls and stops without leaving Live',
+    (tester) async {
+      final playback = ControlledPlayback();
+      final harness = await _pumpPlayerApp(
+        tester,
+        size: const Size(1920, 1080),
+        playbackAdapter: playback,
+        item: PlayerController.playbackSpikeItem,
+        inlineLive: true,
+      );
+      final playerSize = tester.getSize(find.byType(PlayerScreen));
+      expect(playerSize.width * playerSize.height, closeTo(320 * 200 * 3, 1));
+      final bar = find.byKey(const ValueKey('inline-player-controls'));
+      expect(
+        tester.getRect(bar).bottom,
+        tester.getRect(find.byType(PlayerScreen)).bottom,
+      );
+      for (final tooltip in ['Rewind 10 seconds', 'Forward 10 seconds']) {
+        expect(
+          tester
+              .widget<IconButton>(
+                find
+                    .ancestor(
+                      of: find.byTooltip(tooltip),
+                      matching: find.byType(IconButton),
+                    )
+                    .first,
+              )
+              .onPressed,
+          isNull,
+        );
+      }
+      playback.emit(
+        playback.state.copyWith(
+          mediaInfo: const PlaybackMediaInfo(
+            subtitleTracks: [PlaybackTrack(id: 'en', label: 'English')],
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.tap(find.byTooltip('Subtitles'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('English'));
+      await tester.pumpAndSettle();
+      expect(playback.calls, contains('subtitle:en'));
+      tester
+          .widget<Slider>(find.byKey(const ValueKey('player-volume')))
+          .onChanged!(30);
+      await tester.pumpAndSettle();
+      expect(playback.state.volume, 30);
+      await tester.tap(find.byTooltip('Pause'));
+      await tester.pumpAndSettle();
+      expect(playback.state.status, PlaybackStatus.paused);
+      await tester.tap(find.byTooltip('Stop'));
+      await tester.pumpAndSettle();
+      expect(playback.state.status, PlaybackStatus.stopped);
+      expect(harness.navigation.currentRoute, isA<CatalogRoute>());
+      await tester.tap(find.byTooltip('Play'));
+      await tester.pumpAndSettle();
+      expect(playback.state.status, PlaybackStatus.playing);
     },
   );
 

@@ -40,15 +40,17 @@ class EmptyView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (icon case final value?) ...[
-          Icon(value, size: 36),
-          const SizedBox(height: 12),
+    child: SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          if (icon case final value?) ...[
+            Icon(value, size: 36),
+            const SizedBox(height: 12),
+          ],
+          Text(message, textAlign: TextAlign.center),
         ],
-        Text(message, textAlign: TextAlign.center),
-      ],
+      ),
     ),
   );
 }
