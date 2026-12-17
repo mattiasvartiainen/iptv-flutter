@@ -45,7 +45,8 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
   late RefreshMode _initialRefreshMode;
   CatalogGroupKind _groupKind = CatalogGroupKind.live;
   final Map<CatalogGroupKind, Map<String, bool>> _groups = {};
-  final Map<(CatalogGroupKind, String), bool> _groupChanges = {};
+  final Set<(CatalogGroupKind, String)> _pendingGroups = {};
+  String? _groupSaveError;
   bool _loadingGroups = false;
   bool _groupLoadFailed = false;
   int _groupLoadGeneration = 0;
@@ -106,6 +107,41 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
     }
   }
 
+  Future<void> _setGroupVisibility(
+    CatalogGroupKind kind,
+    String title,
+    bool visible,
+  ) async {
+    final key = (kind, title);
+    final groups = _groups[kind]!;
+    final previous = groups[title]!;
+    setState(() {
+      groups[title] = visible;
+      _pendingGroups.add(key);
+      _groupSaveError = null;
+    });
+    try {
+      final result = await widget.controller.setGroupVisibility(
+        playlistId: widget.playlist!.playlistId,
+        kind: kind,
+        groupTitle: title,
+        visible: visible,
+      );
+      if (!mounted) return;
+      setState(() {
+        if (result == GroupVisibilitySaveResult.saveFailed) {
+          groups[title] = previous;
+          _groupSaveError = 'Could not save group visibility. Try again.';
+        } else if (result == GroupVisibilitySaveResult.refreshFailed) {
+          _groupSaveError =
+              'Group visibility was saved, but the catalog could not be refreshed.';
+        }
+      });
+    } finally {
+      if (mounted) setState(() => _pendingGroups.remove(key));
+    }
+  }
+
   @override
   void dispose() {
     _editor.dispose();
@@ -139,7 +175,6 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
             widget.playlist == null || _refreshMode != _initialRefreshMode
             ? _refreshMode
             : null,
-        groupVisibility: _groupChanges,
       );
       if (!mounted) return;
       if (success) {
@@ -396,6 +431,7 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
                             'Group visibility',
                             style: Theme.of(context).textTheme.titleMedium,
                           ),
+                          const Text('Changes are saved immediately.'),
                           DropdownButtonFormField<CatalogGroupKind>(
                             initialValue: _groupKind,
                             decoration: const InputDecoration(
@@ -432,6 +468,13 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
                                     }
                                   },
                           ),
+                          if (_groupSaveError != null)
+                            Text(
+                              _groupSaveError!,
+                              style: TextStyle(
+                                color: Theme.of(context).colorScheme.error,
+                              ),
+                            ),
                           if (_loadingGroups)
                             const LinearProgressIndicator()
                           else if (_groupLoadFailed)
@@ -465,8 +508,7 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
                                     itemBuilder: (context, index) {
                                       final title = titles[index];
                                       final key = (_groupKind, title);
-                                      final visible =
-                                          _groupChanges[key] ?? groups[title]!;
+                                      final visible = groups[title]!;
                                       return SwitchListTile(
                                         title: Text(title),
                                         subtitle: Text(
@@ -478,15 +520,15 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
                                               : Icons.visibility_off_outlined,
                                         ),
                                         value: visible,
-                                        onChanged: _saving
+                                        onChanged:
+                                            _saving ||
+                                                _pendingGroups.contains(key)
                                             ? null
-                                            : (visible) => setState(() {
-                                                if (visible == groups[title]) {
-                                                  _groupChanges.remove(key);
-                                                } else {
-                                                  _groupChanges[key] = visible;
-                                                }
-                                              }),
+                                            : (visible) => _setGroupVisibility(
+                                                _groupKind,
+                                                title,
+                                                visible,
+                                              ),
                                       );
                                     },
                                   );

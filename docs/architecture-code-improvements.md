@@ -43,7 +43,8 @@ visibility controls. Reuse existing refresh and hidden-group storage, retain
 existing playlist intervals, and default new playlists to three days. On normal
 playlist load, refresh due playlists before displaying them. Hidden groups and
 their content are excluded from browsing, Search and Favourites. Group switches
-show eye icons and visible/hidden labels. Preserve paging,
+show eye icons and visible/hidden labels, and save immediately even if the
+playlist editor is cancelled. Source and interval edits still require Save. Preserve paging,
 secret handling, keyboard/remote navigation and append-only migrations.
 Skills: dart-add-unit-test, dart-run-static-analysis,
 flutter-build-responsive-layout.
@@ -567,7 +568,7 @@ rules, flutter analyze and flutter test; update completion evidence here.
 
 | WP | Title | Batch | Depends on | Size | Status |
 |----|-------|-------|-----------|------|--------|
-| WP-playlist-visibility | Playlist refresh and group visibility | Settings | WP-3.1 | L | IMPLEMENTED: Playlist editing supports refresh intervals and Live/Movies/Series group visibility, with existing intervals preserved and new playlists defaulting to three days. Due playlists refresh before loading; hidden content is excluded from browsing, Search and Favourites. Source settings and visibility changes commit together without a migration. Visibility switches have eye icons and state labels, tested with keyboard and large text. Analyzer clean; full suite has 1144 passes and the same four documented visual-baseline failures. Physical-device validation remains separate. |
+| WP-playlist-visibility | Playlist refresh and group visibility | Settings | WP-3.1 | L | IMPLEMENTED: Playlist editing supports refresh intervals and Live/Movies/Series group visibility, with existing intervals preserved and new playlists defaulting to three days. Due playlists refresh before loading; hidden content is excluded from browsing, Search and Favourites. Visibility switches save immediately, independently of source and interval edits, without a migration. Switches have eye icons and state labels, tested with keyboard and large text. Analyzer clean; full suite has 1150 passes and four known visual-baseline failures. Physical-device validation remains separate. |
 | WP-desktop-xtream-epg | Desktop Live group programme timeline | Catalog | WP-desktop-navigation, WP-desktop-live-variants | M | IN PROGRESS: Desktop displays a scrollable time grid aligned with paged channels, delayed programme details and on-air channel activation, with enlarged inline video and bottom controls. Verified account-bound stream IDs use bounded per-stream EPG with short-EPG fallback and in-memory caching. Live seeking awaits stream-level seekability; no schema change or full XMLTV ingestion. Analyzer and focused tests pass; full suite has 1136 passes and the same four documented visual-baseline failures. Provider validation remains outstanding. |
 | WP-desktop-epg-persistent-cache | Persist and refresh desktop EPG | Catalog | WP-desktop-xtream-epg | M | DEFERRED: Consider persistent, bounded caching and background refresh; freshness and invalidation policy require validation. |
 | WP-desktop-navigation | Top navigation and remembered groups | Navigation | WP-first-playlist-group, WP-live-channel-rows | M | IMPLEMENTED (2026-12-16): Pointer top navigation and group sidebars; filtered group restoration per playlist and section. The Favourites shortcut is marked with a heart icon. Desktop Live rows show playlist logos with a fallback. Analyzer and focused artwork, navigation and playback tests pass; the full suite has 1116 passes and four previously documented visual-baseline failures. Native-device validation remains separate. |

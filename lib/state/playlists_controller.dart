@@ -20,6 +20,8 @@ import 'catalog_view_state.dart';
 
 enum LoadStatus { idle, loading, ready, error }
 
+enum GroupVisibilitySaveResult { saved, saveFailed, refreshFailed }
+
 class _UnavailableSourceVerifier implements SourceVerifier {
   const _UnavailableSourceVerifier();
 
@@ -84,6 +86,93 @@ class PlaylistsController extends ChangeNotifier {
       _sourceVerifier ?? const _UnavailableSourceVerifier();
 
   bool playlistSaveCommitted = false;
+  Future<void> _groupVisibilityOperations = Future<void>.value();
+  final Map<(String, CatalogGroupKind, String), AppIssue>
+  _groupVisibilityFailures = {};
+
+  Future<GroupVisibilitySaveResult> setGroupVisibility({
+    required String playlistId,
+    required CatalogGroupKind kind,
+    required String groupTitle,
+    required bool visible,
+  }) {
+    final operation = _groupVisibilityOperations.then((_) async {
+      final key = (playlistId, kind, groupTitle);
+      final previousIssue = _groupVisibilityFailures[key];
+      var saved = false;
+      final success = await _runPlaylistOperation(
+        'playlist_group_visibility',
+        host: '',
+        playlistId: playlistId,
+        body: () async {
+          try {
+            await _settingsRepository.setGroupHidden(
+              playlistId: playlistId,
+              kind: kind,
+              groupTitle: groupTitle,
+              hidden: !visible,
+            );
+            saved = true;
+            if (_catalogView.playlistId == playlistId) {
+              await _catalogView.refreshGroupVisibility();
+            }
+          } catch (error, stackTrace) {
+            throw AppIssueException(
+              AppIssue(
+                kind: saved
+                    ? AppIssueKind.unknown
+                    : AppIssueKind.storageUnavailable,
+                source: AppIssueSource.settings,
+                title: 'Group visibility',
+                message: saved
+                    ? 'Group visibility was saved, but the catalog could not be refreshed.'
+                    : 'Could not save group visibility. Try again.',
+              ),
+              cause: error,
+              stackTrace: stackTrace,
+            );
+          }
+        },
+      );
+      if (success) {
+        _groupVisibilityFailures.remove(key);
+        if (previousIssue != null &&
+            identical(_playlistFailures[playlistId]?.issue, previousIssue)) {
+          _playlistFailures.remove(playlistId);
+          if (identical(activeIssue, previousIssue)) {
+            activeIssue = null;
+            errorMessage = null;
+            _errorDiagnostics = null;
+            _issuePlaylistId = null;
+            if (playlistStatus == LoadStatus.error) {
+              playlistStatus = LoadStatus.ready;
+            }
+          }
+          notifyListeners();
+        }
+        return GroupVisibilitySaveResult.saved;
+      }
+      if (_issuePlaylistId == playlistId && activeIssue != null) {
+        _groupVisibilityFailures[key] = activeIssue!;
+      }
+      return saved
+          ? GroupVisibilitySaveResult.refreshFailed
+          : GroupVisibilitySaveResult.saveFailed;
+    });
+    _groupVisibilityOperations = operation.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {
+        _logger.error(
+          'playlist_group_visibility_queue_failed',
+          error: redactSensitiveText(error.toString()),
+          stackTrace: StackTrace.fromString(
+            redactSensitiveText(stackTrace.toString()),
+          ),
+        );
+      },
+    );
+    return operation;
+  }
 
   Future<bool> savePlaylistConfig(
     PlaylistSourceConfig config, {
@@ -130,6 +219,7 @@ class PlaylistsController extends ChangeNotifier {
     CatalogGroupKind kind,
   ) async {
     try {
+      await _groupVisibilityOperations;
       final service = _queryService;
       if (service == null) throw StateError('Catalog groups are unavailable.');
       final groups = await service.queryGroups(
@@ -497,6 +587,7 @@ class PlaylistsController extends ChangeNotifier {
   void _clearPlaylistIssue(String playlistId) {
     _playlistIssueOperations.remove(playlistId);
     _playlistFailures.remove(playlistId);
+    _groupVisibilityFailures.removeWhere((key, _) => key.$1 == playlistId);
     if (_issuePlaylistId == playlistId) {
       activeIssue = null;
       errorMessage = null;

@@ -74,7 +74,9 @@ Any new startup/refresh product policy still needs separately approved work.
 Playlist settings follow-up (2026-12-17): New playlists default to a three-day
 refresh interval; existing playlist intervals are preserved. When normally
 loading a playlist, refresh it first if its interval is due. Hidden groups and
-their contents are excluded from browsing, Search and Favourites.
+their contents are excluded from browsing, Search and Favourites. Group visibility
+changes are saved immediately and are not reverted when the editor is cancelled;
+source and update-interval edits continue to use Save.
 
 ### D5 — Off-main-thread parsing (historical proposal; implemented)
 Historical initial-MVP proposal, implemented as worker download/incremental

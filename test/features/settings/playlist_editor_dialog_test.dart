@@ -11,6 +11,7 @@ import 'package:iptv_flutter/features/settings/widgets/playlist_editor_dialog.da
 import 'package:iptv_flutter/features/settings/widgets/playlist_error_details.dart';
 import 'package:iptv_flutter/features/settings/widgets/playlist_pairing_dialog.dart';
 import 'package:iptv_flutter/features/settings/widgets/playlist_section.dart';
+import 'package:iptv_flutter/models/content_item.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
 import 'package:iptv_flutter/services/catalog/catalog_repository.dart';
@@ -58,7 +59,7 @@ void main() {
     },
   );
 
-  testWidgets('playlist editor saves interval and group switches', (
+  testWidgets('group visibility saves immediately; interval still needs Save', (
     tester,
   ) async {
     final fixture = _Fixture();
@@ -74,7 +75,15 @@ void main() {
     await tester.ensureVisible(find.text('News'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('News'));
-    await tester.pump();
+    await tester.pumpAndSettle();
+    expect(
+      await fixture.settings.isGroupHidden(
+        playlistId: initial.playlistId,
+        kind: CatalogGroupKind.live,
+        groupTitle: 'News',
+      ),
+      isTrue,
+    );
     await tester.ensureVisible(find.text('Update interval'));
     await tester.tap(find.text('Every 3 days'));
     await tester.pumpAndSettle();
@@ -107,8 +116,6 @@ void main() {
       isFalse,
     );
     await tester.tap(find.text('News'));
-    await tester.pump();
-    await _tap(tester, find.text('Save'));
     await tester.pumpAndSettle();
     expect(
       await fixture.settings.isGroupHidden(
@@ -120,7 +127,49 @@ void main() {
     );
   });
 
-  testWidgets('group switches support keyboard and cancel discards changes', (
+  testWidgets(
+    'a saved switch reports a catalog refresh failure without reverting',
+    (tester) async {
+      final fixture = _Fixture();
+      addTearDown(fixture.dispose);
+      final initial = await fixture.settings.upsertPlaylist(
+        const PlaylistSourceConfig.url(
+          name: 'Existing',
+          url: 'https://provider.test/list.m3u',
+        ),
+      );
+      fixture.view.forcedPlaylistId = initial.playlistId;
+      fixture.view.failVisibilityRefresh = true;
+      await fixture.open(tester, playlist: initial);
+      await tester.ensureVisible(find.text('News'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('News'));
+      await tester.pumpAndSettle();
+      expect(fixture.view.visibilityRefreshes, 1);
+      expect(
+        find.text(
+          'Group visibility was saved, but the catalog could not be refreshed.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'News'))
+            .value,
+        isFalse,
+      );
+      expect(
+        await fixture.settings.isGroupHidden(
+          playlistId: initial.playlistId,
+          kind: CatalogGroupKind.live,
+          groupTitle: 'News',
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets('group switches support keyboard and survive cancel', (
     tester,
   ) async {
     final fixture = _Fixture();
@@ -184,6 +233,203 @@ void main() {
         kind: CatalogGroupKind.live,
         groupTitle: 'News',
       ),
+      isTrue,
+    );
+  });
+
+  testWidgets('movie and series switches save independently', (tester) async {
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    final initial = await fixture.settings.upsertPlaylist(
+      const PlaylistSourceConfig.url(
+        name: 'Existing',
+        url: 'https://provider.test/list.m3u',
+      ),
+    );
+    await fixture.open(tester, playlist: initial);
+    final contentType = find.byType(DropdownButtonFormField<CatalogGroupKind>);
+    await tester.ensureVisible(contentType);
+    await tester.tap(contentType);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Movies').last);
+    await tester.pumpAndSettle();
+    final movie = find.widgetWithText(SwitchListTile, 'Movies');
+    await tester.ensureVisible(movie);
+    await tester.tap(movie);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(contentType);
+    await tester.tap(contentType);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Series').last);
+    await tester.pumpAndSettle();
+    final series = find.widgetWithText(SwitchListTile, 'Shows');
+    await tester.ensureVisible(series);
+    await tester.tap(series);
+    await tester.pumpAndSettle();
+    for (final (kind, title) in [
+      (CatalogGroupKind.movie, 'Movies'),
+      (CatalogGroupKind.series, 'Shows'),
+    ]) {
+      expect(
+        await fixture.settings.isGroupHidden(
+          playlistId: initial.playlistId,
+          kind: kind,
+          groupTitle: title,
+        ),
+        isTrue,
+      );
+    }
+  });
+
+  testWidgets(
+    'failed visibility save restores the switch and reports an error',
+    (tester) async {
+      final fixture = _Fixture();
+      addTearDown(fixture.dispose);
+      final initial = await fixture.settings.upsertPlaylist(
+        const PlaylistSourceConfig.url(
+          name: 'Existing',
+          url: 'https://provider.test/list.m3u',
+        ),
+      );
+      fixture.settings.failGroupSave = true;
+      await fixture.open(tester, playlist: initial);
+      await tester.ensureVisible(find.text('News'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('News'));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'News'))
+            .value,
+        isTrue,
+      );
+      expect(
+        find.text('Could not save group visibility. Try again.'),
+        findsOneWidget,
+      );
+      expect(
+        await fixture.settings.isGroupHidden(
+          playlistId: initial.playlistId,
+          kind: CatalogGroupKind.live,
+          groupTitle: 'News',
+        ),
+        isFalse,
+      );
+      fixture.settings.failGroupSave = false;
+      await tester.tap(find.text('News'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('Could not save group visibility. Try again.'),
+        findsNothing,
+      );
+      expect(fixture.playlists.activeIssue, isNull);
+      expect(
+        await fixture.settings.isGroupHidden(
+          playlistId: initial.playlistId,
+          kind: CatalogGroupKind.live,
+          groupTitle: 'News',
+        ),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets('visibility writes finish in order even after leaving', (
+    tester,
+  ) async {
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    final initial = await fixture.settings.upsertPlaylist(
+      const PlaylistSourceConfig.url(
+        name: 'Existing',
+        url: 'https://provider.test/list.m3u',
+      ),
+    );
+    final gate = Completer<void>();
+    fixture.settings.groupSaveGate = gate;
+    await fixture.open(tester, playlist: initial);
+    await tester.ensureVisible(find.text('News'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('News'));
+    await tester.pump();
+    await tester.ensureVisible(find.text('Sports'));
+    await tester.tap(find.text('Sports'));
+    await tester.pump();
+    expect(fixture.settings.groupSaveCalls, ['News']);
+    await _tap(tester, find.text('Cancel'));
+    await tester.pumpAndSettle();
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(fixture.settings.groupSaveCalls, ['News', 'Sports']);
+    for (final title in ['News', 'Sports']) {
+      expect(
+        await fixture.settings.isGroupHidden(
+          playlistId: initial.playlistId,
+          kind: CatalogGroupKind.live,
+          groupTitle: title,
+        ),
+        isTrue,
+      );
+    }
+  });
+
+  testWidgets('a failed write is reported even after leaving the editor', (
+    tester,
+  ) async {
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    final initial = await fixture.settings.upsertPlaylist(
+      const PlaylistSourceConfig.url(
+        name: 'Existing',
+        url: 'https://provider.test/list.m3u',
+      ),
+    );
+    final gate = Completer<void>();
+    fixture.settings.groupSaveGate = gate;
+    fixture.settings.failGroupSave = true;
+    await fixture.open(tester, playlist: initial);
+    await tester.ensureVisible(find.text('News'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('News'));
+    await tester.pump();
+    await _tap(tester, find.text('Cancel'));
+    await tester.pumpAndSettle();
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(
+      fixture.playlists.activeIssue?.message,
+      'Could not save group visibility. Try again.',
+    );
+  });
+
+  testWidgets('reopening waits for pending visibility changes', (tester) async {
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    final initial = await fixture.settings.upsertPlaylist(
+      const PlaylistSourceConfig.url(
+        name: 'Existing',
+        url: 'https://provider.test/list.m3u',
+      ),
+    );
+    final gate = Completer<void>();
+    fixture.settings.groupSaveGate = gate;
+    await fixture.open(tester, playlist: initial);
+    await tester.ensureVisible(find.text('News'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('News'));
+    await tester.pump();
+    await _tap(tester, find.text('Cancel'));
+    await tester.pumpAndSettle();
+    fixture.navigation.push(PlaylistEditorRoute(playlist: initial));
+    await tester.pump();
+    gate.complete();
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('News'));
+    expect(
+      tester
+          .widget<SwitchListTile>(find.widgetWithText(SwitchListTile, 'News'))
+          .value,
       isFalse,
     );
   });
@@ -743,10 +989,16 @@ class _Fixture {
     preferences = AppPreferencesController(settingsRepository: settings);
     playlists = PlaylistsController(
       catalogRepository: catalog,
-      catalogQueryService: InMemoryCatalogQueryService(
-        'playlist-1',
-        fixtureCatalog,
-      ),
+      catalogQueryService: InMemoryCatalogQueryService('playlist-1', [
+        ...fixtureCatalog,
+        const ContentItem(
+          id: 'show-episode',
+          title: 'Show S01 E01',
+          type: ContentType.vod,
+          streamUrl: 'https://example.invalid/series/show.mkv',
+          group: 'Shows',
+        ),
+      ]),
       settingsRepository: settings,
       catalogView: view,
       navigationController: navigation,
@@ -758,7 +1010,7 @@ class _Fixture {
   final settings = _Settings();
   final catalog = _Catalog();
   final verifier = _Verifier();
-  final view = CatalogViewState();
+  final view = _CatalogView();
   final navigation = NavigationController();
   late final app = AppController(
     catalogView: view,
@@ -804,6 +1056,22 @@ class _Fixture {
   }
 }
 
+class _CatalogView extends CatalogViewState {
+  String? forcedPlaylistId;
+  bool failVisibilityRefresh = false;
+  int visibilityRefreshes = 0;
+
+  @override
+  String? get playlistId => forcedPlaylistId ?? super.playlistId;
+
+  @override
+  Future<void> refreshGroupVisibility() async {
+    visibilityRefreshes++;
+    if (failVisibilityRefresh) throw StateError('Catalog refresh failed');
+    await super.refreshGroupVisibility();
+  }
+}
+
 class _Pairing implements PlaylistPairingService {
   final pending = Completer<PlaylistSourceConfig>();
   bool closed = false;
@@ -825,6 +1093,29 @@ class _Settings extends InMemorySettingsRepository {
   bool fail = false;
   bool failRefreshAfterSave = false;
   bool _failList = false;
+  bool failGroupSave = false;
+  Completer<void>? groupSaveGate;
+  final List<String> groupSaveCalls = [];
+
+  @override
+  Future<void> setGroupHidden({
+    required String playlistId,
+    required CatalogGroupKind kind,
+    required String groupTitle,
+    required bool hidden,
+    String? profileId,
+  }) async {
+    groupSaveCalls.add(groupTitle);
+    if (groupSaveGate case final gate?) await gate.future;
+    if (failGroupSave) throw StateError('Group storage unavailable');
+    await super.setGroupHidden(
+      playlistId: playlistId,
+      kind: kind,
+      groupTitle: groupTitle,
+      hidden: hidden,
+      profileId: profileId,
+    );
+  }
 
   @override
   Future<List<ManagedPlaylist>> listPlaylists() async {
