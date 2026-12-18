@@ -1,8 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/services/catalog/catalog_hash.dart';
 import 'package:iptv_flutter/services/catalog/catalog_importer.dart';
+import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/catalog/catalog_search_indexer.dart';
 import 'package:iptv_flutter/services/catalog/sqlite_catalog_query_service.dart';
+import 'package:iptv_flutter/services/catalog/sqlite_catalog_repository.dart';
 import 'package:iptv_flutter/services/catalog/user_library_repository.dart';
 import 'package:iptv_flutter/services/storage/database_adapter.dart';
 
@@ -37,6 +39,24 @@ void main() {
     server = await CatalogHttpTestServer.start(
       responses: {
         '/playlist.m3u': _playlist,
+        '/recent.m3u': '''$_playlist
+#EXTINF:-1 group-title="Movies",First movie
+https://stream.test/movie/first.mp4
+#EXTINF:-1 group-title="Movies",Second movie
+https://stream.test/movie/second.mp4
+#EXTINF:-1 group-title="Series",Show S01 E01
+https://stream.test/series/one.mp4
+#EXTINF:-1 group-title="Series",Show S02 E01
+https://stream.test/series/two.mp4
+#EXTINF:-1 group-title="Series",Other Show S01 E01
+https://stream.test/series/other.mp4
+#EXTINF:-1 group-title="Hidden",Hidden Show S01 E01
+https://stream.test/series/hidden.mp4
+#EXTINF:-1 group-title="Series",Marked Show S01 E01
+https://stream.test/series/marked-one.mp4
+#EXTINF:-1 group-title="Series",Marked Show S01 E02 [XXX]
+https://stream.test/series/marked-two.mp4
+''',
         '/without-alpha.m3u':
             '#EXTM3U\n#EXTINF:-1 group-title="News",Beta News\n$_betaUrl\n',
       },
@@ -176,6 +196,176 @@ void main() {
       ['Alpha News', 'Beta News'],
     );
   });
+
+  test(
+    'Home Recent survives recreation and filters before applying its limit',
+    () async {
+      await library.recordWatchHistory(
+        playlistId: 'library',
+        itemKey: alphaKey,
+        completed: false,
+      );
+      await library.recordWatchHistory(
+        playlistId: 'library',
+        itemKey: betaKey,
+        completed: false,
+      );
+      await library.recordWatchHistory(
+        playlistId: 'library',
+        itemKey: alphaKey,
+        completed: false,
+      );
+      final db = await adapter.database;
+      final query = SqliteCatalogRepository(
+        databaseAdapter: adapter,
+        autoStartSearchIndexWorker: false,
+      );
+      List<String> titles(CatalogPage<RecentEntry> page) => page.items
+          .map((entry) => (entry as RecentMediaEntry).item.title)
+          .toList();
+      expect(
+        titles(await query.recentPage('library', kind: CatalogGroupKind.live)),
+        ['Alpha News', 'Beta News'],
+      );
+      expect(
+        (await query.recentPage(
+          'library',
+          kind: CatalogGroupKind.live,
+          profileId: 'other',
+        )).items,
+        isEmpty,
+      );
+      expect(
+        (await query.recentPage('other', kind: CatalogGroupKind.live)).items,
+        isEmpty,
+      );
+      await db.rawUpdate('UPDATE items SET title = ? WHERE item_key = ?', [
+        'Alpha [XXX]',
+        alphaKey,
+      ]);
+      expect(
+        titles(
+          await query.recentPage(
+            'library',
+            kind: CatalogGroupKind.live,
+            limit: 1,
+          ),
+        ),
+        ['Beta News'],
+      );
+      await adapter.close();
+      final restored = SqliteCatalogRepository(
+        databaseAdapter: adapter,
+        autoStartSearchIndexWorker: false,
+      );
+      expect(
+        titles(
+          await restored.recentPage('library', kind: CatalogGroupKind.live),
+        ),
+        ['Beta News'],
+      );
+      final reopened = await adapter.database;
+      await reopened.insert('hidden_groups_v8', {
+        'profile_id': 'default',
+        'playlist_id': 'library',
+        'kind': 1,
+        'group_title': 'News',
+      });
+      expect(
+        (await restored.recentPage(
+          'library',
+          kind: CatalogGroupKind.live,
+        )).items,
+        isEmpty,
+      );
+    },
+  );
+
+  test(
+    'Recent pages by kind and date, aggregating visible episodes per series',
+    () async {
+      await importer.importPlaylist(
+        playlistId: 'library',
+        playlistUrl: server.url('/recent.m3u'),
+      );
+      final db = await adapter.database;
+      final rows = await db.query('items', orderBy: 'ord');
+      for (final row in rows) {
+        await library.recordWatchHistory(
+          playlistId: 'library',
+          itemKey: row['item_key']! as int,
+          completed: false,
+        );
+      }
+      await db.update('watch_history_v8', {'watched_at': 1000});
+      final firstEpisode = rows.firstWhere(
+        (row) => row['title'] == 'Show S01 E01',
+      );
+      await db.update(
+        'watch_history_v8',
+        {'watched_at': 5000},
+        where: 'item_key = ?',
+        whereArgs: [firstEpisode['item_key']],
+      );
+      await db.insert('hidden_groups_v8', {
+        'profile_id': 'default',
+        'playlist_id': 'library',
+        'kind': 3,
+        'group_title': 'Hidden',
+      });
+      final query = SqliteCatalogRepository(
+        databaseAdapter: adapter,
+        autoStartSearchIndexWorker: false,
+      );
+      final series = await query.recentPage(
+        'library',
+        kind: CatalogGroupKind.series,
+        limit: 1,
+      );
+      expect(series.total, 2);
+      expect(series.hasMore, isTrue);
+      final first = series.items.single as RecentSeriesEntry;
+      expect(first.series.title, 'Show');
+      expect(first.series.episodeCount, 2);
+      expect(first.watchedAt.millisecondsSinceEpoch, 5000);
+      final next = await query.recentPage(
+        'library',
+        kind: CatalogGroupKind.series,
+        offset: series.nextOffset,
+        limit: 1,
+      );
+      expect(
+        (next.items.single as RecentSeriesEntry).series.title,
+        'Other Show',
+      );
+      expect(next.hasMore, isFalse);
+      final movies = await query.recentPage(
+        'library',
+        kind: CatalogGroupKind.movie,
+        limit: 1,
+      );
+      expect(movies.total, 2);
+      expect(
+        (movies.items.single as RecentMediaEntry).item.title,
+        'Second movie',
+      );
+      final live = await query.recentPage(
+        'library',
+        kind: CatalogGroupKind.live,
+      );
+      expect(live.total, 2);
+      final item = await query.itemById(firstEpisode['id'].toString());
+      expect(item?.isEpisode, isTrue);
+      expect(item?.isMovie, isFalse);
+      expect(
+        await library.playbackProgress(
+          playlistId: 'library',
+          itemKey: firstEpisode['item_key']! as int,
+        ),
+        isNull,
+      );
+    },
+  );
 
   test('user rows are keyed by item and survive the item leaving the '
       'catalog', () async {

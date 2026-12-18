@@ -23,7 +23,8 @@ class SqliteCatalogRepository
         CatalogQueryService,
         CatalogMaintenance,
         StableCatalogItemLookup,
-        MovieContinuityCatalog {
+        MovieContinuityCatalog,
+        RecentCatalog {
   factory SqliteCatalogRepository({
     required DatabaseAdapter databaseAdapter,
     bool autoStartSearchIndexWorker = true,
@@ -210,6 +211,27 @@ class SqliteCatalogRepository
     required CatalogItemKind kind,
     int limit = kHomePreviewCount,
   }) => queries.homePreview(playlistId, kind: kind, limit: limit);
+
+  @override
+  Future<CatalogPage<RecentEntry>> recentPage(
+    String playlistId, {
+    required CatalogGroupKind kind,
+    String profileId = 'default',
+    int offset = 0,
+    int limit = kCatalogPageSize,
+  }) {
+    final service = queries;
+    if (service is! RecentCatalog) {
+      throw UnsupportedError('Recent history queries are unavailable.');
+    }
+    return (service as RecentCatalog).recentPage(
+      playlistId,
+      kind: kind,
+      profileId: profileId,
+      offset: offset,
+      limit: limit,
+    );
+  }
 
   @override
   Future<CatalogPage<SeriesSummary>> querySeries(

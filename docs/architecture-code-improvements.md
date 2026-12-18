@@ -38,6 +38,33 @@ Known toolchain gotchas (from repo memory, keep in mind):
 
 ## 1. Work package status
 
+WP-home-recent-artwork extends WP-home-personalization with paged Recent
+groups for Live, Movies and Series, remembering the selection. Home combines
+up to three entries per section in descending viewing-date order; series
+history opens one overview per series. Record episode starts for Recent only,
+without enabling episode progress or resume. Move Home Live logos to the left
+and resolve missing movie/series posters through existing metadata repositories,
+with bounded preview requests and cancellation. Dependencies:
+WP-home-personalization (DONE). Touches: catalog query models/services/facade,
+catalog state, group selectors, Home/media tiles, player history, focused tests
+and documentation. Skills: flutter-build-responsive-layout,
+playback-engineering, dart-add-unit-test, dart-run-static-analysis. Preserve
+raw Live query pages, hidden/adult filtering, keyboard/Back, movie continuity
+and provider credential safety. Verify architecture/focused tests, analysis
+and the full suite; review only directly changed Home goldens.
+
+WP-home-personalization adds a prominent Add playlist action to empty Home,
+Live previews with channel names, right-aligned logos and available EPG, and
+full-artwork movie/series previews with hover/focus information. Collapse Live
+duplicates by the existing presentation grouping key, retaining the first
+preview. Add a bounded Recent row above the other sections, shown only when
+watch history has visible items; record Live starts separately from movie
+progress. Dependencies: none. Touches: Home, shared media tiles, catalog
+queries/state, player history, composition, tests and documentation. Skills:
+flutter-build-responsive-layout, playback-engineering, dart-add-unit-test,
+dart-run-static-analysis. Preserve hidden/adult filtering, focus/Back, catalog
+paging, movie progress and existing activation routes.
+
 WP-playlist-visibility adds playlist refresh-interval editing and group
 visibility controls. Reuse existing refresh and hidden-group storage, retain
 existing playlist intervals, and default new playlists to three days. On normal
@@ -637,6 +664,8 @@ rules, flutter analyze and flutter test; update completion evidence here.
 | WP-movie-progress-time-format | Align movie progress timestamps | Playback | WP-movie-continuity-rollout | XS | DONE: Details and Resume use the player time format; focused playback and widget tests pass and analysis is clean. Full suite: 1168 pass, four previously observed visual-baseline failures. |
 | WP-desktop-native-resume | Fix MediaKit movie resume | Playback | WP-movie-continuity-rollout | M | DONE: Delayed-HTTP Windows ARM64 probe reproduces the early-seek failure and confirms the native-start fix at 1:33:54. Analysis is clean; full suite: 1176 pass, four previously observed visual-baseline failures. Provider video and other devices remain unverified. |
 | WP-subtitle-preferences | Remember subtitle languages | Playback | None | M | DONE (2026-12-18): Autosaved automatic/preferred/last-used language policy for movies and series, late-track/session handling and keyboard/failure tests. Analysis clean; 130 focused tests pass; full suite: 1193 pass and the same four known visual-baseline failures. Native-device behavior remains unverified. |
+| WP-home-personalization | Improve Home previews and Recent | Home | None | M | DONE (2026-12-18): Add-playlist prompt, first-variant Live previews with logos/EPG, hover/focus artwork cards and persisted Recent. Focused UI/history/persistence/architecture tests pass; reviewed compact/wide Home snapshots updated. Analysis clean; full suite: 1204 pass and four remaining visual-baseline failures (Live/Details). Device validation remains pending. |
+| WP-home-recent-artwork | Extend Recent and load Home posters | Home | WP-home-personalization | M | IMPLEMENTED (2026-12-18): Paged and remembered Recent groups, three-per-type chronological Home history, series-overview aggregation, episode-start history and cancellable missing-poster resolution. Live logos moved left; reviewed Home snapshots updated. Architecture and focused tests pass; analysis clean. Full suite: 1209 pass, the same four pre-existing Live/Details visual-baseline failures remain; not marked DONE while that baseline is red. Native-device validation remains pending. |
 | WP-playback-reentrant-state | Protect playback state listeners | Playback | WP-continuity-preparation | S | DONE: Synchronous listeners can request replacement or stop without reentrant stream delivery; a superseded resume cannot seek the replacement. Windows ARM64 MediaKit probe, focused tests and analyzer passed. Full suite: 1154 passed, four known visual-baseline failures. Continuity remains incomplete. |
 | WP-continuity-preparation | Prepare gated continuity and resume | Design | WP-progress-foundation | L | DONE (2026-11-28): Default-off experimental checkpoint lifecycle and unused resume command prepared; analyzer clean, all 1092 Flutter tests pass. MediaKit attribution and native validation remain unresolved. |
 | WP-progress-foundation | Prepare inert progress checkpointing | Design | WP-playback-library-identity | M | DONE (2026-11-28): Inert sampled-playback policy, serialized sessions and atomic checkpoint store; analyzer clean and all 1079 Flutter tests pass. Player integration and natural completion remain blocked. |

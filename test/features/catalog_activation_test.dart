@@ -282,10 +282,10 @@ void main() {
         tester.getRect(find.byType(PlayerScreen)).bottom,
         lessThan(tester.getRect(row).top),
       );
-      expect(epg.calls, 1);
+      expect(epg.calls, 2);
       await tester.pump(const Duration(minutes: 1));
       await tester.pumpAndSettle();
-      expect(epg.calls, 2);
+      expect(epg.calls, 3);
       expect(tester.takeException(), isNull);
     },
   );

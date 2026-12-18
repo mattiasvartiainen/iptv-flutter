@@ -1,0 +1,709 @@
+import 'dart:async';
+
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:iptv_flutter/app/navigation/app_route.dart';
+import 'package:iptv_flutter/models/content_item.dart';
+import 'package:iptv_flutter/platform/app_environment.dart';
+import 'package:iptv_flutter/platform/platform_capabilities.dart';
+import 'package:iptv_flutter/services/catalog/catalog_query.dart';
+import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
+import 'package:iptv_flutter/services/catalog/m3u_parser.dart';
+import 'package:iptv_flutter/services/catalog/user_library_repository.dart';
+import 'package:iptv_flutter/services/epg/live_epg_repository.dart';
+import 'package:iptv_flutter/services/metadata/movie_metadata.dart';
+import 'package:iptv_flutter/services/metadata/series_metadata.dart';
+import 'package:iptv_flutter/ui/widgets/media_artwork.dart';
+import 'package:iptv_flutter/ui/widgets/media_tile.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../support/app_harness.dart';
+import '../support/catalog_fixtures.dart';
+import '../support/controlled_playback.dart';
+import '../support/visual_fixture_http.dart';
+
+const _playlist = 'test-fixture-playlist';
+const _channels = [
+  ContentItem(
+    id: 'first',
+    title: 'SVT1 SD',
+    type: ContentType.live,
+    streamUrl: 'https://example.test/first',
+    group: 'Sweden',
+    logoUrl: 'https://example.test/svt1.png',
+    metadata: {'tvg-id': 'svt1.se'},
+    catalogPlaylistId: _playlist,
+    catalogItemKey: 1,
+  ),
+  ContentItem(
+    id: 'variant',
+    title: 'SVT1 HD',
+    type: ContentType.live,
+    streamUrl: 'https://example.test/variant',
+    group: 'Sweden',
+    metadata: {'tvg-id': 'SVT1.SE'},
+    catalogPlaylistId: _playlist,
+    catalogItemKey: 2,
+    sourceIndex: 1,
+  ),
+  ContentItem(
+    id: 'blank-a',
+    title: 'Unidentified A',
+    type: ContentType.live,
+    streamUrl: 'https://example.test/a',
+    group: 'Sweden',
+    sourceIndex: 2,
+  ),
+  ContentItem(
+    id: 'blank-b',
+    title: 'Unidentified B',
+    type: ContentType.live,
+    streamUrl: 'https://example.test/b',
+    group: 'Sweden',
+    sourceIndex: 3,
+  ),
+];
+
+void main() {
+  testWidgets(
+    'Home merges the newest three per type and opens a series overview',
+    (tester) async {
+      final queries = _RecentQueries(
+        const M3uParser().parse(
+          '#EXTM3U\n${List.generate(4, (index) => '''
+#EXTINF:-1 group-title="Live",Channel $index
+https://example.invalid/live/$index.m3u8
+#EXTINF:-1 group-title="Movies",Movie $index
+https://example.invalid/movie/$index.mp4
+#EXTINF:-1 group-title="Series",Show $index S01 E01
+https://example.invalid/series/$index.mkv
+''').join()}',
+        ),
+      );
+      final media = await queries.queryItems(
+        CatalogQuery(playlistId: _playlist),
+      );
+      final series = await queries.querySeries(_playlist);
+      queries.recent = [
+        for (final item in media.items.where(
+          (item) => item.kind != CatalogItemKind.episode,
+        ))
+          RecentMediaEntry(
+            item: item,
+            watchedAt: DateTime(
+              2026,
+              1,
+              (item.kind == CatalogItemKind.live ? 1 : 5) +
+                  int.parse(item.title.split(' ').last),
+            ),
+            historyId: item.sourceIndex,
+          ),
+        for (var index = 0; index < series.items.length; index++)
+          RecentSeriesEntry(
+            series: series.items[index],
+            watchedAt: DateTime(2026, 1, 9 + index),
+            historyId: 20 + index,
+          ),
+      ];
+      final harness = await pumpIptvApp(
+        tester,
+        catalogQueryService: queries,
+        size: const Size(1440, 900),
+      );
+      final recent = harness.controllers.app.catalogView.homeRecent;
+      expect(recent.map((entry) => entry.watchedAt.day), [
+        12,
+        11,
+        10,
+        8,
+        7,
+        6,
+        4,
+        3,
+        2,
+      ]);
+      expect(recent.whereType<RecentSeriesEntry>(), hasLength(3));
+      final newest = (recent.first as RecentSeriesEntry).series;
+      await tester.tap(find.byKey(ValueKey(newest.id)).first);
+      await tester.pumpAndSettle();
+      expect(
+        harness.controllers.app.navigationController.currentRoute,
+        isA<SeriesDetailsRoute>(),
+      );
+    },
+  );
+
+  testWidgets(
+    'Recent is keyboard selectable, remembered and restored across sections',
+    (tester) async {
+      final queries = _RecentQueries();
+      final page = await queries.queryItems(
+        CatalogQuery(playlistId: _playlist),
+      );
+      queries.recent = [
+        RecentMediaEntry(
+          item: page.items.first,
+          watchedAt: DateTime(2026),
+          historyId: 1,
+        ),
+      ];
+      final harness = await pumpIptvApp(
+        tester,
+        catalogQueryService: queries,
+        size: const Size(390, 844),
+      );
+      final app = harness.controllers.app;
+      app.openLiveTv();
+      await tester.pumpAndSettle();
+      final chip = find.widgetWithText(ChoiceChip, 'Recent');
+      Focus.of(
+        tester.element(
+          find.descendant(of: chip, matching: find.text('Recent')),
+        ),
+      ).requestFocus();
+      await tester.pump();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(app.catalogView.recentGroupSelected, isTrue);
+      expect(tester.widget<ChoiceChip>(chip).selected, isTrue);
+      expect(find.text('Groups: Recent'), findsOneWidget);
+      expect(app.catalogView.items.items.map((item) => item.id), [
+        page.items.first.id,
+      ]);
+      app.openMovies();
+      await tester.pumpAndSettle();
+      expect(app.catalogView.recentGroupSelected, isFalse);
+      app.openLiveTv();
+      await tester.pumpAndSettle();
+      expect(app.catalogView.recentGroupSelected, isTrue);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(app.navigationController.currentRoute, isA<HomeRoute>());
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'Home resolves missing posters and cancels replaced artwork requests',
+    (tester) async {
+      final movies = _MovieArtwork();
+      final series = _SeriesArtwork();
+      final queries = InMemoryCatalogQueryService(
+        _playlist,
+        const M3uParser().parse(
+          movieSeriesPlaylistText.replaceFirst(
+            'group-title="Movies",Zebra Movie',
+            'tvg-logo="https://example.invalid/existing.png" group-title="Movies",Zebra Movie',
+          ),
+        ),
+      );
+      final harness = await pumpIptvApp(
+        tester,
+        catalogQueryService: queries,
+        movieMetadataRepository: movies,
+        seriesMetadataRepository: series,
+        size: const Size(1440, 2000),
+      );
+      expect(movies.requests, hasLength(2));
+      expect(series.requests, hasLength(3));
+      final old = movies.requests.first;
+      old.events.addError(StateError('Artwork unavailable'));
+      await tester.pumpAndSettle();
+      expect(
+        find.byTooltip('Could not load additional artwork.'),
+        findsOneWidget,
+      );
+      old.events.add(
+        MovieMetadataResult(
+          metadata: ContentMetadata(
+            fields: {
+              ContentMetadataField.poster:
+                  'https://example.invalid/downloaded.png',
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      MediaTile tileFor(String id) =>
+          tester.widget<MediaTile>(find.byKey(ValueKey(id)));
+      expect(
+        tileFor(old.subject.itemId).imageUrl,
+        'https://example.invalid/downloaded.png',
+      );
+      await harness.controllers.app.catalogView.bind(
+        service: queries,
+        playlistId: _playlist,
+      );
+      await tester.pumpAndSettle();
+      expect(old.cancellation.isCancelled, isTrue);
+      old.events.add(
+        MovieMetadataResult(
+          metadata: ContentMetadata(
+            fields: {
+              ContentMetadataField.poster:
+                  'https://example.invalid/obsolete.png',
+            },
+          ),
+        ),
+      );
+      final current = movies.requests.lastWhere(
+        (request) => request.subject.itemId == old.subject.itemId,
+      );
+      current.events.add(
+        MovieMetadataResult(
+          metadata: ContentMetadata(
+            fields: {
+              ContentMetadataField.poster:
+                  'https://example.invalid/current.png',
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tileFor(old.subject.itemId).imageUrl,
+        'https://example.invalid/current.png',
+      );
+      final seriesRequest = series.requests.last;
+      seriesRequest.events.add(
+        SeriesMetadataResult(
+          metadata: ContentMetadata(
+            fields: {
+              ContentMetadataField.poster:
+                  'https://example.invalid/series-poster.png',
+            },
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        tileFor(seriesRequest.subject.seriesId).imageUrl,
+        'https://example.invalid/series-poster.png',
+      );
+      await tester.pumpWidget(const SizedBox());
+      expect(
+        movies.requests.every((request) => request.cancellation.isCancelled),
+        isTrue,
+      );
+      expect(
+        series.requests.every((request) => request.cancellation.isCancelled),
+        isTrue,
+      );
+    },
+  );
+
+  testWidgets('empty Home offers a large keyboard-accessible Add playlist', (
+    tester,
+  ) async {
+    final harness = await pumpIptvApp(
+      tester,
+      loadFixturePlaylist: false,
+      size: const Size(360, 800),
+    );
+    final add = find.widgetWithText(FilledButton, 'Add playlist');
+    expect(tester.getSize(add).height, greaterThanOrEqualTo(72));
+    expect(find.text('No live channels to preview.'), findsNothing);
+    expect(find.text('Recent'), findsNothing);
+    expect(
+      Focus.of(tester.element(find.text('Add playlist'))).hasFocus,
+      isTrue,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(
+      harness.controllers.app.navigationController.currentRoute,
+      isA<PlaylistEditorRoute>(),
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(
+      harness.controllers.app.navigationController.currentRoute,
+      isA<HomeRoute>(),
+    );
+    expect(add, findsOneWidget);
+  });
+
+  testWidgets('Live previews keep the first variant, left logo and EPG', (
+    tester,
+  ) async {
+    final epg = _Epg();
+    final playback = ControlledPlayback();
+    await pumpIptvApp(
+      tester,
+      catalogQueryService: InMemoryCatalogQueryService(_playlist, _channels),
+      liveEpgRepository: epg,
+      playbackAdapter: playback,
+      size: const Size(1440, 900),
+    );
+    final tile = find.byKey(const ValueKey('first'));
+    expect(find.byKey(const ValueKey('variant')), findsNothing);
+    expect(find.text('Unidentified A'), findsOneWidget);
+    expect(find.text('Unidentified B'), findsOneWidget);
+    expect(epg.requests.single.map((item) => item.id), [
+      'first',
+      'blank-a',
+      'blank-b',
+    ]);
+    final logo = find.descendant(of: tile, matching: find.byType(MediaArtwork));
+    expect(
+      tester.getCenter(logo).dx,
+      lessThan(tester.getCenter(find.text('SVT1')).dx),
+    );
+    expect(find.textContaining('Morning news'), findsOneWidget);
+    await tester.tap(tile);
+    await tester.pumpAndSettle();
+    expect(playback.state.item?.id, 'first');
+    expect(find.text('Add playlist'), findsNothing);
+  });
+
+  testWidgets('Recent is hidden until playback and precedes Live on return', (
+    tester,
+  ) async {
+    final queries = _RecentQueries();
+    final library = _History(queries);
+    final harness = await pumpIptvApp(
+      tester,
+      catalogQueryService: queries,
+      userLibrary: library,
+      size: const Size(1440, 900),
+    );
+    expect(find.text('Recent'), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('first')));
+    await tester.pumpAndSettle();
+    expect(library.writes, 1);
+    harness.controllers.app.goBack();
+    await tester.pumpAndSettle();
+    expect(find.text('Recent'), findsOneWidget);
+    expect(
+      tester.getTopLeft(find.text('Recent')).dy,
+      lessThan(tester.getTopLeft(find.text('Live TV')).dy),
+    );
+    expect(find.byKey(const ValueKey('first')), findsNWidgets(2));
+    await tester.tap(find.byKey(const ValueKey('first')).first);
+    await tester.pumpAndSettle();
+    expect(harness.controllers.player.playbackState.value.item?.id, 'first');
+    expect(library.writes, 2);
+  });
+
+  testWidgets('compact large-text Home supports all preview rows', (
+    tester,
+  ) async {
+    final harness = await pumpIptvApp(
+      tester,
+      catalogQueryService: InMemoryCatalogQueryService(
+        _playlist,
+        const M3uParser().parse(firstGroupsPlaylistText),
+      ),
+      size: const Size(360, 800),
+      textScale: 2,
+    );
+    expect(find.byType(MediaTile), findsWidgets);
+    final seriesTile = find.byWidgetPredicate(
+      (widget) =>
+          widget is MediaTile &&
+          widget.presentation == MediaTilePresentation.artwork &&
+          widget.subtitle?.contains('episodes') == true,
+    );
+    await tester.scrollUntilVisible(
+      seriesTile,
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(seriesTile, findsOneWidget);
+    expect(tester.takeException(), isNull);
+    await harness.controllers.preferences.setUseListView(true);
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('obsolete EPG results cannot replace a refreshed preview', (
+    tester,
+  ) async {
+    final old = Completer<LiveEpgGroupResult>();
+    final epg = _Epg()..firstResult = old;
+    final queries = InMemoryCatalogQueryService(_playlist, _channels);
+    final harness = await pumpIptvApp(
+      tester,
+      catalogQueryService: queries,
+      liveEpgRepository: epg,
+      size: const Size(1440, 900),
+    );
+    await harness.controllers.app.catalogView.bind(
+      service: queries,
+      playlistId: _playlist,
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Morning news'), findsOneWidget);
+    old.complete(
+      LiveEpgGroupResult(
+        isAvailable: true,
+        schedules: {
+          'first': LiveEpgNowNext(
+            current: LiveEpgProgram(
+              title: 'Old programme',
+              startsAt: DateTime(2026, 12, 18, 7),
+              endsAt: DateTime(2026, 12, 18, 8),
+            ),
+          ),
+        },
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Old programme'), findsNothing);
+    expect(find.textContaining('Morning news'), findsOneWidget);
+  });
+
+  testWidgets('late Recent response cannot reappear after playlist unbind', (
+    tester,
+  ) async {
+    final queries = _RecentQueries();
+    final harness = await pumpIptvApp(
+      tester,
+      catalogQueryService: queries,
+      size: const Size(1440, 900),
+    );
+    final page = await queries.queryItems(CatalogQuery(playlistId: _playlist));
+    final gate = queries.nextResult = Completer<CatalogPage<RecentEntry>>();
+    final refresh = harness.controllers.app.catalogView.refreshRecent();
+    harness.controllers.app.catalogView.unbind();
+    gate.complete(
+      CatalogPage(
+        items: [
+          RecentMediaEntry(
+            item: page.items.first,
+            watchedAt: DateTime(2026),
+            historyId: 1,
+          ),
+        ],
+        offset: 0,
+        total: 1,
+      ),
+    );
+    await refresh;
+    await tester.pumpAndSettle();
+    expect(harness.controllers.app.catalogView.homeRecent, isEmpty);
+    expect(find.text('Recent'), findsNothing);
+  });
+
+  testWidgets('full-artwork information reveals on hover and keyboard focus', (
+    tester,
+  ) async {
+    installVisualFixtureHttp();
+    addTearDown(() {
+      uninstallVisualFixtureHttp();
+      PaintingBinding.instance.imageCache.clear();
+      PaintingBinding.instance.imageCache.clearLiveImages();
+    });
+    final focus = FocusNode();
+    addTearDown(focus.dispose);
+    var activated = 0;
+    await tester.pumpWidget(
+      AppEnvironment(
+        capabilities: const PlatformCapabilities(
+          primaryInput: PrimaryInput.pointer,
+          hasHardwareBack: false,
+          supportsHover: true,
+        ),
+        child: MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 220,
+                height: 330,
+                child: MediaTile(
+                  title: 'Movie title',
+                  subtitle: 'Movie group',
+                  imageUrl: 'https://example.invalid/portrait.png',
+                  focusNode: focus,
+                  presentation: MediaTilePresentation.artwork,
+                  onActivate: () => activated++,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    final loaded = find.byWidgetPredicate(
+      (widget) => widget is RawImage && widget.image != null,
+    );
+    for (
+      var attempt = 0;
+      attempt < 100 && loaded.evaluate().isEmpty;
+      attempt++
+    ) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump(const Duration(milliseconds: 20));
+    }
+    expect(loaded, findsOneWidget);
+    final opacity = find.byType(AnimatedOpacity);
+    expect(tester.widget<AnimatedOpacity>(opacity).opacity, 0);
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    await mouse.addPointer(location: Offset.zero);
+    addTearDown(mouse.removePointer);
+    await mouse.moveTo(tester.getCenter(find.byType(MediaTile)));
+    await tester.pumpAndSettle();
+    expect(tester.widget<AnimatedOpacity>(opacity).opacity, 1);
+    await mouse.moveTo(Offset.zero);
+    await tester.pumpAndSettle();
+    expect(tester.widget<AnimatedOpacity>(opacity).opacity, 0);
+    focus.requestFocus();
+    await tester.pumpAndSettle();
+    expect(tester.widget<AnimatedOpacity>(opacity).opacity, 1);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    expect(activated, 1);
+    final art = tester.widget<MediaArtwork>(find.byType(MediaArtwork));
+    expect(art.fit, BoxFit.cover);
+    expect(tester.getSize(find.byType(MediaArtwork)).height, greaterThan(300));
+  });
+}
+
+class _Epg implements LiveEpgRepository {
+  final requests = <List<CatalogItemSummary>>[];
+  Completer<LiveEpgGroupResult>? firstResult;
+
+  @override
+  Future<LiveEpgGroupResult> loadNowNext(
+    List<CatalogItemSummary> channels,
+  ) async {
+    requests.add(channels);
+    if (requests.length == 1 && firstResult != null) {
+      return firstResult!.future;
+    }
+    return LiveEpgGroupResult(
+      isAvailable: true,
+      schedules: {
+        channels.first.id: LiveEpgNowNext(
+          current: LiveEpgProgram(
+            title: 'Morning news',
+            startsAt: DateTime(2026, 12, 18, 8),
+            endsAt: DateTime(2026, 12, 18, 9),
+          ),
+        ),
+      },
+    );
+  }
+}
+
+class _RecentQueries extends InMemoryCatalogQueryService
+    implements RecentCatalog {
+  _RecentQueries([List<ContentItem> items = _channels])
+    : super(_playlist, items);
+  List<RecentEntry> recent = [];
+  Completer<CatalogPage<RecentEntry>>? nextResult;
+
+  @override
+  Future<CatalogPage<RecentEntry>> recentPage(
+    String playlistId, {
+    required CatalogGroupKind kind,
+    String profileId = 'default',
+    int offset = 0,
+    int limit = kCatalogPageSize,
+  }) async {
+    final result = nextResult;
+    nextResult = null;
+    if (result != null) return result.future;
+    final matching =
+        recent
+            .where(
+              (entry) => switch (entry) {
+                RecentSeriesEntry() => kind == CatalogGroupKind.series,
+                RecentMediaEntry(:final item) =>
+                  (kind == CatalogGroupKind.live &&
+                          item.kind == CatalogItemKind.live) ||
+                      (kind == CatalogGroupKind.movie &&
+                          item.kind == CatalogItemKind.movie),
+              },
+            )
+            .toList()
+          ..sort((a, b) => b.watchedAt.compareTo(a.watchedAt));
+    return CatalogPage(
+      items: matching.skip(offset).take(limit).toList(),
+      offset: offset,
+      total: matching.length,
+    );
+  }
+}
+
+class _MovieArtwork implements MovieMetadataRepository {
+  final requests =
+      <
+        ({
+          MovieMetadataSubject subject,
+          MetadataCancellation cancellation,
+          StreamController<MovieMetadataResult> events,
+        })
+      >[];
+
+  @override
+  Stream<MovieMetadataResult> resolve(
+    MovieMetadataSubject subject, {
+    required MetadataCancellation cancellation,
+    bool forceRefresh = false,
+  }) {
+    final events = StreamController<MovieMetadataResult>.broadcast(sync: true);
+    addTearDown(events.close);
+    requests.add((
+      subject: subject,
+      cancellation: cancellation,
+      events: events,
+    ));
+    return events.stream;
+  }
+}
+
+class _SeriesArtwork implements SeriesMetadataRepository {
+  final requests =
+      <
+        ({
+          SeriesMetadataSubject subject,
+          MetadataCancellation cancellation,
+          StreamController<SeriesMetadataResult> events,
+        })
+      >[];
+
+  @override
+  Stream<SeriesMetadataResult> resolve(
+    SeriesMetadataSubject subject, {
+    required MetadataCancellation cancellation,
+    bool forceRefresh = false,
+  }) {
+    final events = StreamController<SeriesMetadataResult>.broadcast(sync: true);
+    addTearDown(events.close);
+    requests.add((
+      subject: subject,
+      cancellation: cancellation,
+      events: events,
+    ));
+    return events.stream;
+  }
+}
+
+class _History extends Fake implements UserLibraryRepository {
+  _History(this.queries);
+  final _RecentQueries queries;
+  int writes = 0;
+
+  @override
+  Future<void> recordWatchHistory({
+    required String playlistId,
+    required int itemKey,
+    required bool completed,
+    int? positionMs,
+    int? durationMs,
+    String profileId = 'default',
+  }) async {
+    writes++;
+    final page = await queries.queryItems(CatalogQuery(playlistId: playlistId));
+    queries.recent = [
+      RecentMediaEntry(
+        item: page.items.firstWhere((item) => item.itemKey == itemKey),
+        watchedAt: DateTime.now(),
+        historyId: writes,
+      ),
+    ];
+  }
+}

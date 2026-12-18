@@ -28,6 +28,35 @@ enum CatalogItemKind {
 
 enum CatalogGroupKind { live, movie, series }
 
+/// A dated history projection for a media item or a series overview.
+@immutable
+sealed class RecentEntry {
+  const RecentEntry({required this.watchedAt, required this.historyId});
+
+  final DateTime watchedAt;
+  final int historyId;
+}
+
+final class RecentMediaEntry extends RecentEntry {
+  const RecentMediaEntry({
+    required this.item,
+    required super.watchedAt,
+    required super.historyId,
+  });
+
+  final CatalogItemSummary item;
+}
+
+final class RecentSeriesEntry extends RecentEntry {
+  const RecentSeriesEntry({
+    required this.series,
+    required super.watchedAt,
+    required super.historyId,
+  });
+
+  final SeriesSummary series;
+}
+
 enum CatalogSort {
   /// Alphabetical by `sort_title`.
   title,

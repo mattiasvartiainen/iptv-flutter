@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/app/navigation/app_route.dart';
+import 'package:iptv_flutter/features/details/details_screen.dart';
 import 'package:iptv_flutter/features/details/movie_details_controller.dart';
 import 'package:iptv_flutter/models/content_item.dart';
 import 'package:iptv_flutter/services/metadata/movie_metadata.dart';
@@ -65,7 +66,7 @@ void main() {
         expect(tester.widget<ElevatedButton>(play).onPressed, isNotNull);
         expect(tester.widget<ElevatedButton>(play).focusNode!.hasFocus, isTrue);
         final before = tester.widget<ElevatedButton>(play).focusNode;
-        repository.requests.single.add(enriched());
+        repository.requests.last.add(enriched());
         await tester.pumpAndSettle();
         expect(find.text('120 min'), findsOneWidget);
         expect(find.text('8.2/10 (Xtream)'), findsOneWidget);
@@ -126,7 +127,11 @@ void main() {
       );
       harness.controllers.app.openDetails(item);
       await tester.pumpAndSettle();
-      final artwork = find.byType(MediaArtwork, skipOffstage: false);
+      final artwork = find.descendant(
+        of: find.byType(DetailsScreen, skipOffstage: false),
+        matching: find.byType(MediaArtwork, skipOffstage: false),
+        skipOffstage: false,
+      );
       expect(tester.widget<MediaArtwork>(artwork).imageUrl, item.logoUrl);
       final play = find.byWidgetPredicate(
         (widget) => widget is ElevatedButton,
@@ -222,7 +227,7 @@ void main() {
     );
     harness.controllers.app.openDetails(movie);
     await tester.pumpAndSettle();
-    repository.requests.single.add(
+    repository.requests.last.add(
       const MovieMetadataResult(failure: MetadataFailure.network),
     );
     await tester.pumpAndSettle();
@@ -252,16 +257,17 @@ void main() {
       size: const Size(1440, 900),
       movieMetadataRepository: repository,
     );
+    final homeRequests = repository.requests.length;
     harness.controllers.app.openDetails(movie);
     await tester.pumpAndSettle();
     final opening = harness.controllers.player.openPlayer(movie);
     await tester.pumpAndSettle();
     await opening;
-    expect(repository.cancellations.first.isCancelled, isTrue);
-    repository.requests.first.add(enriched());
+    expect(repository.cancellations[homeRequests].isCancelled, isTrue);
+    repository.requests[homeRequests].add(enriched());
     harness.controllers.app.goBack();
     await tester.pumpAndSettle();
-    expect(repository.requests, hasLength(2));
+    expect(repository.requests, hasLength(homeRequests + 2));
     expect(find.text('120 min'), findsNothing);
     repository.requests.last.add(enriched());
     await tester.pumpAndSettle();
@@ -293,7 +299,7 @@ void main() {
       harness.controllers.app.navigationController.currentRoute,
       isA<CatalogRoute>(),
     );
-    expect(repository.cancellations.single.isCancelled, isTrue);
+    expect(repository.cancellations.last.isCancelled, isTrue);
     expect(find.text('Northbound'), findsOneWidget);
   });
 

@@ -16,7 +16,8 @@ class SqliteCatalogQueryService
     implements
         CatalogQueryService,
         StableCatalogItemLookup,
-        MovieContinuityCatalog {
+        MovieContinuityCatalog,
+        RecentCatalog {
   SqliteCatalogQueryService({
     required DatabaseAdapter databaseAdapter,
     required CatalogSearchIndexer searchIndexer,
@@ -27,6 +28,108 @@ class SqliteCatalogQueryService
   final DatabaseAdapter _databaseAdapter;
   final CatalogSearchIndexer _searchIndexer;
   final AppTelemetry telemetry;
+
+  @override
+  Future<CatalogPage<RecentEntry>> recentPage(
+    String playlistId, {
+    required CatalogGroupKind kind,
+    String profileId = 'default',
+    int offset = 0,
+    int limit = kCatalogPageSize,
+  }) => telemetry.measure('db.query.recent', () async {
+    final db = await _databaseAdapter.database;
+    final isSeries = kind == CatalogGroupKind.series;
+    final args = <Object?>[
+      playlistId,
+      profileId,
+      profileId,
+      _groupKindValue(kind),
+    ];
+    final groupFilter = _excludesMarkers(
+      'g.title',
+      AutomaticContentPolicy.groupMarkers,
+      args,
+    );
+    final titleFilter = _excludesMarkers(
+      'm.title',
+      AutomaticContentPolicy.titleMarkers,
+      args,
+    );
+    final filters = <String>[groupFilter, titleFilter];
+    if (isSeries) {
+      filters.add(
+        _excludesMarkers('s.title', AutomaticContentPolicy.titleMarkers, args),
+      );
+      final markedEpisodes = AutomaticContentPolicy.titleMarkers
+          .map((marker) {
+            args.add(marker);
+            return 'instr(lower(i.title), ?) > 0';
+          })
+          .join(' OR ');
+      filters.add(
+        'NOT EXISTS (SELECT 1 FROM items i '
+        'WHERE i.playlist_id = s.playlist_id AND i.series_key = s.series_key '
+        'AND ($markedEpisodes))',
+      );
+    }
+    final columns = isSeries
+        ? 's.series_key, s.title, s.sort_title, s.artwork_url, '
+              's.season_count, s.episode_count, s.group_id'
+        : catalogItemSummaryColumns;
+    final seriesJoin = isSeries
+        ? 'JOIN series_v8 s ON s.playlist_id = m.playlist_id '
+              'AND s.series_key = m.series_key '
+        : '';
+    final partition = isSeries ? 's.series_key' : 'm.id';
+    final cte =
+        'WITH ranked AS (SELECT $columns, w.watched_at, w.id AS history_id, '
+        'ROW_NUMBER() OVER (PARTITION BY $partition '
+        'ORDER BY w.watched_at DESC, w.id DESC) AS recent_rank '
+        'FROM watch_history_v8 w '
+        'JOIN items m ON m.playlist_id = w.playlist_id AND m.item_key = w.item_key '
+        '$seriesJoin'
+        'JOIN groups g ON g.id = ${isSeries ? 's' : 'm'}.group_id '
+        'WHERE w.playlist_id = ? AND w.profile_id = ? '
+        'AND NOT EXISTS (SELECT 1 FROM hidden_groups_v8 h '
+        'WHERE h.playlist_id = m.playlist_id AND h.kind = g.kind '
+        'AND h.group_title = g.title AND h.profile_id = ?) '
+        'AND m.kind = ? AND ${filters.join(' AND ')}), '
+        'recent AS (SELECT * FROM ranked WHERE recent_rank = 1) ';
+    final counts = await db.rawQuery(
+      '${cte}SELECT COUNT(*) AS total FROM recent',
+      args,
+    );
+    final total = (counts.single['total']! as num).toInt();
+    final rows = await db.rawQuery(
+      '${cte}SELECT * FROM recent ORDER BY watched_at DESC, history_id DESC '
+      'LIMIT ? OFFSET ?',
+      [...args, limit, offset],
+    );
+    return CatalogPage(
+      items: rows
+          .map<RecentEntry>((row) {
+            final watchedAt = DateTime.fromMillisecondsSinceEpoch(
+              (row['watched_at']! as num).toInt(),
+              isUtc: true,
+            );
+            final historyId = (row['history_id']! as num).toInt();
+            return isSeries
+                ? RecentSeriesEntry(
+                    series: SeriesSummary.fromRow(row),
+                    watchedAt: watchedAt,
+                    historyId: historyId,
+                  )
+                : RecentMediaEntry(
+                    item: CatalogItemSummary.fromRow(row),
+                    watchedAt: watchedAt,
+                    historyId: historyId,
+                  );
+          })
+          .toList(growable: false),
+      offset: offset,
+      total: total,
+    );
+  });
 
   @override
   Future<CatalogPage<CatalogItemSummary>> queryItems(CatalogQuery query) =>
@@ -726,6 +829,7 @@ WHERE g.id = ? AND g.playlist_id = ? AND h.profile_id = ? LIMIT 1
     catalogPlaylistId: row['playlist_id']! as String,
     catalogItemKey: row['item_key']! as int,
     isMovie: row['kind'] == 2,
+    isEpisode: row['kind'] == 3,
   );
 
   Future<int> _countRows(

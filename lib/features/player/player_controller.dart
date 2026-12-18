@@ -34,6 +34,7 @@ class PlayerController extends ChangeNotifier {
     this.favorites,
     this.userLibrary,
     this.onFavoriteChanged,
+    this.onHistoryChanged,
     this.progressCoordinator,
     this.preferences,
     Duration Function()? progressElapsed,
@@ -84,6 +85,9 @@ class PlayerController extends ChangeNotifier {
   LibraryIdentity? _libraryIdentity;
   LibraryIdentity? get libraryIdentity => _libraryIdentity;
   final void Function(String playlistId)? onFavoriteChanged;
+  final void Function(String playlistId)? onHistoryChanged;
+  bool _startHistoryRecorded = false;
+  Future<void> _historyTail = Future<void>.value();
   bool? _favorite;
   bool _favoriteBusy = false;
   bool _favoriteLoading = false;
@@ -184,6 +188,7 @@ class PlayerController extends ChangeNotifier {
     if (_disposed) return;
     _finishProgress();
     final generation = ++_playbackLoadGeneration;
+    _startHistoryRecorded = false;
     _subtitles = null;
     _subtitleLoadReady = false;
     _subtitleManuallySelected = false;
@@ -684,8 +689,11 @@ class PlayerController extends ChangeNotifier {
 
   void _handlePlaybackState(PlaybackState state) {
     if (_disposed) return;
+    final generation = _playbackLoadGeneration;
     _playbackState.value = state;
+    if (_disposed || generation != _playbackLoadGeneration) return;
     _applySubtitles(state);
+    _recordStartHistory(state);
     final progress = _progress;
     if (progress != null &&
         state.item?.catalogPlaylistId == progress.identity.playlistId &&
@@ -721,6 +729,53 @@ class PlayerController extends ChangeNotifier {
         },
       ),
     );
+  }
+
+  void _recordStartHistory(PlaybackState state) {
+    final library = userLibrary;
+    final identity = _libraryIdentity;
+    final item = state.item;
+    if (_startHistoryRecorded ||
+        library == null ||
+        identity == null ||
+        item == null ||
+        (item.type != ContentType.live && !item.isEpisode) ||
+        state.status != PlaybackStatus.playing ||
+        state.isBuffering ||
+        state.item?.catalogPlaylistId != identity.playlistId ||
+        state.item?.catalogItemKey != identity.itemKey) {
+      return;
+    }
+    _startHistoryRecorded = true;
+    final generation = _playbackLoadGeneration;
+    final event = item.type == ContentType.live
+        ? 'live_history_save_failed'
+        : 'series_history_save_failed';
+    _historyTail = _historyTail.then((_) async {
+      try {
+        await library.recordWatchHistory(
+          playlistId: identity.playlistId,
+          profileId: identity.profileId,
+          itemKey: identity.itemKey,
+          completed: false,
+        );
+        if (!_disposed) onHistoryChanged?.call(identity.playlistId);
+      } catch (error, stack) {
+        if (!_disposed && generation == _playbackLoadGeneration) {
+          _controlFailure(
+            event,
+            'Could not save this ${item.type == ContentType.live ? 'channel' : 'episode'} to Recent. Reopen it to try again.',
+            error,
+            stack,
+          );
+        } else {
+          _logger.error(
+            event,
+            context: {'errorType': error.runtimeType.toString()},
+          );
+        }
+      }
+    });
   }
 
   void _checkpointProgress() {
@@ -879,7 +934,11 @@ class PlayerController extends ChangeNotifier {
     try {
       await _statesSubscription.cancel();
     } finally {
-      await disposal;
+      try {
+        await disposal;
+      } finally {
+        await _historyTail;
+      }
     }
   }
 }

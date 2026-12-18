@@ -77,6 +77,24 @@ powershell -ExecutionPolicy Bypass -File tool/bootstrap-platforms.ps1
 powershell -ExecutionPolicy Bypass -File tool/build-windows.ps1
 ```
 
+### Home
+
+Without a saved playlist, Home offers a large **Add playlist** button.
+After setup, it previews the first safe groups from Live TV, Movies and Series.
+Live cards show the logo on the left, channel name on the right and available Now/Next
+programme information; duplicate channel IDs appear once per preview group.
+Movie and series artwork fills each card, with information revealed on hover
+or keyboard/remote focus (always visible on touch-only devices). Missing posters
+are requested from supported provider metadata services and reuse their caches.
+Some playlists or providers do not supply artwork.
+
+**Recent** appears above these sections after viewing begins, combining up to
+three Live channels, three movies and three series, newest watched first.
+Each catalog section also has a paged Recent group. Live and episode playback
+starts are remembered across restarts, alongside existing movie history.
+Each recent series opens its overview; episode progress/resume is unchanged.
+Hidden groups and automatically filtered adult labels are excluded.
+
 ### Movie continuity
 
 After 30 seconds of playback, movies appear in Continue Watching below

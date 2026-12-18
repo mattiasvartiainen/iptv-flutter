@@ -18,6 +18,7 @@ class ContentItem {
     this.catalogPlaylistId,
     this.catalogItemKey,
     this.isMovie = false,
+    this.isEpisode = false,
   });
 
   final String id;
@@ -33,4 +34,5 @@ class ContentItem {
   final String? catalogPlaylistId;
   final int? catalogItemKey;
   final bool isMovie;
+  final bool isEpisode;
 }

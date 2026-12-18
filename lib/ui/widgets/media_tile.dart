@@ -5,7 +5,7 @@ import '../../platform/app_environment.dart';
 import '../theme/app_tokens.dart';
 import 'media_artwork.dart';
 
-enum MediaTilePresentation { standard, poster }
+enum MediaTilePresentation { standard, poster, artwork, livePreview }
 
 class MediaTile extends StatefulWidget {
   const MediaTile({
@@ -170,8 +170,16 @@ class _MediaTileState extends State<MediaTile>
                     ),
                   ),
                   child: Padding(
-                    padding: const EdgeInsets.all(AppTokens.compactCardPadding),
-                    child: widget.listView
+                    padding: EdgeInsets.all(
+                      widget.presentation == MediaTilePresentation.artwork &&
+                              !widget.listView
+                          ? AppTokens.focusRingWidth * remoteScale
+                          : AppTokens.compactCardPadding,
+                    ),
+                    child:
+                        widget.listView &&
+                            widget.presentation !=
+                                MediaTilePresentation.livePreview
                         ? Row(
                             children: [
                               if (widget.showListArtwork || widget.episodeRow)
@@ -218,6 +226,65 @@ class _MediaTileState extends State<MediaTile>
                                   ],
                                 ),
                               ),
+                            ],
+                          )
+                        : widget.presentation == MediaTilePresentation.artwork
+                        ? _ArtworkPreview(
+                            title: widget.title,
+                            subtitle: subtitle,
+                            imageUrl: imageUrl,
+                            icon: widget.icon,
+                            showInfo:
+                                !(AppEnvironment.maybeOf(
+                                      context,
+                                    )?.supportsHover ??
+                                    false) ||
+                                _focused ||
+                                imageUrl == null ||
+                                imageUrl.isEmpty,
+                          )
+                        : widget.presentation ==
+                              MediaTilePresentation.livePreview
+                        ? Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Row(
+                                children: [
+                                  SizedBox(
+                                    width: 48,
+                                    height: 48,
+                                    child: MediaArtwork(
+                                      imageUrl: imageUrl,
+                                      fallbackIcon:
+                                          widget.icon ?? Icons.live_tv,
+                                      decodeWidth: 96,
+                                      decodeHeight: 96,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: Text(
+                                      widget.title,
+                                      maxLines: 2,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: theme.textTheme.titleMedium,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              if (subtitle != null && subtitle.isNotEmpty) ...[
+                                const SizedBox(height: 12),
+                                Expanded(
+                                  child: Text(
+                                    subtitle,
+                                    maxLines: 4,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.bodySmall?.copyWith(
+                                      color: theme.colorScheme.onSurfaceVariant,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ],
                           )
                         : widget.presentation == MediaTilePresentation.poster
@@ -358,4 +425,97 @@ class _MediaTileState extends State<MediaTile>
       ),
     );
   }
+}
+
+class _ArtworkPreview extends StatefulWidget {
+  const _ArtworkPreview({
+    required this.title,
+    required this.subtitle,
+    required this.imageUrl,
+    required this.icon,
+    required this.showInfo,
+  });
+
+  final String title;
+  final String? subtitle;
+  final String? imageUrl;
+  final IconData? icon;
+  final bool showInfo;
+
+  @override
+  State<_ArtworkPreview> createState() => _ArtworkPreviewState();
+}
+
+class _ArtworkPreviewState extends State<_ArtworkPreview> {
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) => MouseRegion(
+    onEnter: (_) => setState(() => _hovered = true),
+    onExit: (_) => setState(() => _hovered = false),
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(
+        AppTokens.cardRadius - AppTokens.focusRingWidth,
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          MediaArtwork(
+            imageUrl: widget.imageUrl,
+            fit: BoxFit.cover,
+            fallbackIcon: widget.icon ?? Icons.movie_outlined,
+            decodeWidth: 320,
+            decodeHeight: 480,
+            resizePolicy: ResizeImagePolicy.fit,
+          ),
+          Align(
+            alignment: Alignment.bottomCenter,
+            child: AnimatedOpacity(
+              opacity: widget.showInfo || _hovered ? 1 : 0,
+              duration: MediaQuery.disableAnimationsOf(context)
+                  ? Duration.zero
+                  : AppTokens.focusDuration,
+              child: Container(
+                width: double.infinity,
+                padding: const EdgeInsets.fromLTRB(12, 32, 12, 12),
+                decoration: const BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [Colors.transparent, Colors.black87],
+                  ),
+                ),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: Theme.of(
+                        context,
+                      ).textTheme.titleMedium?.copyWith(color: Colors.white),
+                    ),
+                    if (widget.subtitle != null &&
+                        widget.subtitle!.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        widget.subtitle!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(
+                          context,
+                        ).textTheme.bodySmall?.copyWith(color: Colors.white),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    ),
+  );
 }

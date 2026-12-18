@@ -165,6 +165,24 @@ Item sort preferences remain separate from group ordering. Home shows
 the selected group name; its Live preview follows playlist item order, while
 movie and series previews remain alphabetical.
 
+With no saved playlists, Home instead offers Add playlist using the existing
+editor. Home collapses equal Live grouping keys in presentation, keeping the
+first preview, with logos and bounded EPG requests through `LiveEpgRepository`.
+Movie/series previews use full-card artwork with hover/focus metadata; missing
+posters resolve through the injected metadata repositories, reusing their
+caches and cancelling requests on replacement/disposal. Requests are limited
+to instantiated preview cards. Live logos appear to the left of channel names.
+The optional `RecentCatalog` query capability provides dated, paged history,
+filtered by playlist/profile, hidden groups and automatic adult-label policy.
+`CatalogViewState` merges up to three entries of each type for Home and rejects
+obsolete refreshes. Recent groups retain chronological ordering and remembered
+selection in Live, Movies and Series. Series history aggregates by series key,
+opening the overview; Live query pages remain raw and collapse in presentation.
+Successful Live and episode starts record history once per player session
+through `UserLibraryRepository`; this does not enable episode progress/resume
+or change movie Continue Watching. Recent appears above the other previews
+only when it has visible items.
+
 The [Xtream and metadata plan](xtream-and-metadata-implementation-plan.md#9-details-and-interaction)
 defines the requested flows. Movie and Series details and direct Live
 activation are implemented:

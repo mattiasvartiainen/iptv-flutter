@@ -408,6 +408,15 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
     return ListenableBuilder(
       listenable: view,
       builder: (context, _) {
+        if (view.recentGroupSelected) {
+          return const Tooltip(
+            message: 'Recent: newest watched first',
+            child: Padding(
+              padding: EdgeInsets.all(12),
+              child: Icon(Icons.history),
+            ),
+          );
+        }
         final alphabetical = view.sortFor(kind) == CatalogSort.title;
         final label = alphabetical ? 'Alphabetical (A-Z)' : 'Playlist order';
         final nextSort = alphabetical

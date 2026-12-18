@@ -160,7 +160,9 @@ class _ContentGrid extends StatelessWidget {
                           preserveFocusedItemOnLayoutChange: true,
                           collection: collection,
                           emptyMessage:
-                              controller.catalogView.continueWatchingSelected
+                              controller.catalogView.recentGroupSelected
+                              ? 'Nothing watched in this section yet.'
+                              : controller.catalogView.continueWatchingSelected
                               ? 'No movies in progress.'
                               : controller.catalogView.favoriteGroupSelected
                               ? 'No favourites in this section yet.'
@@ -257,7 +259,9 @@ class _SeriesGrid extends StatelessWidget {
                       resetScrollOnLoad: true,
                       preserveFocusedItemOnLayoutChange: true,
                       collection: collection,
-                      emptyMessage: controller.catalogView.favoriteGroupSelected
+                      emptyMessage: controller.catalogView.recentGroupSelected
+                          ? 'No series watched yet.'
+                          : controller.catalogView.favoriteGroupSelected
                           ? 'No favourites in this section yet.'
                           : controller.catalogView.awaitingGroupSelection
                           ? 'No automatically selected group. Choose a group to browse.'

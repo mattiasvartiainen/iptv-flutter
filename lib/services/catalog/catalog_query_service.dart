@@ -107,6 +107,17 @@ abstract interface class MovieContinuityCatalog {
   });
 }
 
+/// Provides dated, paged history, excluding hidden and marked-adult content.
+abstract interface class RecentCatalog {
+  Future<CatalogPage<RecentEntry>> recentPage(
+    String playlistId, {
+    required CatalogGroupKind kind,
+    String profileId = 'default',
+    int offset = 0,
+    int limit = kCatalogPageSize,
+  });
+}
+
 /// Converts free text into a safe FTS5 prefix expression.
 ///
 /// User input reaches `MATCH` directly, so every token is quoted to neutralise

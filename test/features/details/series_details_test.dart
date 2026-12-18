@@ -353,7 +353,7 @@ void main() {
       await tester.pumpAndSettle();
       final seasonFocus = Focus.of(tester.element(find.text('Season 1')));
       expect(seasonFocus.hasFocus, isTrue);
-      repository.streams.single.add(
+      repository.streams.last.add(
         SeriesMetadataResult(
           metadata: ContentMetadata(
             fields: {
@@ -405,7 +405,7 @@ void main() {
         harness.controllers.app.navigationController.currentRoute,
         isA<SeriesRoute>(),
       );
-      expect(repository.tokens.single.isCancelled, isTrue);
+      expect(repository.tokens.last.isCancelled, isTrue);
     },
   );
   testWidgets('metadata errors/retry do not prevent season/episode browsing', (
@@ -430,7 +430,7 @@ void main() {
       )).items.single,
     );
     await tester.pumpAndSettle();
-    repository.streams.single.add(
+    repository.streams.last.add(
       const SeriesMetadataResult(failure: MetadataFailure.network),
     );
     await tester.pumpAndSettle();

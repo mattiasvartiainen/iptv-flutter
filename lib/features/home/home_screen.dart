@@ -1,12 +1,19 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/navigation/app_route.dart';
 import '../../services/catalog/catalog_query.dart';
+import '../../services/epg/live_epg_repository.dart';
+import '../../services/playback/playback_labels.dart';
 import '../../ui/catalog_item_kind_presentation.dart';
 import '../../ui/theme/app_tokens.dart';
 import '../../ui/widgets/app_scope.dart';
 import '../../ui/widgets/app_shell_scaffold.dart';
 import '../../ui/widgets/media_tile.dart';
+import '../catalog/widgets/live_channel_grouping.dart';
+import 'widgets/home_artwork.dart';
 
 class HomeScreen extends StatelessWidget {
   const HomeScreen({super.key});
@@ -15,24 +22,36 @@ class HomeScreen extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AppScope.appControllerOf(context);
     final preferences = AppScope.preferencesControllerOf(context);
-    final isHomeRoute =
-        AppScope.navigationControllerOf(context).currentRoute is HomeRoute;
+    final playlists = AppScope.playlistsControllerOf(context);
+    final navigation = AppScope.navigationControllerOf(context);
 
     return AppShellScaffold(
       child: ListenableBuilder(
-        listenable: Listenable.merge([c.catalogView, preferences]),
+        listenable: Listenable.merge([c.catalogView, preferences, playlists]),
         builder: (context, _) {
+          final isHomeRoute = navigation.currentRoute is HomeRoute;
+          if (playlists.playlists.isEmpty && !c.catalogView.hasContent) {
+            return _AddPlaylistPrompt(
+              autofocus: isHomeRoute,
+              onAdd: () => navigation.push(const PlaylistEditorRoute()),
+            );
+          }
+          final focusRecent =
+              isHomeRoute && c.catalogView.homeRecent.isNotEmpty;
           final focusLive =
               isHomeRoute &&
+              !focusRecent &&
               preferences.showHomeLiveTv &&
               c.catalogView.homeLive.isNotEmpty;
           final focusMovies =
               isHomeRoute &&
+              !focusRecent &&
               !focusLive &&
               preferences.showHomeMovies &&
               c.catalogView.homeMovies.isNotEmpty;
           final focusSeries =
               isHomeRoute &&
+              !focusRecent &&
               !focusLive &&
               !focusMovies &&
               preferences.showHomeSeries &&
@@ -43,6 +62,20 @@ class HomeScreen extends StatelessWidget {
                 MediaQuery.sizeOf(context).width,
               ),
               children: [
+                if (c.catalogView.homeRecent.isNotEmpty) ...[
+                  const _SectionHeader(title: 'Recent'),
+                  _RecentStrip(
+                    entries: c.catalogView.homeRecent,
+                    revision: c.catalogView.bindingGeneration,
+                    autofocusFirst: focusRecent,
+                  ),
+                  const SizedBox(height: AppTokens.sectionGap),
+                ],
+                if (c.catalogView.homeRecentFailed)
+                  TextButton(
+                    onPressed: c.catalogView.refreshRecent,
+                    child: const Text('Could not load Recent. Retry'),
+                  ),
                 if (preferences.showHomeLiveTv) ...[
                   _SectionHeader(
                     title: 'Live TV',
@@ -52,6 +85,7 @@ class HomeScreen extends StatelessWidget {
                   ),
                   _ContentStrip(
                     items: c.catalogView.homeLive,
+                    revision: c.catalogView.bindingGeneration,
                     emptyText: 'No live channels to preview.',
                     onTap: (item) => AppScope.activateSummary(context, item),
                     autofocusFirst: focusLive,
@@ -67,6 +101,7 @@ class HomeScreen extends StatelessWidget {
                   ),
                   _ContentStrip(
                     items: c.catalogView.homeMovies,
+                    revision: c.catalogView.bindingGeneration,
                     emptyText: 'No movies to preview.',
                     onTap: (item) => AppScope.activateSummary(context, item),
                     autofocusFirst: focusMovies,
@@ -87,7 +122,8 @@ class HomeScreen extends StatelessWidget {
                 ],
                 if (!preferences.showHomeLiveTv &&
                     !preferences.showHomeMovies &&
-                    !preferences.showHomeSeries)
+                    !preferences.showHomeSeries &&
+                    c.catalogView.homeRecent.isEmpty)
                   const _EmptyTile(
                     text:
                         'All Home sections are hidden by settings. Re-enable them in storage settings.',
@@ -105,14 +141,14 @@ class _SectionHeader extends StatelessWidget {
   const _SectionHeader({
     required this.title,
     this.group,
-    required this.actionLabel,
-    required this.onAction,
+    this.actionLabel = 'See all',
+    this.onAction,
   });
 
   final String title;
   final String? group;
   final String actionLabel;
-  final VoidCallback onAction;
+  final VoidCallback? onAction;
 
   @override
   Widget build(BuildContext context) {
@@ -134,29 +170,125 @@ class _SectionHeader extends StatelessWidget {
             ],
           ),
         ),
-        TextButton(onPressed: onAction, child: Text(actionLabel)),
+        if (onAction != null)
+          TextButton(onPressed: onAction, child: Text(actionLabel)),
       ],
     );
   }
 }
 
-class _ContentStrip extends StatelessWidget {
+class _ContentStrip extends StatefulWidget {
   const _ContentStrip({
     required this.items,
     required this.emptyText,
     required this.onTap,
     required this.autofocusFirst,
+    required this.revision,
   });
 
   final List<CatalogItemSummary> items;
   final String emptyText;
   final ValueChanged<CatalogItemSummary> onTap;
   final bool autofocusFirst;
+  final int revision;
+
+  @override
+  State<_ContentStrip> createState() => _ContentStripState();
+}
+
+class _ContentStripState extends State<_ContentStrip> {
+  LiveEpgRepository? _repository;
+  LiveEpgGroupResult? _epg;
+  bool _epgFailed = false;
+  int _generation = 0;
+  Timer? _timer;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final repository = AppScope.liveEpgRepositoryOf(context);
+    if (_repository != repository) {
+      _repository = repository;
+      _requestEpg();
+    }
+  }
+
+  @override
+  void didUpdateWidget(covariant _ContentStrip oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.revision != widget.revision ||
+        !listEquals(oldWidget.items, widget.items)) {
+      _requestEpg();
+    }
+  }
+
+  void _requestEpg() {
+    final generation = ++_generation;
+    _timer?.cancel();
+    _epg = null;
+    _epgFailed = false;
+    final repository = _repository;
+    final channels = _firstChannels(
+      widget.items,
+    ).where((item) => item.kind == CatalogItemKind.live).toList();
+    if (repository == null || channels.isEmpty) return;
+    unawaited(_loadEpg(repository, channels, generation));
+    _timer = Timer.periodic(const Duration(minutes: 1), (_) {
+      if (ModalRoute.of(context)?.isCurrent == true) {
+        unawaited(_loadEpg(repository, channels, generation));
+      }
+    });
+  }
+
+  Future<void> _loadEpg(
+    LiveEpgRepository repository,
+    List<CatalogItemSummary> channels,
+    int generation,
+  ) async {
+    try {
+      final result = await repository.loadNowNext(channels);
+      if (!mounted || generation != _generation) return;
+      setState(() {
+        _epg = result;
+        _epgFailed = result.hasFailures;
+      });
+    } on Exception {
+      if (!mounted || generation != _generation) return;
+      setState(() => _epgFailed = true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _timer?.cancel();
+    super.dispose();
+  }
+
+  String? _subtitle(BuildContext context, CatalogItemSummary item) {
+    final schedule = _epg?.schedules[item.id];
+    String line(String label, LiveEpgProgram programme) {
+      final time = MaterialLocalizations.of(
+        context,
+      ).formatTimeOfDay(TimeOfDay.fromDateTime(programme.startsAt.toLocal()));
+      return '$label $time ${safePlaybackLabel(programme.title)}';
+    }
+
+    return [
+      if (item.inProgress) 'In progress',
+      ?item.group,
+      if (item.kind == CatalogItemKind.live) ...[
+        if (schedule?.current case final current?) line('Now', current),
+        if (schedule?.next case final next?) line('Next', next),
+        if (schedule == null && _epgFailed) 'Could not load programme data.',
+      ],
+    ].join('\n');
+  }
 
   @override
   Widget build(BuildContext context) {
+    final items = _firstChannels(widget.items);
     if (items.isEmpty) {
-      return _EmptyTile(text: emptyText);
+      return _EmptyTile(text: widget.emptyText);
     }
 
     if (AppScope.preferencesControllerOf(context).useListView) {
@@ -165,17 +297,29 @@ class _ContentStrip extends StatelessWidget {
           for (var index = 0; index < items.length; index++)
             SizedBox(
               width: double.infinity,
-              height: AppTokens.mediaListExtentFor(
-                MediaQuery.textScalerOf(context),
-              ),
-              child: MediaTile(
-                key: ValueKey<String>(items[index].id),
-                listView: true,
-                autofocus: autofocusFirst && index == 0,
-                title: items[index].title,
-                subtitle: items[index].group,
-                icon: items[index].kind.icon,
-                onActivate: () => onTap(items[index]),
+              height: items[index].kind == CatalogItemKind.live
+                  ? _liveHeight(context)
+                  : AppTokens.mediaListExtentFor(
+                      MediaQuery.textScalerOf(context),
+                    ),
+              child: _homeMediaTile(
+                context,
+                items[index],
+                revision: widget.revision,
+                builder: (imageUrl) => MediaTile(
+                  key: ValueKey<String>(items[index].id),
+                  listView: true,
+                  showListArtwork: true,
+                  presentation: items[index].kind == CatalogItemKind.live
+                      ? MediaTilePresentation.livePreview
+                      : MediaTilePresentation.standard,
+                  autofocus: widget.autofocusFirst && index == 0,
+                  title: _title(items[index]),
+                  subtitle: _subtitle(context, items[index]),
+                  icon: items[index].kind.icon,
+                  imageUrl: imageUrl,
+                  onActivate: () => widget.onTap(items[index]),
+                ),
               ),
             ),
         ],
@@ -184,7 +328,9 @@ class _ContentStrip extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) => SizedBox(
-        height: AppTokens.homeStripHeight,
+        height: items.every((item) => item.kind == CatalogItemKind.live)
+            ? _liveHeight(context)
+            : _posterHeight(context, constraints.maxWidth),
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: items.length,
@@ -194,17 +340,194 @@ class _ContentStrip extends StatelessWidget {
             final item = items[index];
             return SizedBox(
               width: AppTokens.homeTileWidthFor(constraints.maxWidth),
-              child: MediaTile(
-                key: ValueKey<String>(item.id),
-                autofocus: autofocusFirst && index == 0,
-                title: item.title,
-                subtitle: item.group,
-                icon: item.kind.icon,
-                imageUrl: item.artworkUrl ?? item.logoUrl,
-                onActivate: () => onTap(item),
+              child: _homeMediaTile(
+                context,
+                item,
+                revision: widget.revision,
+                builder: (imageUrl) => MediaTile(
+                  key: ValueKey<String>(item.id),
+                  autofocus: widget.autofocusFirst && index == 0,
+                  presentation: item.kind == CatalogItemKind.live
+                      ? MediaTilePresentation.livePreview
+                      : MediaTilePresentation.artwork,
+                  title: _title(item),
+                  subtitle: _subtitle(context, item),
+                  icon: item.kind.icon,
+                  imageUrl: imageUrl,
+                  onActivate: () => widget.onTap(item),
+                ),
               ),
             );
           },
+        ),
+      ),
+    );
+  }
+}
+
+List<CatalogItemSummary> _firstChannels(List<CatalogItemSummary> items) {
+  final seen = <LiveChannelKey>{};
+  return items.where((item) {
+    final key = item.kind == CatalogItemKind.live
+        ? LiveChannelGrouping.keyOf(item)
+        : null;
+    return key == null || seen.add(key);
+  }).toList();
+}
+
+String _title(CatalogItemSummary item) => item.kind == CatalogItemKind.live
+    ? LiveChannelGrouping.displayName(item.title)
+    : item.title;
+
+String? _artwork(CatalogItemSummary item) => item.kind == CatalogItemKind.live
+    ? item.logoUrl ?? item.artworkUrl
+    : item.artworkUrl ?? item.logoUrl;
+
+double _liveHeight(BuildContext context) =>
+    64 + MediaQuery.textScalerOf(context).scale(120);
+
+double _posterHeight(BuildContext context, double width) =>
+    AppTokens.homeTileWidthFor(width) * 1.5 +
+    AppTokens.tileFocusInset * 2 +
+    MediaQuery.textScalerOf(context).scale(24);
+
+Widget _homeMediaTile(
+  BuildContext context,
+  CatalogItemSummary item, {
+  required int revision,
+  required Widget Function(String?) builder,
+}) {
+  final playlistId =
+      item.playlistId ??
+      AppScope.appControllerOf(context).catalogView.playlistId;
+  return item.kind == CatalogItemKind.movie && playlistId != null
+      ? HomeArtwork(
+          id: item.id,
+          playlistId: playlistId,
+          isSeries: false,
+          revision: revision,
+          imageUrl: _artwork(item),
+          builder: builder,
+        )
+      : builder(_artwork(item));
+}
+
+Widget _homeSeriesTile(
+  BuildContext context,
+  SeriesSummary series, {
+  required Widget Function(String?) builder,
+}) {
+  final view = AppScope.appControllerOf(context).catalogView;
+  return HomeArtwork(
+    id: series.id,
+    playlistId: view.playlistId!,
+    isSeries: true,
+    revision: view.bindingGeneration,
+    imageUrl: series.artworkUrl,
+    builder: builder,
+  );
+}
+
+class _RecentStrip extends StatelessWidget {
+  const _RecentStrip({
+    required this.entries,
+    required this.revision,
+    required this.autofocusFirst,
+  });
+
+  final List<RecentEntry> entries;
+  final int revision;
+  final bool autofocusFirst;
+
+  @override
+  Widget build(BuildContext context) {
+    final listView = AppScope.preferencesControllerOf(context).useListView;
+    final seen = <LiveChannelKey>{};
+    final visible = entries.where((entry) {
+      if (entry is RecentMediaEntry &&
+          entry.item.kind == CatalogItemKind.live) {
+        final key = LiveChannelGrouping.keyOf(entry.item);
+        return key == null || seen.add(key);
+      }
+      return true;
+    }).toList();
+    Widget tile(int index) => switch (visible[index]) {
+      RecentMediaEntry(:final item) => _homeMediaTile(
+        context,
+        item,
+        revision: revision,
+        builder: (imageUrl) => MediaTile(
+          key: ValueKey(item.id),
+          title: _title(item),
+          subtitle: [
+            if (item.inProgress) 'In progress',
+            ?item.group,
+          ].join('\n'),
+          icon: item.kind.icon,
+          imageUrl: imageUrl,
+          listView: listView,
+          showListArtwork: true,
+          autofocus: autofocusFirst && index == 0,
+          presentation: item.kind == CatalogItemKind.live
+              ? MediaTilePresentation.livePreview
+              : listView
+              ? MediaTilePresentation.standard
+              : MediaTilePresentation.artwork,
+          onActivate: () => AppScope.activateSummary(context, item),
+        ),
+      ),
+      RecentSeriesEntry(:final series) => _homeSeriesTile(
+        context,
+        series,
+        builder: (imageUrl) => MediaTile(
+          key: ValueKey(series.id),
+          title: series.title,
+          subtitle:
+              '${series.seasonCount} seasons · ${series.episodeCount} episodes',
+          icon: Icons.tv,
+          imageUrl: imageUrl,
+          listView: listView,
+          showListArtwork: true,
+          autofocus: autofocusFirst && index == 0,
+          presentation: listView
+              ? MediaTilePresentation.standard
+              : MediaTilePresentation.artwork,
+          onActivate: () =>
+              AppScope.appControllerOf(context).openSeriesSeasons(series),
+        ),
+      ),
+    };
+    if (listView) {
+      return Column(
+        children: [
+          for (var index = 0; index < visible.length; index++)
+            SizedBox(
+              width: double.infinity,
+              height: switch (visible[index]) {
+                RecentMediaEntry(item: final item)
+                    when item.kind == CatalogItemKind.live =>
+                  _liveHeight(context),
+                _ => AppTokens.mediaListExtentFor(
+                  MediaQuery.textScalerOf(context),
+                ),
+              },
+              child: tile(index),
+            ),
+        ],
+      );
+    }
+    return LayoutBuilder(
+      builder: (context, constraints) => SizedBox(
+        height: _posterHeight(context, constraints.maxWidth),
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          itemCount: visible.length,
+          separatorBuilder: (_, _) =>
+              const SizedBox(width: AppTokens.homeStripGap),
+          itemBuilder: (_, index) => SizedBox(
+            width: AppTokens.homeTileWidthFor(constraints.maxWidth),
+            child: tile(index),
+          ),
         ),
       ),
     );
@@ -233,15 +556,21 @@ class _SeriesStrip extends StatelessWidget {
               height: AppTokens.mediaListExtentFor(
                 MediaQuery.textScalerOf(context),
               ),
-              child: MediaTile(
-                key: ValueKey<String>(series[index].id),
-                listView: true,
-                autofocus: autofocusFirst && index == 0,
-                title: series[index].title,
-                subtitle:
-                    '${series[index].seasonCount} seasons · ${series[index].episodeCount} episodes',
-                icon: Icons.tv,
-                onActivate: () => c.openSeriesSeasons(series[index]),
+              child: _homeSeriesTile(
+                context,
+                series[index],
+                builder: (imageUrl) => MediaTile(
+                  key: ValueKey<String>(series[index].id),
+                  listView: true,
+                  showListArtwork: true,
+                  autofocus: autofocusFirst && index == 0,
+                  title: series[index].title,
+                  subtitle:
+                      '${series[index].seasonCount} seasons · ${series[index].episodeCount} episodes',
+                  icon: Icons.tv,
+                  imageUrl: imageUrl,
+                  onActivate: () => c.openSeriesSeasons(series[index]),
+                ),
               ),
             ),
         ],
@@ -250,7 +579,7 @@ class _SeriesStrip extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) => SizedBox(
-        height: AppTokens.homeStripHeight,
+        height: _posterHeight(context, constraints.maxWidth),
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: series.length,
@@ -260,15 +589,20 @@ class _SeriesStrip extends StatelessWidget {
             final value = series[index];
             return SizedBox(
               width: AppTokens.homeTileWidthFor(constraints.maxWidth),
-              child: MediaTile(
-                key: ValueKey<String>(value.id),
-                autofocus: autofocusFirst && index == 0,
-                title: value.title,
-                subtitle:
-                    '${value.seasonCount} seasons · ${value.episodeCount} episodes',
-                icon: Icons.tv,
-                imageUrl: value.artworkUrl,
-                onActivate: () => c.openSeriesSeasons(value),
+              child: _homeSeriesTile(
+                context,
+                value,
+                builder: (imageUrl) => MediaTile(
+                  key: ValueKey<String>(value.id),
+                  autofocus: autofocusFirst && index == 0,
+                  presentation: MediaTilePresentation.artwork,
+                  title: value.title,
+                  subtitle:
+                      '${value.seasonCount} seasons · ${value.episodeCount} episodes',
+                  icon: Icons.tv,
+                  imageUrl: imageUrl,
+                  onActivate: () => c.openSeriesSeasons(value),
+                ),
               ),
             );
           },
@@ -276,6 +610,60 @@ class _SeriesStrip extends StatelessWidget {
       ),
     );
   }
+}
+
+class _AddPlaylistPrompt extends StatelessWidget {
+  const _AddPlaylistPrompt({required this.onAdd, required this.autofocus});
+
+  final VoidCallback onAdd;
+  final bool autofocus;
+
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    padding: AppTokens.pagePaddingFor(MediaQuery.sizeOf(context).width),
+    child: Center(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 560),
+        child: Card(
+          child: Padding(
+            padding: const EdgeInsets.all(AppTokens.panelPadding),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 24),
+                const Icon(Icons.playlist_add, size: 64),
+                const SizedBox(height: 24),
+                Text(
+                  'Your TV starts here',
+                  textAlign: TextAlign.center,
+                  style: Theme.of(context).textTheme.headlineSmall,
+                ),
+                const SizedBox(height: 12),
+                const Text(
+                  'Add a playlist to discover your channels, movies and series.',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 32),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton.icon(
+                    autofocus: autofocus,
+                    style: FilledButton.styleFrom(
+                      minimumSize: const Size(0, 72),
+                    ),
+                    onPressed: onAdd,
+                    icon: const Icon(Icons.add),
+                    label: const Text('Add playlist'),
+                  ),
+                ),
+                const SizedBox(height: 24),
+              ],
+            ),
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 class _EmptyTile extends StatelessWidget {

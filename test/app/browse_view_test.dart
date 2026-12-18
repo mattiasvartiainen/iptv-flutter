@@ -100,7 +100,7 @@ void main() {
         final app = harness.controllers.app;
         expect(
           tester.widget<MediaTile>(find.byType(MediaTile).first).presentation,
-          MediaTilePresentation.standard,
+          MediaTilePresentation.livePreview,
         );
         app.openMovies();
         await tester.pumpAndSettle();

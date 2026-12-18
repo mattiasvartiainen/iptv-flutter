@@ -11,26 +11,32 @@ import 'package:iptv_flutter/services/catalog/user_library_repository.dart';
 import 'package:iptv_flutter/services/playback/fake_playback.dart';
 import 'package:iptv_flutter/services/playback/playback_contract.dart';
 
+import '../support/controlled_playback.dart';
+
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
   late NavigationController navigation;
   late _Library library;
   late PlayerController player;
   late List<String> changedPlaylists;
+  late List<String> changedHistory;
   setUp(() {
     navigation = NavigationController();
     library = _Library();
     changedPlaylists = [];
+    changedHistory = [];
     player = PlayerController(
       playbackAdapter: _Tracks(),
       navigationController: navigation,
       favorites: library,
       userLibrary: library,
       onFavoriteChanged: changedPlaylists.add,
+      onHistoryChanged: changedHistory.add,
     );
   });
-  tearDown(() {
+  tearDown(() async {
     player.dispose();
+    await player.disposalComplete;
     navigation.dispose();
   });
 
@@ -134,6 +140,113 @@ void main() {
     await player.seekTo(const Duration(hours: 1));
     expect(player.playbackState.value.position, const Duration(minutes: 5));
   });
+
+  test(
+    'Live starts record once per session, including the selected profile',
+    () async {
+      const channel = ContentItem(
+        id: 'channel',
+        title: 'Channel',
+        type: ContentType.live,
+        streamUrl: 'https://example.invalid/live',
+        group: 'Live',
+        catalogPlaylistId: 'one',
+        catalogItemKey: 10,
+      );
+      await player.openPlayer(channel, profileId: 'other');
+      await player.pause();
+      await player.play();
+      await Future<void>.delayed(Duration.zero);
+      expect(library.history, [('other', 'one', 10)]);
+      expect(changedHistory, ['one']);
+      await player.open(channel);
+      await Future<void>.delayed(Duration.zero);
+      expect(library.history, [('other', 'one', 10), ('default', 'one', 10)]);
+      await player.openPlayer(_item('movie', 'one', 42));
+      await Future<void>.delayed(Duration.zero);
+      expect(library.history, hasLength(2));
+    },
+  );
+
+  test('cancelled loading does not add a channel to Recent', () async {
+    player.dispose();
+    await player.disposalComplete;
+    final gate = Completer<void>();
+    final backend = ControlledPlayback()..loadGate = gate;
+    player = PlayerController(
+      playbackAdapter: backend,
+      navigationController: navigation,
+      userLibrary: library,
+    );
+    const channel = ContentItem(
+      id: 'channel',
+      title: 'Channel',
+      type: ContentType.live,
+      streamUrl: 'https://example.invalid/live',
+      group: 'Live',
+      catalogPlaylistId: 'one',
+      catalogItemKey: 10,
+    );
+    final opening = player.openPlayer(channel);
+    await Future<void>.delayed(Duration.zero);
+    expect(backend.state.status, PlaybackStatus.loading);
+    expect(library.history, isEmpty);
+    await player.close();
+    gate.complete();
+    await opening;
+    expect(library.history, isEmpty);
+  });
+
+  test('episode starts record Recent once without movie progress', () async {
+    const episode = ContentItem(
+      id: 'episode',
+      title: 'Show S01E01',
+      type: ContentType.vod,
+      streamUrl: 'https://example.invalid/episode.mp4',
+      group: 'Series',
+      isEpisode: true,
+      catalogPlaylistId: 'one',
+      catalogItemKey: 20,
+    );
+    await player.openPlayer(episode, profileId: 'other');
+    await player.pause();
+    await player.play();
+    await Future<void>.delayed(Duration.zero);
+    expect(library.history, [('other', 'one', 20)]);
+    expect(changedHistory, ['one']);
+    await player.open(episode);
+    await Future<void>.delayed(Duration.zero);
+    expect(library.history, [('other', 'one', 20), ('default', 'one', 20)]);
+  });
+
+  test(
+    'Live history errors are nonfatal and a later session can retry',
+    () async {
+      const channel = ContentItem(
+        id: 'channel',
+        title: 'Channel',
+        type: ContentType.live,
+        streamUrl: 'https://example.invalid/live',
+        group: 'Live',
+        catalogPlaylistId: 'one',
+        catalogItemKey: 10,
+      );
+      library.failHistory = true;
+      await player.openPlayer(channel);
+      await Future<void>.delayed(Duration.zero);
+      expect(player.playbackState.value.status, PlaybackStatus.playing);
+      expect(
+        player.controlError,
+        contains('Could not save this channel to Recent'),
+      );
+      expect(changedHistory, isEmpty);
+      library.failHistory = false;
+      await player.open(channel);
+      await Future<void>.delayed(Duration.zero);
+      expect(library.history, [('default', 'one', 10)]);
+      expect(changedHistory, ['one']);
+    },
+  );
 }
 
 ContentItem _item(String id, String playlist, int key) => ContentItem(
@@ -159,6 +272,8 @@ class _Tracks extends FakePlaybackAdapter {
 
 class _Library implements FavoriteRepository, UserLibraryRepository {
   final values = <(String, String, int), bool>{};
+  final history = <(String, String, int)>[];
+  bool failHistory = false;
   Completer<void>? writeGate;
   Completer<bool>? readGate;
   bool failWrite = false;
@@ -221,7 +336,10 @@ class _Library implements FavoriteRepository, UserLibraryRepository {
     int? positionMs,
     int? durationMs,
     String profileId = 'default',
-  }) => throw UnimplementedError();
+  }) async {
+    if (failHistory) throw StateError('History unavailable');
+    history.add((profileId, playlistId, itemKey));
+  }
 
   @override
   Future<List<CatalogItemSummary>> recentlyWatchedItems({

@@ -182,6 +182,7 @@ class _DesktopLiveCatalogState extends State<DesktopLiveCatalog> {
       view.bindingGeneration,
       view.selectedGroupId,
       view.favoriteGroupSelected,
+      view.recentGroupSelected,
       for (final channel in channels) channel.id,
     ].join('|');
     if (requestKey == _epgRequestKey) return;

@@ -165,6 +165,7 @@ class AppDependencies {
         onChanged: catalogView.movieProgressChanged,
       ),
       onFavoriteChanged: catalogView.favoriteChanged,
+      onHistoryChanged: catalogView.historyChanged,
       playbackAdapter: playbackAdapter,
       navigationController: navigationController,
       logger: logger,

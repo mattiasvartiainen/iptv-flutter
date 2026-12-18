@@ -81,6 +81,7 @@ TestAppControllers createTestControllers({
     userLibrary: userLibrary,
     progressCoordinator: progressCoordinator,
     onFavoriteChanged: catalogView.favoriteChanged,
+    onHistoryChanged: catalogView.historyChanged,
   );
   return (
     app: app,

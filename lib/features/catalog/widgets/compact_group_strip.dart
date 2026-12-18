@@ -30,6 +30,7 @@ class CompactGroupStrip extends StatelessWidget {
           itemCount:
               view.browseGroups.length +
               2 +
+              (view.canShowRecent ? 1 : 0) +
               (view.browseGroupKind == CatalogGroupKind.movie &&
                       view.canContinueWatching
                   ? 1
@@ -40,7 +41,9 @@ class CompactGroupStrip extends StatelessWidget {
                 view.browseGroupKind == CatalogGroupKind.movie &&
                 view.canContinueWatching;
             final continuing = showContinue && index == 1;
-            final fixedCount = showContinue ? 3 : 2;
+            final recentIndex = showContinue ? 2 : 1;
+            final recent = view.canShowRecent && index == recentIndex;
+            final fixedCount = recentIndex + 1 + (view.canShowRecent ? 1 : 0);
             final group = index < fixedCount
                 ? null
                 : view.browseGroups[index - fixedCount];
@@ -48,14 +51,19 @@ class CompactGroupStrip extends StatelessWidget {
                 ? view.favoriteGroupSelected
                 : continuing
                 ? view.continueWatchingSelected
+                : recent
+                ? view.recentGroupSelected
                 : !view.favoriteGroupSelected &&
                       !view.continueWatchingSelected &&
+                      !view.recentGroupSelected &&
                       !view.awaitingGroupSelection &&
                       group?.id == view.selectedGroupId;
             final label = favorite
                 ? 'Favourites'
                 : continuing
                 ? 'Continue Watching'
+                : recent
+                ? 'Recent'
                 : group?.title ?? 'All groups';
             return Padding(
               padding: const EdgeInsetsDirectional.only(end: 8),
@@ -77,6 +85,8 @@ class CompactGroupStrip extends StatelessWidget {
                         unawaited(view.selectFavorites());
                       } else if (continuing) {
                         unawaited(view.selectContinueWatching());
+                      } else if (recent) {
+                        unawaited(view.selectRecent());
                       } else {
                         unawaited(view.selectBrowseGroup(group?.id));
                       }

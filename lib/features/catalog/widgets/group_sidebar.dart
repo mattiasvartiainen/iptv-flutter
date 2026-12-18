@@ -98,6 +98,8 @@ class _GroupSidebarLayoutState extends State<GroupSidebarLayout> {
                         selectedGroupId: view.selectedGroupId,
                         favoriteGroupSelected: view.favoriteGroupSelected,
                         continueWatchingSelected: view.continueWatchingSelected,
+                        recentGroupSelected: view.recentGroupSelected,
+                        showRecent: view.canShowRecent,
                         showContinueWatching:
                             widget.kind == CatalogGroupKind.movie &&
                             view.canContinueWatching,
@@ -111,6 +113,7 @@ class _GroupSidebarLayoutState extends State<GroupSidebarLayout> {
                         onSelected: view.selectBrowseGroup,
                         onFavoritesSelected: view.selectFavorites,
                         onContinueWatchingSelected: view.selectContinueWatching,
+                        onRecentSelected: view.selectRecent,
                         onRetry: () => unawaited(view.retryBrowseGroups()),
                       ),
                     ),
@@ -220,7 +223,9 @@ class _CompactGroupSelectorState extends State<_CompactGroupSelector> {
                   size: 24 * remoteScale,
                 ),
                 label: Text(
-                  'Groups: ${view.continueWatchingSelected
+                  'Groups: ${view.recentGroupSelected
+                      ? 'Recent'
+                      : view.continueWatchingSelected
                       ? 'Continue Watching'
                       : view.favoriteGroupSelected
                       ? 'Favourites'
@@ -251,6 +256,7 @@ class _CompactGroupSelectorState extends State<_CompactGroupSelector> {
                     itemCount:
                         view.browseGroups.length +
                         2 +
+                        (view.canShowRecent ? 1 : 0) +
                         (view.browseGroupKind == CatalogGroupKind.movie &&
                                 view.canContinueWatching
                             ? 1
@@ -261,7 +267,11 @@ class _CompactGroupSelectorState extends State<_CompactGroupSelector> {
                           view.browseGroupKind == CatalogGroupKind.movie &&
                           view.canContinueWatching;
                       final isContinue = showContinue && index == 1;
-                      final fixedCount = showContinue ? 3 : 2;
+                      final recentIndex = showContinue ? 2 : 1;
+                      final isRecent =
+                          view.canShowRecent && index == recentIndex;
+                      final fixedCount =
+                          recentIndex + 1 + (view.canShowRecent ? 1 : 0);
                       final group = index < fixedCount
                           ? null
                           : view.browseGroups[index - fixedCount];
@@ -274,8 +284,11 @@ class _CompactGroupSelectorState extends State<_CompactGroupSelector> {
                             ? view.favoriteGroupSelected
                             : isContinue
                             ? view.continueWatchingSelected
+                            : isRecent
+                            ? view.recentGroupSelected
                             : !view.favoriteGroupSelected &&
                                   !view.continueWatchingSelected &&
+                                  !view.recentGroupSelected &&
                                   group?.id == view.selectedGroupId &&
                                   !view.awaitingGroupSelection,
                         title: Text(
@@ -283,6 +296,8 @@ class _CompactGroupSelectorState extends State<_CompactGroupSelector> {
                               ? 'Favourites'
                               : isContinue
                               ? 'Continue Watching'
+                              : isRecent
+                              ? 'Recent'
                               : group?.title ?? 'All groups',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -294,6 +309,8 @@ class _CompactGroupSelectorState extends State<_CompactGroupSelector> {
                             unawaited(view.selectFavorites());
                           } else if (isContinue) {
                             unawaited(view.selectContinueWatching());
+                          } else if (isRecent) {
+                            unawaited(view.selectRecent());
                           } else {
                             unawaited(view.selectBrowseGroup(group?.id));
                           }
@@ -322,6 +339,8 @@ class _GroupFilterMenu extends StatelessWidget {
     required this.favoriteGroupSelected,
     required this.continueWatchingSelected,
     required this.showContinueWatching,
+    required this.recentGroupSelected,
+    required this.showRecent,
     required this.awaitingGroupSelection,
     required this.loading,
     required this.error,
@@ -329,6 +348,7 @@ class _GroupFilterMenu extends StatelessWidget {
     required this.onSelected,
     required this.onFavoritesSelected,
     required this.onContinueWatchingSelected,
+    required this.onRecentSelected,
     required this.onRetry,
   });
 
@@ -338,6 +358,8 @@ class _GroupFilterMenu extends StatelessWidget {
   final bool favoriteGroupSelected;
   final bool continueWatchingSelected;
   final bool showContinueWatching;
+  final bool recentGroupSelected;
+  final bool showRecent;
   final bool awaitingGroupSelection;
   final bool loading;
   final CatalogFailure? error;
@@ -345,6 +367,7 @@ class _GroupFilterMenu extends StatelessWidget {
   final ValueChanged<int?> onSelected;
   final VoidCallback onFavoritesSelected;
   final VoidCallback onContinueWatchingSelected;
+  final VoidCallback onRecentSelected;
   final VoidCallback onRetry;
 
   @override
@@ -368,7 +391,10 @@ class _GroupFilterMenu extends StatelessWidget {
           child: error == null
               ? FocusTraversalGroup(
                   child: ListView.builder(
-                    itemCount: groups.length + (showContinueWatching ? 3 : 2),
+                    itemCount:
+                        groups.length +
+                        (showContinueWatching ? 3 : 2) +
+                        (showRecent ? 1 : 0),
                     itemBuilder: (context, index) {
                       if (index == 0) {
                         return _GroupChoice(
@@ -388,7 +414,17 @@ class _GroupFilterMenu extends StatelessWidget {
                           onTap: onContinueWatchingSelected,
                         );
                       }
-                      final allIndex = showContinueWatching ? 2 : 1;
+                      final recentIndex = showContinueWatching ? 2 : 1;
+                      if (showRecent && index == recentIndex) {
+                        return _GroupChoice(
+                          label: 'Recent',
+                          icon: Icons.history,
+                          count: recentGroupSelected ? totalItems : null,
+                          selected: recentGroupSelected,
+                          onTap: onRecentSelected,
+                        );
+                      }
+                      final allIndex = recentIndex + (showRecent ? 1 : 0);
                       if (index == allIndex) {
                         return _GroupChoice(
                           label: 'All groups',
@@ -396,14 +432,16 @@ class _GroupFilterMenu extends StatelessWidget {
                               selectedGroupId == null &&
                                   !awaitingGroupSelection &&
                                   !favoriteGroupSelected &&
-                                  !continueWatchingSelected
+                                  !continueWatchingSelected &&
+                                  !recentGroupSelected
                               ? totalItems
                               : null,
                           selected:
                               selectedGroupId == null &&
                               !awaitingGroupSelection &&
                               !favoriteGroupSelected &&
-                              !continueWatchingSelected,
+                              !continueWatchingSelected &&
+                              !recentGroupSelected,
                           onTap: () => onSelected(null),
                         );
                       }

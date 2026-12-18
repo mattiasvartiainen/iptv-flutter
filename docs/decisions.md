@@ -324,6 +324,26 @@ automatic adult filtering. Item sort preferences remain independent. The
 approved continuity policy below retains the current Home initial focus and
 routes Continue Watching through Details.
 
+Home personalization (2026-12-18): With no saved playlists, show a prominent
+Add playlist action opening the existing editor. Keep the existing first-safe-
+group previews once a playlist is present. Live cards show the name on the
+left, logo on the right, and available programme information underneath.
+Collapse equal non-empty Live grouping keys, retaining the first preview.
+Movie/series artwork fills the card; reveal metadata on hover or keyboard/
+remote focus, keeping metadata visible without hover support or artwork.
+Show Recent above the other rows only when visible history exists. A
+successful Live playback start records history once per session, including
+inline playback; this does not add Live to VOD progress or Continue Watching.
+Recent also reuses existing movie history and respects hidden/adult filtering.
+
+Home Recent follow-up: Add Recent groups to Live, Movies and Series. Combine
+up to three of each type on Home, ordered newest first by viewing date. Keep
+one card per series, opening its overview rather than an individual episode.
+Episode starts enter Recent without enabling episode progress/resume. Home
+Live cards now place the logo left and text right. Resolve missing Home
+movie/series posters using the existing provider metadata caches; sources
+without supported metadata or posters retain the fallback.
+
 ### D-11 - Viewing continuity policy (APPROVED 2026-11-27; not yet implemented)
 
 The user approved the following policy for DE-11 through DE-18:
