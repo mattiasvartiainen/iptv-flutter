@@ -24,6 +24,36 @@ import '../support/catalog_fixtures.dart';
 import '../support/in_memory_settings_repository.dart';
 
 void main() {
+  for (final textScale in [1.0, 2.0]) {
+    testWidgets('compact brand shows the owl before its title at $textScale', (
+      tester,
+    ) async {
+      await pumpIptvApp(
+        tester,
+        size: Size(textScale == 1 ? 390 : 320, 844),
+        textScale: textScale,
+      );
+      final logo = find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byType(Image),
+      );
+      final title = find.text('Bubo IPTV Player');
+      expect(logo, findsOneWidget);
+      expect(tester.getRect(logo).right, lessThan(tester.getRect(title).left));
+      expect(tester.getRect(title).width, greaterThan(0));
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(find.byTooltip('Settings'));
+      await tester.pumpAndSettle();
+      expect(logo, findsNothing);
+      expect(find.byTooltip('Back'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(logo, findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
+
   testWidgets(
     'Bubo header centers navigation and preserves route on theme change',
     (tester) async {

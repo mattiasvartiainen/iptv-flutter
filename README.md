@@ -13,6 +13,9 @@ and programme data use separate subtly shaded surfaces. An almost-black
 canvas carries a faint, static accent-to-complementary gradient; it does not
 animate or overlay video.
 
+On phones, the Home header places the owl to the left of **Bubo IPTV Player**.
+Page-specific titles and Back controls remain unchanged.
+
 The display name is Bubo IPTV Player. Native executables are named
 `bubo_iptv.exe` on Windows and `bubo_iptv` on Linux and webOS. Internal package
 IDs and storage locations remain unchanged so existing playlists and settings
@@ -22,6 +25,7 @@ The bundled owl is cropped from the supplied
 [original artwork](images/1000021379.jpg); that source image is unchanged.
 Windows embeds the same owl in its executable and native window icons, with
 multiple resolutions for Explorer and display scaling.
+Android uses the owl for its launcher icon, including adaptive launcher masks.
 
 ## Project layout
 

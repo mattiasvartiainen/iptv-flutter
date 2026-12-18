@@ -216,10 +216,28 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
                           icon: const Icon(Icons.arrow_back),
                         )
                       : null,
-                  title: Text(
-                    widget.title ?? 'Bubo IPTV Player',
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
+                  title: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      if (widget.title == null) ...[
+                        Image.asset(
+                          'images/bubo-owl.png',
+                          width: 32,
+                          height: 32,
+                          cacheWidth: 96,
+                          fit: BoxFit.contain,
+                          excludeFromSemantics: true,
+                        ),
+                        const SizedBox(width: 8),
+                      ],
+                      Flexible(
+                        child: Text(
+                          widget.title ?? 'Bubo IPTV Player',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
                   ),
                   actions: [
                     FocusTraversalGroup(

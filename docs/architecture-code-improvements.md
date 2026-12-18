@@ -38,6 +38,35 @@ Known toolchain gotchas (from repo memory, keep in mind):
 
 ## 1. Work package status
 
+WP-bubo-android-icon replaces the Flutter Android launcher artwork with the
+existing Bubo owl. Dependencies: WP-bubo-branding (DONE). Touches: five legacy
+launcher PNG densities, an adaptive foreground/background and API 26+ launcher
+resource, README, decisions and this plan. No Dart skills are needed for native
+assets. Preserve the existing manifest resource name, application ID, user data
+and Android TV banner. Keep the owl inside the adaptive icon's safe circle so
+launcher masks do not crop it. Verify generated dimensions, actual APK resources,
+build/update and phone appearance. May share final analysis, suite validation
+and phone deployment with WP-bubo-compact-brand at the user's request.
+
+Android icon/header evidence (2026-12-18): generated 48/72/96/144/192px
+legacy icons and a 432px adaptive foreground fitted to the 66dp safe circle.
+The rebuilt APK contains all five densities and the API 26 adaptive resource
+with matching background/foreground references. Updated the connected Samsung
+in place; visually checked the owl in Android app info and before the full
+Bubo IPTV Player header title. Playlists/settings were preserved; no current
+app-process runtime error entries were observed. Shared final analysis is
+clean and all 1225 tests pass, including narrow/large-text Settings/Back checks
+and the reviewed compact Home snapshot.
+
+WP-bubo-compact-brand places the supplied owl immediately before the Bubo
+IPTV Player title in the compact Home app bar. Dependencies: WP-bubo-branding
+(DONE). Touches: shell app bar, existing layout tests, compact Home snapshot
+and related documentation. Skills: flutter-build-responsive-layout,
+dart-add-unit-test, dart-run-static-analysis. Preserve page titles, Back,
+toolbar actions, fullscreen video and desktop branding. Verify narrow/large
+text layouts, Settings/Back navigation, the affected snapshot, analysis and
+the full suite; rebuild/install on the connected phone without clearing data.
+
 WP-bubo-android-validation builds and smoke-tests the current app on the
 user-connected Android phone. Dependencies: WP-bubo-branding (DONE).
 The user approved upgrading the Android build toolchain after Flutter 3.50.2
@@ -769,6 +798,8 @@ rules, flutter analyze and flutter test; update completion evidence here.
 | WP-home-recent-artwork | Extend Recent and load Home posters | Home | WP-home-personalization | M | IMPLEMENTED (2026-12-18): Paged and remembered Recent groups, three-per-type chronological Home history, series-overview aggregation, episode-start history and cancellable missing-poster resolution. Live logos moved left; reviewed Home snapshots updated. Architecture and focused tests pass; analysis clean. Full suite: 1209 pass, the same four pre-existing Live/Details visual-baseline failures remain; not marked DONE while that baseline is red. Native-device validation remains pending. |
 | WP-recent-query-planning | Bound Recent-series query work | Catalog | None | S | IMPLEMENTED: History-first joins and the existing partial episode index reduce Recent-series from over 45 seconds to 3 ms on the 269,454-item catalog, verified read-only. Scaled sparse-history regression and 28 focused tests pass; analysis clean. Full suite: 1210 pass, the same four pre-existing Live/Details visual-baseline failures remain; not marked DONE while that baseline is red. Rebuilt native-app validation remains pending. |
 | WP-bubo-branding | Brand Bubo and distinguish browsing surfaces | UI | None | M | DONE (2026-12-18): Bubo display names, supplied owl header, centered/responsive desktop menu, saved Midnight/Twilight/Graphite themes and separated browsing surfaces. Analysis clean; all 1222 tests pass with reviewed rebrand snapshots. Windows ARM64 release builds; debug ANGLE dependency error and native-device verification remain separate (see validation above). |
+| WP-bubo-compact-brand | Show the owl before the compact app title | UI | WP-bubo-branding | S | DONE (2026-12-18): Decorative owl precedes the compact brand title; narrow/large-text layouts and Settings/Back pass. Reviewed compact Home snapshot and actual phone header. Analysis clean; all 1225 tests pass. |
+| WP-bubo-android-icon | Use the Bubo owl as the Android launcher icon | Build | WP-bubo-branding | S | DONE (2026-12-18): Five legacy densities and mask-safe adaptive owl packaged and installed in place. Verified compiled resource references and actual Android app icon; user data preserved. Shares clean analysis and all 1225 tests with the compact-header follow-up. |
 | WP-bubo-ambient-background | Refine near-black Bubo backgrounds | UI | WP-bubo-branding | S | DONE (2026-12-18): Almost-black neutral canvas, darker layered panels and static accent/complementary gradients in browsing/header only. Luminance and contrast checks pass; 57 focused tests and all 1222 suite tests pass; analysis clean. Reviewed all 23 affected snapshots. Native rebuild/device review remains pending. |
 | WP-bubo-build-outputs | Rename Bubo native executables | Build | WP-bubo-branding | S | DONE (2026-12-18): Windows/Linux/webOS outputs renamed without changing app IDs or data-path identities. Windows ARM64 release produces bubo_iptv.exe with verified filename/product/company metadata and migrates the existing CMake install-prefix cache. Wrapper checks pass; analysis clean; all 1222 Flutter tests pass. Linux/webOS native builds remain unverified here; supported devcontainer unavailable. |
 | WP-bubo-windows-icon | Embed the Bubo Windows icon | Build | WP-bubo-build-outputs | S | DONE (2026-12-18): Existing Windows resource now contains the supplied owl at 16/24/32/48/64/128/256px. ARM64 release rebuilt; all seven embedded frames match the ICO and decode through native Windows APIs. Source and decoded pixels reviewed. Analysis clean; all 1222 Flutter tests pass. Other platform icons unchanged. |

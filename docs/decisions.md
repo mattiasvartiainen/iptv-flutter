@@ -169,6 +169,11 @@ Bubo owl for the Windows executable icon. Replace the existing ICO resource
 with multiple resolutions derived from `images/bubo-owl.png`; the native
 window uses the same resource. Other platform launcher icons remain unchanged.
 
+Android icon follow-up (2026-12-18): the user approved the same owl as the
+phone's launcher icon. Replace the legacy density PNGs and add an adaptive
+icon with the owl inside its safe circle on a matching dark background.
+Keep the application ID, existing installation data and Android TV banner.
+
 ### Content activation and details planning (2026-11-25)
 
 Requested product scope: activating a Live TV channel should open playback
