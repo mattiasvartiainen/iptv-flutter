@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/services.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/models/content_item.dart';
 import 'package:iptv_flutter/services/playback/playback_contract.dart';
@@ -43,6 +44,48 @@ void main() {
     });
     expect(platform.playCalls, greaterThan(0));
     expect(adapter.state.status, PlaybackStatus.playing);
+  });
+
+  test('host owns native playback lifecycle', () async {
+    final original = VideoPlayerPlatform.instance;
+    final platform = _RecordingVideoPlayerPlatform();
+    VideoPlayerPlatform.instance = platform;
+    final adapter = VideoPlayerPlaybackAdapter();
+    try {
+      WidgetsBinding.instance.handleAppLifecycleStateChanged(
+        AppLifecycleState.resumed,
+      );
+      await adapter.load(
+        const ContentItem(
+          id: 'live-lifecycle',
+          title: 'Live lifecycle',
+          type: ContentType.live,
+          streamUrl: 'https://example.com/live.m3u8',
+          group: 'Tests',
+        ),
+      );
+      final playCalls = platform.playCalls;
+
+      WidgetsBinding.instance.handleAppLifecycleStateChanged(
+        AppLifecycleState.paused,
+      );
+      expect(adapter.state.status, PlaybackStatus.playing);
+
+      await adapter.pause();
+      WidgetsBinding.instance.handleAppLifecycleStateChanged(
+        AppLifecycleState.resumed,
+      );
+      expect(adapter.state.status, PlaybackStatus.paused);
+      expect(platform.playCalls, playCalls);
+    } finally {
+      await adapter.dispose();
+      await platform.closeEvents();
+      await platform.created.close();
+      VideoPlayerPlatform.instance = original;
+      WidgetsBinding.instance.handleAppLifecycleStateChanged(
+        AppLifecycleState.resumed,
+      );
+    }
   });
 
   group('native lifecycle', () {
@@ -417,6 +460,9 @@ class _RecordingVideoPlayerPlatform extends VideoPlayerPlatform {
 
   @override
   Future<void> setVolume(int playerId, double volume) async {}
+
+  @override
+  Future<void> setMixWithOthers(bool mixWithOthers) async {}
 
   @override
   Future<void> setPlaybackSpeed(int playerId, double speed) async {}

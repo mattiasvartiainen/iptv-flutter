@@ -14,6 +14,17 @@ rootProject.layout.buildDirectory.value(newBuildDir)
 subprojects {
     val newSubprojectBuildDir: Directory = newBuildDir.dir(project.name)
     project.layout.buildDirectory.value(newSubprojectBuildDir)
+
+    if (name == "flutter_secure_storage") {
+        plugins.withId("com.android.library") {
+            extensions.configure<com.android.build.api.variant.LibraryAndroidComponentsExtension> {
+                finalizeDsl {
+                    // Version 8.1.0 pins API 33, below its current AndroidX dependencies.
+                    it.compileSdk = 36
+                }
+            }
+        }
+    }
 }
 subprojects {
     project.evaluationDependsOn(":app")

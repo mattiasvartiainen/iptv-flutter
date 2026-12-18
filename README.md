@@ -13,10 +13,15 @@ and programme data use separate subtly shaded surfaces. An almost-black
 canvas carries a faint, static accent-to-complementary gradient; it does not
 animate or overlay video.
 
-The display name is Bubo IPTV Player; internal package IDs, binary names and
-storage locations remain unchanged so existing playlists and settings survive.
+The display name is Bubo IPTV Player. Native executables are named
+`bubo_iptv.exe` on Windows and `bubo_iptv` on Linux and webOS. Internal package
+IDs and storage locations remain unchanged so existing playlists and settings
+survive. Android retains Flutter's standard APK/AAB filenames; webOS retains
+its app-ID-based IPK filename.
 The bundled owl is cropped from the supplied
 [original artwork](images/1000021379.jpg); that source image is unchanged.
+Windows embeds the same owl in its executable and native window icons, with
+multiple resolutions for Explorer and display scaling.
 
 ## Project layout
 
@@ -83,12 +88,50 @@ Build Linux release:
 bash tool/build-linux.sh
 ```
 
+The executable is `build/linux/<architecture>/release/bundle/bubo_iptv`.
+Distribute the whole bundle, not just the executable.
+
 On Windows 11, create the missing desktop folders once and build Windows:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File tool/bootstrap-platforms.ps1
 powershell -ExecutionPolicy Bypass -File tool/build-windows.ps1
 ```
+
+### Android phone
+
+Enable USB debugging, connect the phone and approve its computer authorization.
+List devices, then run on the chosen phone:
+
+```powershell
+flutter devices
+.\tool\run-android.ps1 -d <device-id>
+```
+
+For an ARM64 phone APK without an attached development session:
+
+```powershell
+flutter build apk --debug --target-platform android-arm64
+flutter install --debug -d <device-id>
+```
+
+The APK is `build/app/outputs/flutter-apk/app-debug.apk`. Android uses the
+Flutter 3.50.2 template toolchain: Gradle 9.5.0, Android Gradle Plugin 9.3.1
+and Kotlin Gradle Plugin 2.4.20, retaining Flutter's legacy Kotlin/DSL
+compatibility flags for the current plugin configuration. Do not bypass
+Flutter's dependency validation. The pinned secure-storage plugin compiles
+against API 36 to satisfy AndroidX metadata checks; its package version and
+encryption implementation are unchanged. Keep the application ID unchanged and
+update in place; do not uninstall or clear app data to resolve build issues.
+If an installed build has a different signing key, resolve that explicitly
+before replacing it.
+
+On-device checks should cover touch navigation and Back, portrait/landscape
+layouts, saved themes, playlist loading, Live playback, movie seek/resume and
+subtitle preferences. VOD pauses in the background and resumes only the same
+active session; Live stops. Build/unit-test success alone does not establish
+these device behaviors. The app's player controller owns this policy; the
+native video plugin's independent pause/resume observer is disabled.
 
 ### Home
 
@@ -136,8 +179,10 @@ with Flutter 3.50.2:
 .\tool\build-windows.ps1 -Architecture x64
 ```
 
-Output is in `build\windows\arm64\runner\Release` or
-`build\windows\x64\runner\Release`, respectively. Without `-Architecture`,
+The executable is `bubo_iptv.exe` in `build\windows\arm64\runner\Release` or
+`build\windows\x64\runner\Release`, respectively. Distribute the whole Release
+folder, including its DLLs and data, not just the executable. Close running
+instances before rebuilding. Without `-Architecture`,
 Flutter chooses the host architecture or honors an existing `FLUTTER_HOST_ARCH`.
 The wrapper uses Flutter from `PATH`;
 use `-FlutterSdkPath <sdk-directory>` or `IPTV_WINDOWS_FLUTTER_SDK` to select
@@ -180,6 +225,9 @@ Run these commands inside the Linux devcontainer. The build wrapper automaticall
 bash tool/build-webos.sh
 bash tool/deploy-webos.sh --device tv
 ```
+
+The IPK contains the native executable `bubo_iptv`; the application ID stays
+`com.flutter.app.iptv-flutter` for upgrades and existing user data.
 
 The device name is registered with the webOS CLI. It can also be supplied through
 `WEBOS_DEVICE`. To install without launching:

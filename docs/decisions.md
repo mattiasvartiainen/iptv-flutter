@@ -156,6 +156,19 @@ uniformly navy/plum/teal. Use faint accent-to-complementary color shading in
 the browsing background and desktop header. This is a static gradient, not
 an animated background, and never an overlay on the video surface.
 
+Build-output follow-up (2026-12-18): the user requested `bubo_iptv.exe` on
+Windows and matching names on other operating systems. This supersedes the
+binary-name restriction above: use `bubo_iptv` for Linux and the webOS native
+executable as well. Keep package/application IDs, Windows company/product
+metadata used for data paths, Linux GTK application ID and storage locations
+unchanged. Android APK/AAB and webOS IPK filenames retain platform conventions;
+this is not an application-ID or Dart-package rename.
+
+Windows icon follow-up (2026-12-18): the user approved using the supplied
+Bubo owl for the Windows executable icon. Replace the existing ICO resource
+with multiple resolutions derived from `images/bubo-owl.png`; the native
+window uses the same resource. Other platform launcher icons remain unchanged.
+
 ### Content activation and details planning (2026-11-25)
 
 Requested product scope: activating a Live TV channel should open playback

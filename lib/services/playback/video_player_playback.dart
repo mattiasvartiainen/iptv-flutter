@@ -77,6 +77,8 @@ class VideoPlayerPlaybackAdapter
     final controller = VideoPlayerController.networkUrl(
       Uri.parse(item.streamUrl),
       httpHeaders: playbackHttpHeaders,
+      // PlayerController owns pause/stop/resume, not the plugin's observer.
+      videoPlayerOptions: VideoPlayerOptions(allowBackgroundPlayback: true),
     );
     _controller = controller;
     _acceptRawEnds = true;

@@ -3,7 +3,7 @@
     "version": "1.0.0",
     "vendor": "LG Electronics",
     "type": "native",
-    "main": "iptv_flutter",
+    "main": "bubo_iptv",
     "title": "Bubo IPTV Player",
     "icon": "icon.png",
     "iconColor": "#ffffff",

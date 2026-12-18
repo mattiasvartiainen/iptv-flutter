@@ -38,6 +38,58 @@ Known toolchain gotchas (from repo memory, keep in mind):
 
 ## 1. Work package status
 
+WP-bubo-android-validation builds and smoke-tests the current app on the
+user-connected Android phone. Dependencies: WP-bubo-branding (DONE).
+The user approved upgrading the Android build toolchain after Flutter 3.50.2
+rejected the old Gradle configuration. Touches: Android Gradle wrapper,
+plugin versions, Kotlin compiler settings, the existing secure-storage
+plugin's compile SDK override, Flutter-managed compatibility
+properties and related documentation. Match the installed Flutter SDK's
+supported template versions without bypassing dependency checks. Preserve
+application ID, existing phone data, touch-first layouts and playback policy.
+Verify APK build/install/launch and available on-device smoke scenarios;
+report playlist/playback scenarios separately when user input is required.
+On-device testing reproduced automatic Live resume on foreground. Keep
+lifecycle ownership in PlayerController rather than the native video plugin;
+include the adapter and a focused regression in this package.
+Run analysis and the full Flutter suite after build-configuration changes.
+Use playback-engineering; consult focused Dart/UI skills before runtime edits.
+
+Android evidence (2026-12-18): debug ARM64 APK builds and updates the existing
+installation without clearing data on a physical Samsung phone running
+Android 17. Verified catalog import/activation, touch navigation, Search,
+Back, saved theme across process restart, and Home Recent with the viewed
+Live channel. The user confirmed Live picture and sound. A controlled device
+test reproduced automatic Live resume before disabling the plugin lifecycle
+observer; the rebuilt/reinstalled fix remains Stopped after a confirmed Android
+activity stop and foreground return. No app-process Flutter/Android runtime
+error entries were observed in the final checks. The temporary USB screen-awake
+setting and original Midnight theme were restored. Movie seek/resume,
+subtitle behavior and portrait/landscape transitions remain unverified on this
+phone. The legacy Settings "Import: never" label was not updated by successful
+catalog imports; use import completion events and loaded catalog content as
+evidence, not that label. Its status-field reconciliation is a separate follow-up.
+
+WP-bubo-windows-icon embeds the supplied Bubo owl in the Windows executable
+and native window icon. Dependencies: WP-bubo-build-outputs (DONE). Touches:
+the existing Windows ICO resource and directly related documentation. Generate
+standard Windows icon sizes from the existing owl crop without changing the
+original image, application identity or other platforms. No Dart skills are
+needed for this native asset change. Verify the ICO frames, actual Windows
+release build and embedded icon, analysis and the full Flutter suite.
+
+WP-bubo-build-outputs renames native executables to `bubo_iptv.exe` on Windows
+and `bubo_iptv` on Linux/webOS, following the user's build-output request.
+Dependencies: WP-bubo-branding (DONE). Touches: Windows/Linux CMake binary
+names and legacy Windows install-prefix cache migration, Windows
+version-resource filename metadata, webOS manifest entrypoint,
+README, decisions and this plan. No Dart skills are needed for native metadata
+changes. Preserve application/package IDs, Windows company/product names,
+Linux GTK identity, data locations and platform package filename conventions.
+Verify the actual Windows release executable and its version resource,
+existing build-wrapper checks, analysis and the full Flutter suite. Linux
+and webOS native builds require their supported Linux environment.
+
 WP-bubo-ambient-background refines the approved Bubo themes after visual
 feedback: retain an almost-black canvas and add faint theme-accent and
 complementary-color gradients instead of a uniform tinted background.
@@ -718,6 +770,9 @@ rules, flutter analyze and flutter test; update completion evidence here.
 | WP-recent-query-planning | Bound Recent-series query work | Catalog | None | S | IMPLEMENTED: History-first joins and the existing partial episode index reduce Recent-series from over 45 seconds to 3 ms on the 269,454-item catalog, verified read-only. Scaled sparse-history regression and 28 focused tests pass; analysis clean. Full suite: 1210 pass, the same four pre-existing Live/Details visual-baseline failures remain; not marked DONE while that baseline is red. Rebuilt native-app validation remains pending. |
 | WP-bubo-branding | Brand Bubo and distinguish browsing surfaces | UI | None | M | DONE (2026-12-18): Bubo display names, supplied owl header, centered/responsive desktop menu, saved Midnight/Twilight/Graphite themes and separated browsing surfaces. Analysis clean; all 1222 tests pass with reviewed rebrand snapshots. Windows ARM64 release builds; debug ANGLE dependency error and native-device verification remain separate (see validation above). |
 | WP-bubo-ambient-background | Refine near-black Bubo backgrounds | UI | WP-bubo-branding | S | DONE (2026-12-18): Almost-black neutral canvas, darker layered panels and static accent/complementary gradients in browsing/header only. Luminance and contrast checks pass; 57 focused tests and all 1222 suite tests pass; analysis clean. Reviewed all 23 affected snapshots. Native rebuild/device review remains pending. |
+| WP-bubo-build-outputs | Rename Bubo native executables | Build | WP-bubo-branding | S | DONE (2026-12-18): Windows/Linux/webOS outputs renamed without changing app IDs or data-path identities. Windows ARM64 release produces bubo_iptv.exe with verified filename/product/company metadata and migrates the existing CMake install-prefix cache. Wrapper checks pass; analysis clean; all 1222 Flutter tests pass. Linux/webOS native builds remain unverified here; supported devcontainer unavailable. |
+| WP-bubo-windows-icon | Embed the Bubo Windows icon | Build | WP-bubo-build-outputs | S | DONE (2026-12-18): Existing Windows resource now contains the supplied owl at 16/24/32/48/64/128/256px. ARM64 release rebuilt; all seven embedded frames match the ICO and decode through native Windows APIs. Source and decoded pixels reviewed. Analysis clean; all 1222 Flutter tests pass. Other platform icons unchanged. |
+| WP-bubo-android-validation | Build and test Bubo on Android | Build | WP-bubo-branding | M | DONE (2026-12-18): Approved Gradle/AGP/Kotlin update and scoped secure-storage compile-SDK compatibility fix. Debug ARM64 APK built and installed in place; native Live playback, background stop, catalog/Recent, touch/Back and saved themes verified (see evidence above). Fixed competing plugin lifecycle observer with a failing-before regression; 77 focused tests and all 1223 suite tests pass; analysis clean. Remaining device scenarios and legacy import-label follow-up are explicit above. |
 | WP-playback-reentrant-state | Protect playback state listeners | Playback | WP-continuity-preparation | S | DONE: Synchronous listeners can request replacement or stop without reentrant stream delivery; a superseded resume cannot seek the replacement. Windows ARM64 MediaKit probe, focused tests and analyzer passed. Full suite: 1154 passed, four known visual-baseline failures. Continuity remains incomplete. |
 | WP-continuity-preparation | Prepare gated continuity and resume | Design | WP-progress-foundation | L | DONE (2026-11-28): Default-off experimental checkpoint lifecycle and unused resume command prepared; analyzer clean, all 1092 Flutter tests pass. MediaKit attribution and native validation remain unresolved. |
 | WP-progress-foundation | Prepare inert progress checkpointing | Design | WP-playback-library-identity | M | DONE (2026-11-28): Inert sampled-playback policy, serialized sessions and atomic checkpoint store; analyzer clean and all 1079 Flutter tests pass. Player integration and natural completion remain blocked. |
