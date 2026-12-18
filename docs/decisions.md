@@ -151,6 +151,11 @@ must remain unchanged to preserve installed user data. Native launcher icons
 are not replaced by this header-branding slice. This resolves the title part
 of D9 only; vendor, package identity and launcher artwork remain separate.
 
+Visual refinement (2026-12-18): keep the canvas almost black rather than
+uniformly navy/plum/teal. Use faint accent-to-complementary color shading in
+the browsing background and desktop header. This is a static gradient, not
+an animated background, and never an overlay on the video surface.
+
 ### Content activation and details planning (2026-11-25)
 
 Requested product scope: activating a Live TV channel should open playback

@@ -14,6 +14,12 @@ void main() {
       accents.add(colors.primary);
       expect(theme.brightness, Brightness.dark);
       expect(theme.scaffoldBackgroundColor, colors.surfaceDim);
+      expect(theme.scaffoldBackgroundColor.computeLuminance(), lessThan(0.003));
+      final gradient = AppTheme.backgroundGradient(colors);
+      expect(gradient.colors.toSet(), hasLength(3));
+      for (final tint in gradient.colors) {
+        expect(tint.computeLuminance(), lessThan(0.02));
+      }
       expect({
         colors.surfaceContainerLowest,
         colors.surfaceContainerLow,
@@ -110,6 +116,7 @@ void main() {
         colors.surfaceContainer,
         colors.surfaceContainerHigh,
         colors.surfaceContainerHighest,
+        ...AppTheme.backgroundGradient(colors).colors,
       ]) {
         expect(contrast(colors.onSurface, surface), greaterThanOrEqualTo(4.5));
         expect(

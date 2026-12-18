@@ -5,6 +5,23 @@ import 'app_tokens.dart';
 import 'player_theme.dart';
 
 abstract final class AppTheme {
+  static LinearGradient backgroundGradient(ColorScheme colors) =>
+      LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Color.alphaBlend(
+            colors.primary.withValues(alpha: 0.14),
+            colors.surfaceDim,
+          ),
+          colors.surfaceDim,
+          Color.alphaBlend(
+            colors.tertiary.withValues(alpha: 0.14),
+            colors.surfaceDim,
+          ),
+        ],
+      );
+
   static ThemeData dark({
     AppThemePreset preset = AppThemePreset.midnight,
     bool remoteFirst = false,
@@ -12,20 +29,12 @@ abstract final class AppTheme {
     bool traditionalFocus = true,
     bool disableAnimations = false,
   }) {
-    final (seed, background) = switch (preset) {
-      AppThemePreset.midnight => (
-        const Color(0xff54c9ee),
-        const Color(0xff0c1425),
-      ),
-      AppThemePreset.twilight => (
-        const Color(0xffb5a0ef),
-        const Color(0xff1a1326),
-      ),
-      AppThemePreset.graphite => (
-        const Color(0xff79cbb8),
-        const Color(0xff141a1a),
-      ),
+    final seed = switch (preset) {
+      AppThemePreset.midnight => const Color(0xff54c9ee),
+      AppThemePreset.twilight => const Color(0xffb5a0ef),
+      AppThemePreset.graphite => const Color(0xff79cbb8),
     };
+    const background = Color(0xff06070b);
     Color tintedSurface(double amount) =>
         Color.alphaBlend(seed.withValues(alpha: amount), background);
     final colors =
@@ -33,13 +42,13 @@ abstract final class AppTheme {
           seedColor: seed,
           brightness: Brightness.dark,
         ).copyWith(
-          surface: tintedSurface(0.03),
+          surface: tintedSurface(0.015),
           surfaceDim: background,
           surfaceContainerLowest: background,
-          surfaceContainerLow: tintedSurface(0.06),
-          surfaceContainer: tintedSurface(0.09),
-          surfaceContainerHigh: tintedSurface(0.12),
-          surfaceContainerHighest: tintedSurface(0.16),
+          surfaceContainerLow: tintedSurface(0.035),
+          surfaceContainer: tintedSurface(0.055),
+          surfaceContainerHigh: tintedSurface(0.075),
+          surfaceContainerHighest: tintedSurface(0.10),
         );
     final base = ThemeData(colorScheme: colors, useMaterial3: true);
     final bodySize = remoteFirst

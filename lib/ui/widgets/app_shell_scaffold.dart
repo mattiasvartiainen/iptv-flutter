@@ -10,6 +10,7 @@ import '../../platform/platform_capabilities.dart';
 import '../../services/catalog/catalog_query.dart';
 import '../../state/app_controller.dart';
 import '../../state/catalog_view_state.dart';
+import '../theme/app_theme.dart';
 import '../theme/app_tokens.dart';
 import 'app_scope.dart';
 
@@ -245,62 +246,73 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
                   ],
                 )
               : null,
-          body: SafeArea(
-            top: !widget.fullscreen,
-            bottom: !widget.fullscreen,
-            child: Row(
-              children: [
-                Offstage(
-                  offstage: desktop || compact || widget.fullscreen,
-                  child: desktop
-                      ? const SizedBox.shrink()
-                      : Shortcuts(
-                          shortcuts: const {
-                            SingleActivator(LogicalKeyboardKey.arrowRight):
-                                _FocusPageContentIntent(),
-                          },
-                          child: Actions(
-                            actions: _focusContentActions(),
-                            child: ExcludeFocus(
-                              excluding: widget.fullscreen,
-                              child: _buildNavigationRail(
-                                context,
-                                controller,
-                                extended: extendedRail,
+          body: DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: widget.fullscreen
+                  ? null
+                  : AppTheme.backgroundGradient(theme.colorScheme),
+            ),
+            child: SafeArea(
+              top: !widget.fullscreen,
+              bottom: !widget.fullscreen,
+              child: Row(
+                children: [
+                  Offstage(
+                    offstage: desktop || compact || widget.fullscreen,
+                    child: desktop
+                        ? const SizedBox.shrink()
+                        : Shortcuts(
+                            shortcuts: const {
+                              SingleActivator(LogicalKeyboardKey.arrowRight):
+                                  _FocusPageContentIntent(),
+                            },
+                            child: Actions(
+                              actions: _focusContentActions(),
+                              child: ExcludeFocus(
+                                excluding: widget.fullscreen,
+                                child: _buildNavigationRail(
+                                  context,
+                                  controller,
+                                  extended: extendedRail,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                ),
-                Offstage(
-                  offstage: desktop || compact || widget.fullscreen,
-                  child: const VerticalDivider(width: 1),
-                ),
-                Expanded(
-                  child: Column(
-                    children: [
-                      Offstage(
-                        offstage:
-                            widget.fullscreen ||
-                            compact ||
-                            (!widget.showBack &&
-                                widget.title == null &&
-                                !_supportsViewToggle(context)),
-                        child: ExcludeFocus(
-                          excluding: widget.fullscreen,
-                          child: _buildPageHeading(context, controller, theme),
-                        ),
-                      ),
-                      Expanded(
-                        child: FocusScope(
-                          node: _contentFocusScope,
-                          child: FocusTraversalGroup(child: widget.child),
-                        ),
-                      ),
-                    ],
                   ),
-                ),
-              ],
+                  Offstage(
+                    offstage: desktop || compact || widget.fullscreen,
+                    child: const VerticalDivider(width: 1),
+                  ),
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Offstage(
+                          offstage:
+                              widget.fullscreen ||
+                              compact ||
+                              (!widget.showBack &&
+                                  widget.title == null &&
+                                  !_supportsViewToggle(context)),
+                          child: ExcludeFocus(
+                            excluding: widget.fullscreen,
+                            child: _buildPageHeading(
+                              context,
+                              controller,
+                              theme,
+                            ),
+                          ),
+                        ),
+                        Expanded(
+                          child: FocusScope(
+                            node: _contentFocusScope,
+                            child: FocusTraversalGroup(child: widget.child),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
           bottomNavigationBar: compact && !widget.fullscreen
@@ -587,9 +599,7 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
         child: Container(
           height: 72,
           decoration: BoxDecoration(
-            gradient: LinearGradient(
-              colors: [scheme.surfaceContainerLow, scheme.surface],
-            ),
+            gradient: AppTheme.backgroundGradient(scheme),
             border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
           ),
           child: LayoutBuilder(

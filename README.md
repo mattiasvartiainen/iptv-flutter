@@ -9,7 +9,9 @@ Choose **Settings > Appearance** for Midnight (navy/cyan, default), Twilight
 (plum/violet), or Graphite (charcoal/teal). The selected theme is saved
 automatically. Desktop navigation is centered beside the supplied owl brand
 when space permits and remains scrollable in narrow windows. Groups, channels
-and programme data use separate subtly shaded surfaces.
+and programme data use separate subtly shaded surfaces. An almost-black
+canvas carries a faint, static accent-to-complementary gradient; it does not
+animate or overlay video.
 
 The display name is Bubo IPTV Player; internal package IDs, binary names and
 storage locations remain unchanged so existing playlists and settings survive.
