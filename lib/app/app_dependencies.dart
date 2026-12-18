@@ -157,6 +157,7 @@ class AppDependencies {
     );
     final userLibrary = catalogRepository.userLibrary;
     final playerController = PlayerController(
+      preferences: AppPreferences(settingsRepository: settingsRepository),
       favorites: userLibrary,
       userLibrary: userLibrary,
       progressCoordinator: PlaybackProgressCoordinator(

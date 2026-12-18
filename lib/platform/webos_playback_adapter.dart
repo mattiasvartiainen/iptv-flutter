@@ -329,7 +329,7 @@ class WebOsPlaybackAdapter
       _subtitleTracks = subtitles.isEmpty
           ? subtitles
           : List.unmodifiable([
-              const PlaybackTrack(id: 'off', label: 'Off'),
+              const PlaybackTrack(id: 'off', label: 'Off', isOff: true),
               ...subtitles,
             ]);
     }
@@ -367,6 +367,7 @@ class WebOsPlaybackAdapter
         return PlaybackTrack(
           id: '${entry.key}',
           label: safe.isEmpty ? '$type track ${entry.key + 1}' : safe,
+          language: safe.isEmpty ? null : safe,
         );
       }),
     );

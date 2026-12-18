@@ -369,6 +369,16 @@ and approved enabling movie continuity on all platforms. It uses observed
 playback and the 98% threshold without inferring natural end. This does not
 establish native event attribution or validation on Android or webOS.
 
+Subtitle preferences (2026-12-18): The user approved automatic subtitle
+selection enabled by default for movies and series, excluding Live. Try the
+preferred language first, then the last manually selected language; if neither
+is present, use Off. Disabling "Automatically use subtitle" starts subsequent
+playback with subtitles off without preventing manual selection. Settings save
+immediately. Remember languages, not per-resource track IDs. A manual selection
+overrides automatic selection for the current playback session. Choosing Off
+clears the last-used language; an explicit preferred language still takes
+precedence next time.
+
 ### D-9 - Palette and theme scope (OPEN)
 Decide whether to retain the current dark palette, adopt the Kanal semantic palette, or also deliver
 its light variant. WP-4.1 may extract current-theme semantic tokens without waiting; it must not silently

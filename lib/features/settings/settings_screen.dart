@@ -7,6 +7,7 @@ import '../../ui/theme/app_tokens.dart';
 import '../../ui/widgets/app_scope.dart';
 import '../../ui/widgets/app_shell_scaffold.dart';
 import 'widgets/playlist_section.dart';
+import 'widgets/subtitle_section.dart';
 import 'widgets/telemetry_section.dart';
 
 class SettingsScreen extends StatelessWidget {
@@ -71,6 +72,8 @@ class SettingsScreen extends StatelessWidget {
                 onDelete: (playlist) =>
                     unawaited(playlists.deletePlaylist(playlist.playlistId)),
               ),
+              const SizedBox(height: 20),
+              SubtitleSection(controller: preferences),
               const SizedBox(height: 20),
               Card(
                 child: SwitchListTile(

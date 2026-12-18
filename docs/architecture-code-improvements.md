@@ -180,6 +180,14 @@ documentation. Skills: playback-engineering, dart-add-unit-test,
 dart-run-static-analysis, dart-write-documentation. Preserve cancellation,
 session generations and saved progress on failure.
 
+WP-subtitle-preferences remembers the last manually selected subtitle language
+for movies and series. It adds autosaved automatic/preferred-language settings
+and matches newly discovered tracks by language rather than resource-local ID.
+Dependency: none. Touches: playback metadata/adapters/controller, preferences,
+Settings, tests and documentation. Skills: playback-engineering,
+dart-add-unit-test, dart-run-static-analysis. Preserve manual override, session
+replacement, error visibility, native logging safeguards and Live behavior.
+
 WP-progress-foundation prepares an inert DE-12 checkpointing foundation.
 Dependency: WP-playback-library-identity. Touches: a playback progress policy
 and serialized coordinator, an atomic SQLite checkpoint store, focused tests,
@@ -628,6 +636,7 @@ rules, flutter analyze and flutter test; update completion evidence here.
 | WP-movie-continuity-rollout | Enable movie continuity | Playback | WP-experimental-movie-continuity | S | DONE: Enabled on all platforms with the approved 30-second threshold; production catalog binding, remote navigation and focused playback tests pass. Flutter analysis is clean; full suite: 1166 pass and four previously observed visual-baseline failures. Android/webOS validation and natural-end attribution remain open. |
 | WP-movie-progress-time-format | Align movie progress timestamps | Playback | WP-movie-continuity-rollout | XS | DONE: Details and Resume use the player time format; focused playback and widget tests pass and analysis is clean. Full suite: 1168 pass, four previously observed visual-baseline failures. |
 | WP-desktop-native-resume | Fix MediaKit movie resume | Playback | WP-movie-continuity-rollout | M | DONE: Delayed-HTTP Windows ARM64 probe reproduces the early-seek failure and confirms the native-start fix at 1:33:54. Analysis is clean; full suite: 1176 pass, four previously observed visual-baseline failures. Provider video and other devices remain unverified. |
+| WP-subtitle-preferences | Remember subtitle languages | Playback | None | M | DONE (2026-12-18): Autosaved automatic/preferred/last-used language policy for movies and series, late-track/session handling and keyboard/failure tests. Analysis clean; 130 focused tests pass; full suite: 1193 pass and the same four known visual-baseline failures. Native-device behavior remains unverified. |
 | WP-playback-reentrant-state | Protect playback state listeners | Playback | WP-continuity-preparation | S | DONE: Synchronous listeners can request replacement or stop without reentrant stream delivery; a superseded resume cannot seek the replacement. Windows ARM64 MediaKit probe, focused tests and analyzer passed. Full suite: 1154 passed, four known visual-baseline failures. Continuity remains incomplete. |
 | WP-continuity-preparation | Prepare gated continuity and resume | Design | WP-progress-foundation | L | DONE (2026-11-28): Default-off experimental checkpoint lifecycle and unused resume command prepared; analyzer clean, all 1092 Flutter tests pass. MediaKit attribution and native validation remain unresolved. |
 | WP-progress-foundation | Prepare inert progress checkpointing | Design | WP-playback-library-identity | M | DONE (2026-11-28): Inert sampled-playback policy, serialized sessions and atomic checkpoint store; analyzer clean and all 1079 Flutter tests pass. Player integration and natural completion remain blocked. |

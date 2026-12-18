@@ -4,6 +4,23 @@ import 'package:iptv_flutter/state/app_preferences_controller.dart';
 import '../support/in_memory_settings_repository.dart';
 
 void main() {
+  test('subtitle settings persist without a Save action', () async {
+    final settings = InMemorySettingsRepository();
+    final controller = AppPreferencesController(settingsRepository: settings);
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    expect(controller.subtitles.automatic, isTrue);
+    await controller.setAutomaticSubtitles(false);
+    await controller.setPreferredSubtitleLanguage('swe');
+    final restored = AppPreferencesController(settingsRepository: settings);
+    addTearDown(restored.dispose);
+    await restored.initialize();
+    expect(restored.subtitles.automatic, isFalse);
+    expect(restored.subtitles.preferredLanguage, 'sv');
+    await restored.setPreferredSubtitleLanguage(null);
+    expect(restored.subtitles.preferredLanguage, isNull);
+  });
+
   test(
     'list view defaults to cards and survives controller recreation',
     () async {

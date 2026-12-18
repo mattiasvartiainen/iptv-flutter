@@ -52,9 +52,16 @@ class PlaybackCapabilities {
 
 @immutable
 class PlaybackTrack {
-  const PlaybackTrack({required this.id, required this.label});
+  const PlaybackTrack({
+    required this.id,
+    required this.label,
+    this.language,
+    this.isOff = false,
+  });
   final String id;
   final String label;
+  final String? language;
+  final bool isOff;
 }
 
 @immutable

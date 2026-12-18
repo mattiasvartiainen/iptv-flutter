@@ -473,6 +473,8 @@ PlaybackMediaInfo desktopPlaybackMediaInfo(PlayerState state) {
             (track) => PlaybackTrack(
               id: track.id,
               label: label(track.id, track.title, track.language, track.codec),
+              language: track.language,
+              isOff: track.id == 'no',
             ),
           ),
     ),
@@ -483,6 +485,8 @@ PlaybackMediaInfo desktopPlaybackMediaInfo(PlayerState state) {
             (track) => PlaybackTrack(
               id: track.id,
               label: label(track.id, track.title, track.language, track.codec),
+              language: track.language,
+              isOff: track.id == 'no',
             ),
           ),
     ),

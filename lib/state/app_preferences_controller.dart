@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 
+import '../services/logging/app_logger.dart';
 import '../services/settings/app_preferences.dart';
 import '../services/settings/settings_repository.dart';
 
@@ -15,13 +16,43 @@ class AppPreferencesController extends ChangeNotifier {
   bool verboseRefreshInfo = false;
   bool useListView = false;
   bool liveUseListView = true;
+  SubtitlePreferences subtitles = const SubtitlePreferences();
+  bool savingSubtitles = false;
+  String? subtitleSettingsError;
 
   Future<void> initialize() async {
     await refreshHomeSectionVisibility();
     await refreshVerboseRefreshInfoSetting();
     useListView = await _preferences.useListView();
     liveUseListView = await _preferences.liveUseListView();
+    subtitles = await _preferences.subtitlePreferences();
     notifyListeners();
+  }
+
+  Future<void> setAutomaticSubtitles(bool enabled) =>
+      _saveSubtitles(() => _preferences.setAutomaticSubtitles(enabled));
+
+  Future<void> setPreferredSubtitleLanguage(String? language) =>
+      _saveSubtitles(() => _preferences.setPreferredSubtitleLanguage(language));
+
+  Future<void> _saveSubtitles(Future<void> Function() save) async {
+    if (savingSubtitles) return;
+    savingSubtitles = true;
+    subtitleSettingsError = null;
+    notifyListeners();
+    try {
+      await save();
+      subtitles = await _preferences.subtitlePreferences();
+    } catch (error) {
+      const DebugAppLogger().error(
+        'subtitle_settings_save_failed',
+        context: {'errorType': error.runtimeType.toString()},
+      );
+      subtitleSettingsError = 'Could not save subtitle settings. Please retry.';
+    } finally {
+      savingSubtitles = false;
+      notifyListeners();
+    }
   }
 
   Future<void> setUseListView(bool enabled) async {

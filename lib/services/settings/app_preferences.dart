@@ -1,5 +1,18 @@
 import '../catalog/catalog_query.dart';
+import '../playback/subtitle_language.dart';
 import 'settings_repository.dart';
+
+class SubtitlePreferences {
+  const SubtitlePreferences({
+    this.automatic = true,
+    this.preferredLanguage,
+    this.lastLanguage,
+  });
+
+  final bool automatic;
+  final String? preferredLanguage;
+  final String? lastLanguage;
+}
 
 class AppPreferences {
   AppPreferences({required SettingsRepository settingsRepository})
@@ -14,6 +27,37 @@ class AppPreferences {
   static const _activePlaylistIdKey = 'active_playlist_id';
   static const _useListViewKey = 'use_list_view';
   static const _liveUseListViewKey = 'live_use_list_view';
+  static const _automaticSubtitlesKey = 'automatic_subtitles';
+  static const _preferredSubtitleLanguageKey = 'preferred_subtitle_language';
+  static const _lastSubtitleLanguageKey = 'last_subtitle_language';
+
+  Future<SubtitlePreferences> subtitlePreferences() async =>
+      SubtitlePreferences(
+        automatic: await _readBool(_automaticSubtitlesKey, defaultValue: true),
+        preferredLanguage: normalizeSubtitleLanguage(
+          await _settingsRepository.getAppSetting(
+            _preferredSubtitleLanguageKey,
+          ),
+        ),
+        lastLanguage: normalizeSubtitleLanguage(
+          await _settingsRepository.getAppSetting(_lastSubtitleLanguageKey),
+        ),
+      );
+
+  Future<void> setAutomaticSubtitles(bool enabled) =>
+      _writeBool(_automaticSubtitlesKey, enabled);
+
+  Future<void> setPreferredSubtitleLanguage(String? language) =>
+      _settingsRepository.setAppSetting(
+        _preferredSubtitleLanguageKey,
+        normalizeSubtitleLanguage(language) ?? '',
+      );
+
+  Future<void> setLastSubtitleLanguage(String? language) =>
+      _settingsRepository.setAppSetting(
+        _lastSubtitleLanguageKey,
+        normalizeSubtitleLanguage(language) ?? '',
+      );
 
   Future<CatalogSort> liveTvSort(String playlistId) =>
       catalogSort(playlistId, CatalogGroupKind.live);

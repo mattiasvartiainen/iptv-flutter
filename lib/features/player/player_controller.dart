@@ -15,7 +15,9 @@ import '../../services/playback/playback_contract.dart';
 import '../../services/playback/playback_labels.dart';
 import '../../services/playback/playback_progress_foundation.dart';
 import '../../services/playback/playback_session.dart';
+import '../../services/playback/subtitle_language.dart';
 import '../../services/security/url_redaction.dart';
+import '../../services/settings/app_preferences.dart';
 
 typedef _FavoriteTarget = ({
   FavoriteRepository repository,
@@ -33,6 +35,7 @@ class PlayerController extends ChangeNotifier {
     this.userLibrary,
     this.onFavoriteChanged,
     this.progressCoordinator,
+    this.preferences,
     Duration Function()? progressElapsed,
   }) : playbackAdapter = PlaybackSession(playbackAdapter, logger: logger),
        _logger = logger,
@@ -69,6 +72,12 @@ class PlayerController extends ChangeNotifier {
   final FavoriteRepository? favorites;
   final UserLibraryRepository? userLibrary;
   final PlaybackProgressCoordinator? progressCoordinator;
+  final AppPreferences? preferences;
+  SubtitlePreferences? _subtitles;
+  bool _subtitleLoadReady = false;
+  bool _subtitleManuallySelected = false;
+  String? _subtitleRequestedId;
+  Future<void> _subtitleSaveTail = Future<void>.value();
   final Duration Function() _progressElapsed;
   PlaybackProgressSession? _progress;
   int _progressSeeks = 0;
@@ -175,6 +184,10 @@ class PlayerController extends ChangeNotifier {
     if (_disposed) return;
     _finishProgress();
     final generation = ++_playbackLoadGeneration;
+    _subtitles = null;
+    _subtitleLoadReady = false;
+    _subtitleManuallySelected = false;
+    _subtitleRequestedId = null;
     final playlistId = item.catalogPlaylistId;
     final itemKey = item.catalogItemKey;
     _libraryIdentity = playlistId == null || itemKey == null
@@ -199,6 +212,23 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
     unawaited(_loadFavorite(item, generation));
     try {
+      if (item.type == ContentType.vod && preferences != null) {
+        try {
+          await _subtitleSaveTail;
+          final subtitles = await preferences!.subtitlePreferences();
+          if (_disposed || generation != _playbackLoadGeneration) return;
+          _subtitles = subtitles;
+        } catch (error, stack) {
+          if (_disposed || generation != _playbackLoadGeneration) return;
+          _subtitles = const SubtitlePreferences(automatic: false);
+          _controlFailure(
+            'player_subtitle_preferences_load_failed',
+            'Could not load subtitle settings. Subtitles will start off.',
+            error,
+            stack,
+          );
+        }
+      }
       final progress = _progress;
       if (resumePosition != null) progress?.seekStarted();
       final loading = resumePosition == null
@@ -211,6 +241,7 @@ class PlayerController extends ChangeNotifier {
         if (identical(progress, _progress)) progress?.seekFinished();
       }
       if (_disposed || generation != _playbackLoadGeneration) return;
+      _subtitleLoadReady = true;
       _handlePlaybackState(playbackAdapter.state);
       final currentRoute = navigationController.currentRoute;
       final routeMatches = currentRoute is PlayerRoute
@@ -498,6 +529,12 @@ class PlayerController extends ChangeNotifier {
       return false;
     }
     final generation = _playbackLoadGeneration;
+    final selectedTrack = subtitle
+        ? _playbackState.value.mediaInfo.subtitleTracks
+              .where((track) => track.id == id)
+              .firstOrNull
+        : null;
+    if (subtitle) _subtitleManuallySelected = true;
     _controlError = null;
     final tracks = adapter;
     try {
@@ -508,6 +545,38 @@ class PlayerController extends ChangeNotifier {
       }
       if (_disposed || generation != _playbackLoadGeneration) return false;
       _handlePlaybackState(adapter.state);
+      if (selectedTrack != null &&
+          _playbackState.value.item?.type == ContentType.vod) {
+        final language = normalizeSubtitleLanguage(selectedTrack.language);
+        final store = preferences;
+        if (store != null && (selectedTrack.isOff || language != null)) {
+          final save = _subtitleSaveTail.then(
+            (_) => store.setLastSubtitleLanguage(language),
+          );
+          _subtitleSaveTail = save.then<void>(
+            (_) {},
+            onError: (Object error, StackTrace stack) {},
+          );
+          try {
+            await save;
+          } catch (error, stack) {
+            if (!_disposed && generation == _playbackLoadGeneration) {
+              _controlFailure(
+                'player_subtitle_preference_save_failed',
+                'Subtitle changed, but could not be remembered. Please retry.',
+                error,
+                stack,
+              );
+            } else {
+              _logger.error(
+                'player_subtitle_preference_save_failed',
+                context: {'errorType': error.runtimeType.toString()},
+              );
+            }
+            return false;
+          }
+        }
+      }
       return true;
     } catch (error, stack) {
       if (!_disposed && generation == _playbackLoadGeneration) {
@@ -519,6 +588,58 @@ class PlayerController extends ChangeNotifier {
         );
       }
       return false;
+    }
+  }
+
+  void _applySubtitles(PlaybackState state) {
+    final options = _subtitles;
+    if (!_subtitleLoadReady ||
+        _subtitleManuallySelected ||
+        options == null ||
+        state.item?.type != ContentType.vod ||
+        !capabilities.supportsSubtitleTracks ||
+        (state.status != PlaybackStatus.playing &&
+            state.status != PlaybackStatus.paused)) {
+      return;
+    }
+    final tracks = state.mediaInfo.subtitleTracks;
+    PlaybackTrack? target;
+    if (options.automatic) {
+      for (final language in [
+        options.preferredLanguage,
+        options.lastLanguage,
+      ]) {
+        if (language == null) continue;
+        target = tracks
+            .where(
+              (track) =>
+                  !track.isOff &&
+                  normalizeSubtitleLanguage(track.language) == language,
+            )
+            .firstOrNull;
+        if (target != null) break;
+      }
+    }
+    target ??= tracks.where((track) => track.isOff).firstOrNull;
+    if (target == null || _subtitleRequestedId == target.id) return;
+    _subtitleRequestedId = target.id;
+    if (state.mediaInfo.selectedSubtitleId == target.id) return;
+    final generation = _playbackLoadGeneration;
+    unawaited(_selectAutomaticSubtitle(target.id, generation));
+  }
+
+  Future<void> _selectAutomaticSubtitle(String id, int generation) async {
+    try {
+      await playbackAdapter.selectSubtitleTrack(id);
+    } catch (error, stack) {
+      if (!_disposed && generation == _playbackLoadGeneration) {
+        _controlFailure(
+          'player_automatic_subtitle_failed',
+          'Could not select subtitles automatically. Choose a track manually.',
+          error,
+          stack,
+        );
+      }
     }
   }
 
@@ -564,6 +685,7 @@ class PlayerController extends ChangeNotifier {
   void _handlePlaybackState(PlaybackState state) {
     if (_disposed) return;
     _playbackState.value = state;
+    _applySubtitles(state);
     final progress = _progress;
     if (progress != null &&
         state.item?.catalogPlaylistId == progress.identity.playlistId &&

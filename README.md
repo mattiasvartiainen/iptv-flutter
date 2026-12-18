@@ -88,6 +88,15 @@ still need validation with representative streams and non-Windows devices.
 On desktop, Resume reports an error if the saved position cannot be confirmed
 within 30 seconds rather than silently starting from the beginning.
 
+### Subtitle preferences
+
+Settings includes **Automatically use subtitle** (on by default) and a
+**Preferred subtitle language**. Movies and series try the preferred language,
+then the last manually selected language; if neither is available, subtitles
+start off. Turn automatic selection off to always start without subtitles.
+Manual selection is still available and is remembered for future playback.
+Live TV is unchanged. Matching requires language metadata from the stream.
+
 On an ARM64 Windows host, select either native ARM64 or emulated x64 output
 with Flutter 3.50.2:
 

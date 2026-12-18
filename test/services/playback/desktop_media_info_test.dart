@@ -60,6 +60,9 @@ void main() {
     expect(info.audioCodec, 'aac');
     expect(info.channelLayout, '5.1');
     expect(info.subtitleTracks.map((track) => track.label), ['Off', 'sv']);
+    expect(info.subtitleTracks.first.isOff, isTrue);
+    expect(info.subtitleTracks.last.isOff, isFalse);
+    expect(info.subtitleTracks.last.language, 'sv');
   });
 
   test('unknown codec/FPS/layout remain absent rather than guessed', () {

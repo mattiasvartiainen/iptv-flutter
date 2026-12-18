@@ -74,6 +74,7 @@ TestAppControllers createTestControllers({
     navigationController: navigationController,
   );
   final player = PlayerController(
+    preferences: AppPreferences(settingsRepository: settingsRepository),
     playbackAdapter: playbackAdapter,
     navigationController: navigationController,
     favorites: favorites,

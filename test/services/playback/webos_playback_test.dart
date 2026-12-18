@@ -473,6 +473,9 @@ void main() {
       expect(info.selectedAudioId, isNull);
       expect(info.selectedSubtitleId, isNull);
       expect(info.subtitleTracks.map((t) => t.id), ['off', '0']);
+      expect(info.subtitleTracks.first.isOff, isTrue);
+      expect(info.subtitleTracks.last.language, 'fr');
+      expect(info.audioTracks.map((t) => t.language), ['en', null, null]);
       await adapter.selectAudioTrack('1');
       expect(platform.calls, contains('audio:1'));
       expect(adapter.state.mediaInfo.selectedAudioId, isNull);
