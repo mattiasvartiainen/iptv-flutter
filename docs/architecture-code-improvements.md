@@ -38,6 +38,16 @@ Known toolchain gotchas (from repo memory, keep in mind):
 
 ## 1. Work package status
 
+WP-recent-query-planning fixes the Recent-series startup regression on large
+catalogs. Dependencies: none (correctness repair). Touches:
+`sqlite_catalog_query_service.dart`, existing user-library query tests and
+this plan. Skills: dart-add-unit-test, dart-run-static-analysis. Drive Recent
+queries from watch history before evaluating catalog/series filters; preserve
+date ordering, pagination and hidden/adult filtering. Reuse existing indexes,
+without changing user data or migrations. Verify a scaled sparse-history
+regression, the exact production queries against a read-only real catalog,
+focused tests, analysis and the full suite.
+
 WP-home-recent-artwork extends WP-home-personalization with paged Recent
 groups for Live, Movies and Series, remembering the selection. Home combines
 up to three entries per section in descending viewing-date order; series
@@ -666,6 +676,7 @@ rules, flutter analyze and flutter test; update completion evidence here.
 | WP-subtitle-preferences | Remember subtitle languages | Playback | None | M | DONE (2026-12-18): Autosaved automatic/preferred/last-used language policy for movies and series, late-track/session handling and keyboard/failure tests. Analysis clean; 130 focused tests pass; full suite: 1193 pass and the same four known visual-baseline failures. Native-device behavior remains unverified. |
 | WP-home-personalization | Improve Home previews and Recent | Home | None | M | DONE (2026-12-18): Add-playlist prompt, first-variant Live previews with logos/EPG, hover/focus artwork cards and persisted Recent. Focused UI/history/persistence/architecture tests pass; reviewed compact/wide Home snapshots updated. Analysis clean; full suite: 1204 pass and four remaining visual-baseline failures (Live/Details). Device validation remains pending. |
 | WP-home-recent-artwork | Extend Recent and load Home posters | Home | WP-home-personalization | M | IMPLEMENTED (2026-12-18): Paged and remembered Recent groups, three-per-type chronological Home history, series-overview aggregation, episode-start history and cancellable missing-poster resolution. Live logos moved left; reviewed Home snapshots updated. Architecture and focused tests pass; analysis clean. Full suite: 1209 pass, the same four pre-existing Live/Details visual-baseline failures remain; not marked DONE while that baseline is red. Native-device validation remains pending. |
+| WP-recent-query-planning | Bound Recent-series query work | Catalog | None | S | IMPLEMENTED: History-first joins and the existing partial episode index reduce Recent-series from over 45 seconds to 3 ms on the 269,454-item catalog, verified read-only. Scaled sparse-history regression and 28 focused tests pass; analysis clean. Full suite: 1210 pass, the same four pre-existing Live/Details visual-baseline failures remain; not marked DONE while that baseline is red. Rebuilt native-app validation remains pending. |
 | WP-playback-reentrant-state | Protect playback state listeners | Playback | WP-continuity-preparation | S | DONE: Synchronous listeners can request replacement or stop without reentrant stream delivery; a superseded resume cannot seek the replacement. Windows ARM64 MediaKit probe, focused tests and analyzer passed. Full suite: 1154 passed, four known visual-baseline failures. Continuity remains incomplete. |
 | WP-continuity-preparation | Prepare gated continuity and resume | Design | WP-progress-foundation | L | DONE (2026-11-28): Default-off experimental checkpoint lifecycle and unused resume command prepared; analyzer clean, all 1092 Flutter tests pass. MediaKit attribution and native validation remain unresolved. |
 | WP-progress-foundation | Prepare inert progress checkpointing | Design | WP-playback-library-identity | M | DONE (2026-11-28): Inert sampled-playback policy, serialized sessions and atomic checkpoint store; analyzer clean and all 1079 Flutter tests pass. Player integration and natural completion remain blocked. |

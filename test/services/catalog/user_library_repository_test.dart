@@ -367,6 +367,82 @@ https://stream.test/series/marked-two.mp4
     },
   );
 
+  test(
+    'Recent-series stays bounded with a large catalog and sparse history',
+    () async {
+      final db = await adapter.database;
+      final group = await db.insert('groups', {
+        'playlist_id': 'library',
+        'kind': 3,
+        'title': 'Series',
+        'sort_title': 'series',
+        'ord': 1,
+        'item_count': 10000,
+      });
+      await db.rawInsert(
+        '''
+WITH RECURSIVE numbers(n) AS (
+  VALUES(1) UNION ALL SELECT n + 1 FROM numbers WHERE n < 1000
+)
+INSERT INTO series_v8 (
+  series_key, playlist_id, group_id, title, sort_title,
+  season_count, episode_count, ord
+)
+SELECT n, 'library', ?, 'Show ' || n, 'show ' || n, 1, 10, n
+FROM numbers
+''',
+        [group],
+      );
+      await db.rawInsert(
+        '''
+WITH RECURSIVE episodes(n) AS (
+  VALUES(1) UNION ALL SELECT n + 1 FROM episodes WHERE n < 10
+)
+INSERT INTO items (
+  playlist_id, item_key, content_hash, ord, kind, group_id, title,
+  sort_title, stream_url, series_key, season_number, episode_number
+)
+SELECT 'library', 100000 + s.series_key * 10 + e.n, 0,
+  s.series_key * 10 + e.n, 3, ?, s.title || ' S01 E' || e.n,
+  s.sort_title || ' s01 e' || e.n, 'https://stream.test/episode',
+  s.series_key, 1, e.n
+FROM series_v8 s CROSS JOIN episodes e
+WHERE s.playlist_id = 'library'
+''',
+        [group],
+      );
+      final query = SqliteCatalogQueryService(
+        databaseAdapter: adapter,
+        searchIndexer: SqliteCatalogSearchIndexer(
+          databaseAdapter: adapter,
+          autoStartWorker: false,
+        ),
+      );
+      final timer = Stopwatch()..start();
+      final empty = await query.recentPage(
+        'library',
+        kind: CatalogGroupKind.series,
+        limit: 3,
+      );
+      expect(empty.items, isEmpty);
+      expect(timer.elapsed, lessThan(const Duration(seconds: 2)));
+      await library.recordWatchHistory(
+        playlistId: 'library',
+        itemKey: 100011,
+        completed: false,
+      );
+      timer.reset();
+      final watched = await query.recentPage(
+        'library',
+        kind: CatalogGroupKind.series,
+        limit: 3,
+      );
+      expect(watched.total, 1);
+      expect((watched.items.single as RecentSeriesEntry).series.id, '1');
+      expect(timer.elapsed, lessThan(const Duration(seconds: 2)));
+    },
+  );
+
   test('user rows are keyed by item and survive the item leaving the '
       'catalog', () async {
     await library.setFavorite(

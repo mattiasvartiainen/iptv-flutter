@@ -68,7 +68,8 @@ class SqliteCatalogQueryService
           .join(' OR ');
       filters.add(
         'NOT EXISTS (SELECT 1 FROM items i '
-        'WHERE i.playlist_id = s.playlist_id AND i.series_key = s.series_key '
+        'WHERE i.kind = 3 AND i.playlist_id = s.playlist_id '
+        'AND i.series_key = s.series_key '
         'AND ($markedEpisodes))',
       );
     }
@@ -77,18 +78,20 @@ class SqliteCatalogQueryService
               's.season_count, s.episode_count, s.group_id'
         : catalogItemSummaryColumns;
     final seriesJoin = isSeries
-        ? 'JOIN series_v8 s ON s.playlist_id = m.playlist_id '
+        ? 'CROSS JOIN series_v8 s ON s.playlist_id = m.playlist_id '
               'AND s.series_key = m.series_key '
         : '';
     final partition = isSeries ? 's.series_key' : 'm.id';
+    // Keep sparse history first; reordered joins can scan every episode and
+    // recheck entire series before discovering that none were watched.
     final cte =
         'WITH ranked AS (SELECT $columns, w.watched_at, w.id AS history_id, '
         'ROW_NUMBER() OVER (PARTITION BY $partition '
         'ORDER BY w.watched_at DESC, w.id DESC) AS recent_rank '
         'FROM watch_history_v8 w '
-        'JOIN items m ON m.playlist_id = w.playlist_id AND m.item_key = w.item_key '
+        'CROSS JOIN items m ON m.playlist_id = w.playlist_id AND m.item_key = w.item_key '
         '$seriesJoin'
-        'JOIN groups g ON g.id = ${isSeries ? 's' : 'm'}.group_id '
+        'CROSS JOIN groups g ON g.id = ${isSeries ? 's' : 'm'}.group_id '
         'WHERE w.playlist_id = ? AND w.profile_id = ? '
         'AND NOT EXISTS (SELECT 1 FROM hidden_groups_v8 h '
         'WHERE h.playlist_id = m.playlist_id AND h.kind = g.kind '
