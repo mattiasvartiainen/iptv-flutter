@@ -13,6 +13,12 @@ void main() {
     preferences = AppPreferences(settingsRepository: settings);
   });
 
+  test('invalid stored theme is reported without changing storage', () async {
+    settings.appSettings['theme_preset'] = 'invalid';
+    await expectLater(preferences.themePreset(), throwsFormatException);
+    expect(settings.appSettings['theme_preset'], 'invalid');
+  });
+
   test('sort preferences are independent per section and playlist', () async {
     expect(
       await preferences.catalogSort('p1', CatalogGroupKind.movie),

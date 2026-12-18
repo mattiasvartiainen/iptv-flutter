@@ -16,7 +16,6 @@ import 'package:iptv_flutter/services/playback/fake_playback.dart';
 import 'package:iptv_flutter/services/playback/playback_contract.dart';
 import 'package:iptv_flutter/services/settings/settings_repository.dart';
 import 'package:iptv_flutter/state/playlists_controller.dart';
-import 'package:iptv_flutter/ui/theme/app_tokens.dart';
 import 'package:iptv_flutter/ui/widgets/app_scope.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -104,7 +103,7 @@ void main() {
           theme.textTheme.bodyMedium?.fontSize,
           input == PrimaryInput.remote ? 18 : 16,
         );
-        expect(theme.scaffoldBackgroundColor, AppTokens.background);
+        expect(theme.scaffoldBackgroundColor, theme.colorScheme.surfaceDim);
         expect(tester.takeException(), isNull);
       },
     );

@@ -2,6 +2,8 @@ import '../catalog/catalog_query.dart';
 import '../playback/subtitle_language.dart';
 import 'settings_repository.dart';
 
+enum AppThemePreset { midnight, twilight, graphite }
+
 class SubtitlePreferences {
   const SubtitlePreferences({
     this.automatic = true,
@@ -30,6 +32,20 @@ class AppPreferences {
   static const _automaticSubtitlesKey = 'automatic_subtitles';
   static const _preferredSubtitleLanguageKey = 'preferred_subtitle_language';
   static const _lastSubtitleLanguageKey = 'last_subtitle_language';
+  static const _themePresetKey = 'theme_preset';
+
+  Future<AppThemePreset> themePreset() async {
+    final value = await _settingsRepository.getAppSetting(_themePresetKey);
+    return switch (value) {
+      null || 'midnight' => AppThemePreset.midnight,
+      'twilight' => AppThemePreset.twilight,
+      'graphite' => AppThemePreset.graphite,
+      _ => throw const FormatException('Invalid theme preference.'),
+    };
+  }
+
+  Future<void> setThemePreset(AppThemePreset preset) =>
+      _settingsRepository.setAppSetting(_themePresetKey, preset.name);
 
   Future<SubtitlePreferences> subtitlePreferences() async =>
       SubtitlePreferences(

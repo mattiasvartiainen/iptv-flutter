@@ -19,6 +19,9 @@ class AppPreferencesController extends ChangeNotifier {
   SubtitlePreferences subtitles = const SubtitlePreferences();
   bool savingSubtitles = false;
   String? subtitleSettingsError;
+  AppThemePreset themePreset = AppThemePreset.midnight;
+  bool savingTheme = false;
+  String? themeSettingsError;
 
   Future<void> initialize() async {
     await refreshHomeSectionVisibility();
@@ -26,7 +29,28 @@ class AppPreferencesController extends ChangeNotifier {
     useListView = await _preferences.useListView();
     liveUseListView = await _preferences.liveUseListView();
     subtitles = await _preferences.subtitlePreferences();
+    themePreset = await _preferences.themePreset();
     notifyListeners();
+  }
+
+  Future<void> setThemePreset(AppThemePreset preset) async {
+    if (savingTheme) return;
+    savingTheme = true;
+    themeSettingsError = null;
+    notifyListeners();
+    try {
+      await _preferences.setThemePreset(preset);
+      themePreset = preset;
+    } catch (error) {
+      const DebugAppLogger().error(
+        'theme_settings_save_failed',
+        context: {'errorType': error.runtimeType.toString()},
+      );
+      themeSettingsError = 'Could not save theme. Please retry.';
+    } finally {
+      savingTheme = false;
+      notifyListeners();
+    }
   }
 
   Future<void> setAutomaticSubtitles(bool enabled) =>

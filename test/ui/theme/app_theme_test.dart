@@ -1,20 +1,30 @@
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iptv_flutter/services/settings/app_preferences.dart';
 import 'package:iptv_flutter/ui/theme/app_theme.dart';
 import 'package:iptv_flutter/ui/theme/app_tokens.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  test('preserves the existing dark palette and background', () {
-    final theme = AppTheme.dark();
-    expect(theme.colorScheme, ThemeData.dark().colorScheme);
-    expect(theme.scaffoldBackgroundColor, const Color(0xff071412));
-    expect(theme.cardTheme.shape, AppTokens.cardShape);
-    expect(
-      theme.listTileTheme.selectedTileColor,
-      theme.colorScheme.secondaryContainer,
-    );
-    expect(theme.listTileTheme.selectedTileColor, isNot(AppTokens.focusRing));
+  test('dark presets use distinct accents and layered browsing surfaces', () {
+    final accents = <Color>{};
+    for (final preset in AppThemePreset.values) {
+      final theme = AppTheme.dark(preset: preset);
+      final colors = theme.colorScheme;
+      accents.add(colors.primary);
+      expect(theme.brightness, Brightness.dark);
+      expect(theme.scaffoldBackgroundColor, colors.surfaceDim);
+      expect({
+        colors.surfaceContainerLowest,
+        colors.surfaceContainerLow,
+        colors.surfaceContainer,
+        colors.surfaceContainerHigh,
+      }, hasLength(4));
+      expect(theme.cardTheme.shape, AppTokens.cardShape);
+      expect(theme.listTileTheme.selectedTileColor, colors.secondaryContainer);
+      expect(theme.listTileTheme.selectedTileColor, isNot(AppTokens.focusRing));
+    }
+    expect(accents, hasLength(AppThemePreset.values.length));
   });
 
   test('compact and remote density use discrete type and target sizes', () {
@@ -79,8 +89,6 @@ void main() {
   });
 
   test('text and focus colors meet contrast thresholds on actual surfaces', () {
-    final theme = AppTheme.dark();
-    final colors = theme.colorScheme;
     double contrast(Color foreground, Color background) {
       final foregroundLuminance = foreground.computeLuminance();
       final backgroundLuminance = background.computeLuminance();
@@ -93,27 +101,32 @@ void main() {
       return (brighter + 0.05) / (darker + 0.05);
     }
 
-    for (final surface in [
-      AppTokens.background,
-      colors.surface,
-      colors.surfaceContainerLow,
-      colors.surfaceContainerHighest,
-    ]) {
-      expect(contrast(colors.onSurface, surface), greaterThanOrEqualTo(4.5));
+    for (final preset in AppThemePreset.values) {
+      final colors = AppTheme.dark(preset: preset).colorScheme;
+      for (final surface in [
+        colors.surfaceDim,
+        colors.surface,
+        colors.surfaceContainerLow,
+        colors.surfaceContainer,
+        colors.surfaceContainerHigh,
+        colors.surfaceContainerHighest,
+      ]) {
+        expect(contrast(colors.onSurface, surface), greaterThanOrEqualTo(4.5));
+        expect(
+          contrast(colors.onSurfaceVariant, surface),
+          greaterThanOrEqualTo(4.5),
+        );
+        expect(contrast(AppTokens.focusRing, surface), greaterThanOrEqualTo(3));
+      }
       expect(
-        contrast(colors.onSurfaceVariant, surface),
+        contrast(colors.onPrimary, colors.primary),
         greaterThanOrEqualTo(4.5),
       );
-      expect(contrast(AppTokens.focusRing, surface), greaterThanOrEqualTo(3));
+      expect(
+        contrast(colors.onSecondaryContainer, colors.secondaryContainer),
+        greaterThanOrEqualTo(4.5),
+      );
     }
-    expect(
-      contrast(colors.onPrimary, colors.primary),
-      greaterThanOrEqualTo(4.5),
-    );
-    expect(
-      contrast(colors.onSecondaryContainer, colors.secondaryContainer),
-      greaterThanOrEqualTo(4.5),
-    );
   });
 
   for (final remote in [false, true]) {

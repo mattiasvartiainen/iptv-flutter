@@ -123,17 +123,23 @@ class _IptvAppState extends State<IptvApp> with WidgetsBindingObserver {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+    listenable: widget.dependencies.preferencesController,
+    builder: (context, _) => _buildApp(context),
+  );
+
+  Widget _buildApp(BuildContext context) {
     final remoteFirst = widget.dependencies.capabilities.isRemoteFirst;
     final remoteUiScale = widget.dependencies.capabilities.remoteUiScale;
     return MaterialApp(
-      title: 'IPTV',
+      title: 'Bubo IPTV Player',
       navigatorKey: _rootNavigatorKey,
       navigatorObservers: [_rootFocusObserver],
       shortcuts: buildAppShortcuts(
         extraShortcuts: widget.dependencies.extraShortcuts,
       ),
       theme: AppTheme.dark(
+        preset: widget.dependencies.preferencesController.themePreset,
         remoteFirst: remoteFirst,
         remoteUiScale: remoteUiScale,
       ),
@@ -157,6 +163,7 @@ class _IptvAppState extends State<IptvApp> with WidgetsBindingObserver {
             },
             child: Theme(
               data: AppTheme.dark(
+                preset: widget.dependencies.preferencesController.themePreset,
                 remoteFirst: remoteFirst,
                 remoteUiScale: remoteUiScale,
                 traditionalFocus:

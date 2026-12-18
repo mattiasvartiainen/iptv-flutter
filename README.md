@@ -1,9 +1,20 @@
-# iptv_flutter
+# Bubo IPTV Player
 
 TV-first Flutter IPTV for Android (phone and TV), Windows and LG webOS.
 Linux desktop is a development/testing target. See the
 [documentation index](docs/README.md) for current architecture, work packages
 and historical reference documents.
+
+Choose **Settings > Appearance** for Midnight (navy/cyan, default), Twilight
+(plum/violet), or Graphite (charcoal/teal). The selected theme is saved
+automatically. Desktop navigation is centered beside the supplied owl brand
+when space permits and remains scrollable in narrow windows. Groups, channels
+and programme data use separate subtly shaded surfaces.
+
+The display name is Bubo IPTV Player; internal package IDs, binary names and
+storage locations remain unchanged so existing playlists and settings survive.
+The bundled owl is cropped from the supplied
+[original artwork](images/1000021379.jpg); that source image is unchanged.
 
 ## Project layout
 

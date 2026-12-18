@@ -5,7 +5,6 @@ abstract final class AppTokens {
   static const expandedBreakpoint = 840.0;
   static const compactNavigationFallbackHeight = 520.0;
 
-  static const background = Color(0xff071412);
   static const focusRing = Colors.white;
   static const focusRingWidth = 3.0;
   static const pageInset = 40.0;

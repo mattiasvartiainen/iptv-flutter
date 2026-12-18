@@ -8,7 +8,7 @@
         android:required="false" />
 
     <application
-        android:label="iptv_flutter"
+        android:label="Bubo IPTV Player"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher"
         android:banner="@drawable/tv_banner"

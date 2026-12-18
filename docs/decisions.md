@@ -114,8 +114,10 @@ policy and align the manifest.
 - Affects: [architecture.md](architecture.md) §10, `webos/meta/appinfo.json`.
 
 ### D9 — App manifest identity 🔶
-Replace the scaffold defaults in `webos/meta/appinfo.json` (`id: com.flutter.app.iptv-flutter`,
-vendor "LG Electronics", title "Flutter iptv_flutter app") and add a real icon before packaging.
+The Bubo scope below updates the display title in `webos/meta/appinfo.json` to
+"Bubo IPTV Player". The existing `com.flutter.app.iptv-flutter` ID is preserved
+to retain user data. Vendor "LG Electronics" and launcher artwork still need a
+separate packaging decision; no new vendor or package identity is inferred.
 - Affects: `webos/meta/appinfo.json`.
 
 ### D10 — Rendering backend 🔶
@@ -134,6 +136,20 @@ choices before navigating a route. The scale, focus model, root Back behavior,
 and native key delivery still require LG TV validation.
 
 ## Architecture Work Package Decisions
+
+### Bubo branding and appearance (2026-12-18)
+
+The user approved the Bubo IPTV Player display name, supplied owl artwork in
+`images/1000021379.jpg`, top-left desktop branding with centered navigation
+when space permits, and three restrained dark themes: Midnight (navy/cyan,
+default), Twilight (plum/violet) and Graphite (charcoal/teal). Theme selection
+is inline in Settings and saved automatically. Distinguish groups, channels
+and programme data using semantic surfaces, borders and subtle gradients.
+Preserve focus/Back, live playback and the black/transparent video surfaces.
+Display-name metadata may change; package IDs, binary names and storage paths
+must remain unchanged to preserve installed user data. Native launcher icons
+are not replaced by this header-branding slice. This resolves the title part
+of D9 only; vendor, package identity and launcher artwork remain separate.
 
 ### Content activation and details planning (2026-11-25)
 
@@ -399,10 +415,11 @@ overrides automatic selection for the current playback session. Choosing Off
 clears the last-used language; an explicit preferred language still takes
 precedence next time.
 
-### D-9 - Palette and theme scope (OPEN)
-Decide whether to retain the current dark palette, adopt the Kanal semantic palette, or also deliver
-its light variant. WP-4.1 may extract current-theme semantic tokens without waiting; it must not silently
-adopt a new palette. Theme selection/persistence, branding, and new fonts need explicitly scoped work.
+### D-9 - Palette and theme scope (RESOLVED 2026-12-18)
+The Bubo branding scope above approves three saved dark presets: Midnight,
+Twilight and Graphite. Use semantic Material surfaces and the existing fonts;
+neither the Kanal palette nor a light theme is adopted. The earlier WP-4.1
+scope only extracted the then-current dark tokens.
 
 ### D-10 - Adaptive navigation composition (RESOLVED 2026-10-09)
 Approved composition: compact four bottom destinations (Home, Live, Movies, Series) with Search and

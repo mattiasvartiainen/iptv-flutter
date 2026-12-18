@@ -202,7 +202,7 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
         child: Scaffold(
           appBar: desktop && !widget.fullscreen
               ? PreferredSize(
-                  preferredSize: const Size.fromHeight(64),
+                  preferredSize: const Size.fromHeight(72),
                   child: _buildTopNavigation(context, controller),
                 )
               : compact && !widget.fullscreen
@@ -216,7 +216,7 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
                         )
                       : null,
                   title: Text(
-                    widget.title ?? 'IPTV',
+                    widget.title ?? 'Bubo IPTV Player',
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -476,11 +476,22 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
       leading: extended
           ? Padding(
               padding: EdgeInsets.symmetric(vertical: 16.0 * remoteScale),
-              child: Text(
-                'IPTV',
-                style: Theme.of(
-                  context,
-                ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+              child: SizedBox(
+                width: 166 * remoteScale,
+                child: Column(
+                  children: [
+                    Text(
+                      'Bubo',
+                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    Text(
+                      'IPTV Player',
+                      style: Theme.of(context).textTheme.labelSmall,
+                    ),
+                  ],
+                ),
               ),
             )
           : const SizedBox(height: 16),
@@ -568,38 +579,136 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
       Icons.search,
       Icons.settings_outlined,
     ];
+    final scheme = Theme.of(context).colorScheme;
     return Material(
-      color: Theme.of(context).colorScheme.surface,
+      color: scheme.surface,
       child: SafeArea(
         bottom: false,
-        child: SizedBox(
-          height: 64,
-          child: SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: [
-                for (var index = 0; index < labels.length; index++)
-                  Semantics(
-                    selected: selected == index,
-                    child: TextButton.icon(
-                      onPressed: () {
-                        navigation.requestedRailFocusIndex = index;
-                        _openRailDestination(controller, index);
-                        _scheduleFocusCheck();
-                      },
-                      icon: Icon(icons[index]),
-                      label: Text(labels[index], key: _railLabelKeys[index]),
-                      style: selected == index
-                          ? TextButton.styleFrom(
-                              backgroundColor: Theme.of(
-                                context,
-                              ).colorScheme.secondaryContainer,
-                            )
-                          : null,
+        child: Container(
+          height: 72,
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              colors: [scheme.surfaceContainerLow, scheme.surface],
+            ),
+            border: Border(bottom: BorderSide(color: scheme.outlineVariant)),
+          ),
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final wide = constraints.maxWidth >= 1100;
+              final showName =
+                  wide && MediaQuery.textScalerOf(context).scale(16) <= 24;
+              final brandWidth = showName ? 220.0 : 64.0;
+              return Row(
+                children: [
+                  SizedBox(
+                    width: brandWidth,
+                    child: Semantics(
+                      label: 'Bubo IPTV Player',
+                      image: true,
+                      child: ExcludeSemantics(
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 8),
+                          child: Row(
+                            children: [
+                              ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: Image.asset(
+                                  'images/bubo-owl.png',
+                                  width: 48,
+                                  height: 48,
+                                  cacheWidth: 144,
+                                  fit: BoxFit.contain,
+                                ),
+                              ),
+                              if (showName) ...[
+                                const SizedBox(width: 10),
+                                Flexible(
+                                  child: Column(
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        'Bubo',
+                                        maxLines: 1,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleLarge
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w700,
+                                              letterSpacing: 0.6,
+                                            ),
+                                      ),
+                                      Text(
+                                        'IPTV Player',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .labelSmall
+                                            ?.copyWith(
+                                              color: scheme.onSurfaceVariant,
+                                            ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                        ),
+                      ),
                     ),
                   ),
-              ],
-            ),
+                  Expanded(
+                    child: LayoutBuilder(
+                      builder: (context, menu) => SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(minWidth: menu.maxWidth),
+                          child: Row(
+                            key: const ValueKey('desktop-top-menu'),
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: [
+                              for (
+                                var index = 0;
+                                index < labels.length;
+                                index++
+                              )
+                                Semantics(
+                                  selected: selected == index,
+                                  child: TextButton.icon(
+                                    onPressed: () {
+                                      navigation.requestedRailFocusIndex =
+                                          index;
+                                      _openRailDestination(controller, index);
+                                      _scheduleFocusCheck();
+                                    },
+                                    icon: Icon(icons[index]),
+                                    label: Text(
+                                      labels[index],
+                                      key: _railLabelKeys[index],
+                                    ),
+                                    style: selected == index
+                                        ? TextButton.styleFrom(
+                                            backgroundColor:
+                                                scheme.secondaryContainer,
+                                            foregroundColor:
+                                                scheme.onSecondaryContainer,
+                                          )
+                                        : null,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (wide) SizedBox(width: brandWidth),
+                ],
+              );
+            },
           ),
         ),
       ),

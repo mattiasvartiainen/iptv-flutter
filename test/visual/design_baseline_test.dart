@@ -7,10 +7,12 @@ import 'package:iptv_flutter/features/catalog/widgets/catalog_focus_context.dart
 import 'package:iptv_flutter/models/content_item.dart';
 import 'package:iptv_flutter/platform/platform_capabilities.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
+import 'package:iptv_flutter/services/settings/app_preferences.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../support/app_harness.dart';
+import '../support/in_memory_settings_repository.dart';
 import '../support/visual_fixture_http.dart';
 
 const _playlistId = 'test-fixture-playlist';
@@ -118,6 +120,51 @@ void main() {
     PaintingBinding.instance.imageCache.clear();
     PaintingBinding.instance.imageCache.clearLiveImages();
   });
+
+  for (final preset in AppThemePreset.values) {
+    testWidgets('Bubo desktop branding ${preset.name}', (tester) async {
+      try {
+        final settings = InMemorySettingsRepository()
+          ..appSettings['theme_preset'] = preset.name;
+        final harness = await pumpIptvApp(
+          tester,
+          size: const Size(1440, 900),
+          settingsRepository: settings,
+          capabilities: const PlatformCapabilities(
+            primaryInput: PrimaryInput.pointer,
+            hasHardwareBack: false,
+            supportsHover: true,
+          ),
+          catalogQueryService: InMemoryCatalogQueryService(
+            _playlistId,
+            _fixtures,
+          ),
+        );
+        await harness.controllers.preferences.initialize();
+        await tester.pumpAndSettle();
+        await _waitForArtwork(
+          tester,
+          find.descendant(
+            of: find.byKey(const ValueKey('channel-one')),
+            matching: _loadedArtwork(),
+          ),
+        );
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/bubo_${preset.name}_home.png'),
+        );
+        harness.controllers.app.openSettings();
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        await expectLater(
+          find.byType(MaterialApp),
+          matchesGoldenFile('goldens/bubo_${preset.name}_settings.png'),
+        );
+      } finally {
+        uninstallVisualFixtureHttp();
+      }
+    });
+  }
 
   for (final (label, size) in [
     ('compact', const Size(390, 844)),

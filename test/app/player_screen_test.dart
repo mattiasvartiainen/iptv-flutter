@@ -16,6 +16,7 @@ import 'package:iptv_flutter/platform/platform_capabilities.dart';
 import 'package:iptv_flutter/services/catalog/favorite_repository.dart';
 import 'package:iptv_flutter/services/playback/fake_playback.dart';
 import 'package:iptv_flutter/services/playback/playback_adapter.dart';
+import 'package:iptv_flutter/services/settings/app_preferences.dart';
 import 'package:iptv_flutter/state/app_controller.dart';
 import 'package:iptv_flutter/state/app_preferences_controller.dart';
 import 'package:iptv_flutter/state/catalog_view_state.dart';
@@ -158,6 +159,17 @@ void main() {
         tester.getSize(find.byType(_CountingVideoView)).width,
         lessThan(1280),
       );
+      for (final preset in [
+        AppThemePreset.twilight,
+        AppThemePreset.graphite,
+        AppThemePreset.midnight,
+      ]) {
+        await harness.preferences.setThemePreset(preset);
+        await tester.pumpAndSettle();
+        expect(adapter.loads, loads);
+        expect(harness.player.playbackSession, session);
+        expect(tester.element(find.byType(_CountingVideoView)), same(surface));
+      }
 
       await tester.tapAt(
         tester.getTopLeft(find.byType(_CountingVideoView)) +

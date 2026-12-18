@@ -6,6 +6,7 @@ import '../../app/navigation/app_route.dart';
 import '../../ui/theme/app_tokens.dart';
 import '../../ui/widgets/app_scope.dart';
 import '../../ui/widgets/app_shell_scaffold.dart';
+import 'widgets/appearance_section.dart';
 import 'widgets/playlist_section.dart';
 import 'widgets/subtitle_section.dart';
 import 'widgets/telemetry_section.dart';
@@ -29,6 +30,8 @@ class SettingsScreen extends StatelessWidget {
           child: ListView(
             padding: AppTokens.pagePaddingFor(MediaQuery.sizeOf(context).width),
             children: [
+              AppearanceSection(controller: preferences),
+              const SizedBox(height: 20),
               Card(
                 child: Padding(
                   padding: const EdgeInsets.all(AppTokens.panelPadding),

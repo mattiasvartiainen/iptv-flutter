@@ -90,9 +90,16 @@ class _DesktopEpgTimelineState extends State<DesktopEpgTimeline> {
       children: [
         Row(
           children: [
-            SizedBox(
+            Container(
               width: widget.channelWidth,
               height: 48,
+              decoration: BoxDecoration(color: scheme.surfaceContainerHigh),
+              foregroundDecoration: BoxDecoration(
+                border: Border(
+                  right: BorderSide(color: scheme.outlineVariant),
+                  bottom: BorderSide(color: scheme.outlineVariant),
+                ),
+              ),
               child: Row(
                 children: [
                   const Expanded(
@@ -125,8 +132,9 @@ class _DesktopEpgTimelineState extends State<DesktopEpgTimeline> {
               ),
             ),
             Expanded(
-              child: SizedBox(
+              child: Container(
                 height: 48,
+                color: scheme.surfaceContainerLow,
                 child: Scrollbar(
                   controller: _horizontal,
                   thumbVisibility: true,
@@ -178,9 +186,28 @@ class _DesktopEpgTimelineState extends State<DesktopEpgTimeline> {
             itemBuilder: (context, channel, _) => Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                SizedBox(
+                Container(
                   width: widget.channelWidth,
-                  child: widget.channelBuilder(context, channel),
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      colors: [
+                        scheme.surfaceContainerHigh,
+                        scheme.surfaceContainer,
+                      ],
+                    ),
+                  ),
+                  foregroundDecoration: BoxDecoration(
+                    border: Border(
+                      right: BorderSide(color: scheme.outlineVariant),
+                      bottom: BorderSide(
+                        color: scheme.outlineVariant.withValues(alpha: 0.5),
+                      ),
+                    ),
+                  ),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: widget.channelBuilder(context, channel),
+                  ),
                 ),
                 Expanded(
                   child: LayoutBuilder(
@@ -195,6 +222,14 @@ class _DesktopEpgTimelineState extends State<DesktopEpgTimeline> {
                           child: Container(
                             key: ValueKey('epg-row-${channel.id}'),
                             decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  scheme.surface,
+                                  scheme.surfaceContainerLowest,
+                                ],
+                              ),
                               border: Border(
                                 bottom: BorderSide(
                                   color: scheme.outlineVariant,

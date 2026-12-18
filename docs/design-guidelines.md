@@ -45,6 +45,11 @@ The initial width classes remain compact below 600, medium from 600 to 839, and 
 
 Pointer-first windows use a horizontally scrollable top navigation for Home, Live, Movies, Series, Search and Settings. Navigation composition for touch and remote remains as approved under D-10. Keep all routes and commands reachable in every composition. Resizing must preserve route, selection, loaded page window, scroll context, and focus where the focused item still exists. Never shrink an entire TV canvas to fit a phone.
 
+The desktop header places the Bubo owl at the far left and centers destinations
+in wide windows. In narrow windows or at large text scales, omit the wordmark
+before compromising navigation; the remaining destinations stay scrollable.
+Brand artwork is decorative, not a new focus destination.
+
 ### Input Capabilities And Defaults
 
 The pointer-first Live catalog keeps a group sidebar to the left of narrow
@@ -167,7 +172,11 @@ Use Flutter's standard focus and keyboard mechanisms as the foundation. Define e
 - Centralize semantic surface, text, accent, focus, error, warning, live, and watched roles; components use tokens rather than new palette literals. Keep focus and selection separate.
 - Centralize discrete typography, insets, gaps, padding, tile dimensions, radii, focus width, and motion. Remote-first body text starts at 18 logical pixels, compact at 16. Respect text scaling with wrapping and growing controls, not viewport-proportional fonts.
 - Keep stable item geometry, bounded headings, and shared radius tokens. New repeated cards normally use radii no larger than 8; do not turn page sections into nested cards.
-- D-9 controls palette/light-theme adoption. New theme selection, branding, or fonts require separately scoped work.
+- D-9 approves the scoped Bubo dark themes: Midnight (default), Twilight and
+  Graphite, selected inline in Settings and saved automatically. Use semantic
+  surfaces to distinguish group navigation, channel rows and programme data,
+  with restrained gradients and visible boundaries. Preserve black/transparent
+  native video surfaces. Light themes and new fonts remain outside this scope.
 
 ## 5. Content And States
 

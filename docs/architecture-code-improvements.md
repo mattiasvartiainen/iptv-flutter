@@ -38,6 +38,34 @@ Known toolchain gotchas (from repo memory, keep in mind):
 
 ## 1. Work package status
 
+WP-bubo-branding adds the approved Bubo IPTV Player display name and supplied
+owl artwork, a left-aligned desktop brand with centered navigation when space
+permits, and three saved dark themes: Midnight (default), Twilight and Graphite.
+Use semantic theme surfaces and restrained gradients to distinguish groups,
+channels and programme data. Dependencies: none. Touches: app composition,
+theme/tokens, shell, group sidebar, desktop EPG, preference service/controller,
+Settings, display-name metadata, assets, related tests and documentation.
+Skills: flutter-build-responsive-layout, dart-add-unit-test,
+dart-run-static-analysis. Preserve package IDs, binary names, storage paths,
+playback surfaces, catalog paging and existing focus/Back behavior. Verify
+preference persistence/failure, contrast, keyboard/remote theme selection,
+centered and narrow header layouts, reviewed Flutter snapshots, analysis and
+the full suite. Platform packaging and native-device appearance remain
+separate validation.
+
+Validation (2026-12-18): analysis clean; all 1222 tests pass, including saved
+theme/error handling, contrast, keyboard/remote selection, header centering,
+narrow windows and stable active video/session across theme changes.
+Reviewed and regenerated all 17 directly affected compact/wide snapshots for
+the new global palette/branding/button typography, plus six desktop
+Home/Settings theme snapshots. This supersedes the older four visual-baseline
+mismatches; it does not claim unrelated playback fixes. Reviewed desktop Live
+captures for all three themes. Windows ARM64 release builds through
+`tool/build-windows.ps1 -Architecture arm64`; the direct debug build hits the
+existing media_kit_video/ANGLE missing `EGL_PLATFORM_ANGLE_TYPE_D3D9_ANGLE`
+definition. No dependency or native-media workaround is added. Native
+appearance/input and other platform packages still require device validation.
+
 WP-recent-query-planning fixes the Recent-series startup regression on large
 catalogs. Dependencies: none (correctness repair). Touches:
 `sqlite_catalog_query_service.dart`, existing user-library query tests and
@@ -677,6 +705,7 @@ rules, flutter analyze and flutter test; update completion evidence here.
 | WP-home-personalization | Improve Home previews and Recent | Home | None | M | DONE (2026-12-18): Add-playlist prompt, first-variant Live previews with logos/EPG, hover/focus artwork cards and persisted Recent. Focused UI/history/persistence/architecture tests pass; reviewed compact/wide Home snapshots updated. Analysis clean; full suite: 1204 pass and four remaining visual-baseline failures (Live/Details). Device validation remains pending. |
 | WP-home-recent-artwork | Extend Recent and load Home posters | Home | WP-home-personalization | M | IMPLEMENTED (2026-12-18): Paged and remembered Recent groups, three-per-type chronological Home history, series-overview aggregation, episode-start history and cancellable missing-poster resolution. Live logos moved left; reviewed Home snapshots updated. Architecture and focused tests pass; analysis clean. Full suite: 1209 pass, the same four pre-existing Live/Details visual-baseline failures remain; not marked DONE while that baseline is red. Native-device validation remains pending. |
 | WP-recent-query-planning | Bound Recent-series query work | Catalog | None | S | IMPLEMENTED: History-first joins and the existing partial episode index reduce Recent-series from over 45 seconds to 3 ms on the 269,454-item catalog, verified read-only. Scaled sparse-history regression and 28 focused tests pass; analysis clean. Full suite: 1210 pass, the same four pre-existing Live/Details visual-baseline failures remain; not marked DONE while that baseline is red. Rebuilt native-app validation remains pending. |
+| WP-bubo-branding | Brand Bubo and distinguish browsing surfaces | UI | None | M | DONE (2026-12-18): Bubo display names, supplied owl header, centered/responsive desktop menu, saved Midnight/Twilight/Graphite themes and separated browsing surfaces. Analysis clean; all 1222 tests pass with reviewed rebrand snapshots. Windows ARM64 release builds; debug ANGLE dependency error and native-device verification remain separate (see validation above). |
 | WP-playback-reentrant-state | Protect playback state listeners | Playback | WP-continuity-preparation | S | DONE: Synchronous listeners can request replacement or stop without reentrant stream delivery; a superseded resume cannot seek the replacement. Windows ARM64 MediaKit probe, focused tests and analyzer passed. Full suite: 1154 passed, four known visual-baseline failures. Continuity remains incomplete. |
 | WP-continuity-preparation | Prepare gated continuity and resume | Design | WP-progress-foundation | L | DONE (2026-11-28): Default-off experimental checkpoint lifecycle and unused resume command prepared; analyzer clean, all 1092 Flutter tests pass. MediaKit attribution and native validation remain unresolved. |
 | WP-progress-foundation | Prepare inert progress checkpointing | Design | WP-playback-library-identity | M | DONE (2026-11-28): Inert sampled-playback policy, serialized sessions and atomic checkpoint store; analyzer clean and all 1079 Flutter tests pass. Player integration and natural completion remain blocked. |

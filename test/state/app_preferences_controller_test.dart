@@ -1,9 +1,31 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iptv_flutter/services/settings/app_preferences.dart';
 import 'package:iptv_flutter/state/app_preferences_controller.dart';
 
 import '../support/in_memory_settings_repository.dart';
 
 void main() {
+  test('theme changes persist independently of other preferences', () async {
+    final settings = InMemorySettingsRepository();
+    final controller = AppPreferencesController(settingsRepository: settings);
+    addTearDown(controller.dispose);
+    await controller.initialize();
+    expect(controller.themePreset, AppThemePreset.midnight);
+    await controller.setUseListView(true);
+    for (final preset in [
+      AppThemePreset.twilight,
+      AppThemePreset.graphite,
+      AppThemePreset.midnight,
+    ]) {
+      await controller.setThemePreset(preset);
+      final restored = AppPreferencesController(settingsRepository: settings);
+      addTearDown(restored.dispose);
+      await restored.initialize();
+      expect(restored.themePreset, preset);
+      expect(restored.useListView, isTrue);
+    }
+  });
+
   test('subtitle settings persist without a Save action', () async {
     final settings = InMemorySettingsRepository();
     final controller = AppPreferencesController(settingsRepository: settings);

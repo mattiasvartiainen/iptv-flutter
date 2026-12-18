@@ -10,10 +10,12 @@ import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
 import 'package:iptv_flutter/services/catalog/m3u_parser.dart';
 import 'package:iptv_flutter/services/playback/fake_playback.dart';
+import 'package:iptv_flutter/services/settings/app_preferences.dart';
 import 'package:iptv_flutter/state/app_controller.dart';
 import 'package:iptv_flutter/state/app_preferences_controller.dart';
 import 'package:iptv_flutter/state/catalog_view_state.dart';
 import 'package:iptv_flutter/state/playlists_controller.dart';
+import 'package:iptv_flutter/ui/theme/app_theme.dart';
 import 'package:iptv_flutter/ui/theme/app_tokens.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -22,6 +24,84 @@ import '../support/catalog_fixtures.dart';
 import '../support/in_memory_settings_repository.dart';
 
 void main() {
+  testWidgets(
+    'Bubo header centers navigation and preserves route on theme change',
+    (tester) async {
+      final harness = await pumpIptvApp(
+        tester,
+        size: const Size(1440, 900),
+        capabilities: const PlatformCapabilities(
+          primaryInput: PrimaryInput.pointer,
+          hasHardwareBack: false,
+          supportsHover: true,
+        ),
+      );
+      expect(
+        tester.widget<MaterialApp>(find.byType(MaterialApp)).title,
+        'Bubo IPTV Player',
+      );
+      final logo = find.byWidgetPredicate(
+        (widget) => widget is Image && widget.image is ResizeImage,
+      );
+      expect(logo, findsOneWidget);
+      expect(tester.getRect(logo).right, lessThan(80));
+      final home = find.widgetWithText(TextButton, 'Home');
+      final settings = find.widgetWithText(TextButton, 'Settings');
+      expect(
+        (tester.getRect(home).left + tester.getRect(settings).right) / 2,
+        closeTo(720, 1),
+      );
+      await tester.tap(find.widgetWithText(TextButton, 'Movies'));
+      await tester.pumpAndSettle();
+      final view = harness.controllers.app.catalogView;
+      final ids = view.items.items.map((item) => item.id).toList();
+      final group = view.selectedGroupId;
+      final route = harness.controllers.app.navigationController.currentRoute;
+      final focus = Focus.of(
+        tester.element(
+          find.descendant(
+            of: find.widgetWithText(TextButton, 'Movies'),
+            matching: find.text('Movies'),
+          ),
+        ),
+      );
+      focus.requestFocus();
+      await tester.pump();
+      await harness.controllers.preferences.setThemePreset(
+        AppThemePreset.twilight,
+      );
+      await tester.pumpAndSettle();
+      expect(
+        harness.controllers.app.navigationController.currentRoute,
+        same(route),
+      );
+      expect(view.selectedGroupId, group);
+      expect(view.items.items.map((item) => item.id), ids);
+      expect(focus.hasPrimaryFocus, isTrue);
+      expect(
+        Theme.of(tester.element(home)).colorScheme,
+        AppTheme.dark(preset: AppThemePreset.twilight).colorScheme,
+      );
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pumpAndSettle();
+      Focus.of(tester.element(find.text('Settings'))).requestFocus();
+      await tester.pumpAndSettle();
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(
+        harness.controllers.app.navigationController.currentRoute,
+        isA<SettingsRoute>(),
+      );
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(
+        harness.controllers.app.navigationController.currentRoute,
+        same(route),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   testWidgets(
     'pointer layout keeps top navigation and section groups visible',
     (tester) async {

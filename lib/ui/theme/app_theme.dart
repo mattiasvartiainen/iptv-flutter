@@ -1,17 +1,47 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../services/settings/app_preferences.dart';
 import 'app_tokens.dart';
 import 'player_theme.dart';
 
 abstract final class AppTheme {
   static ThemeData dark({
+    AppThemePreset preset = AppThemePreset.midnight,
     bool remoteFirst = false,
     double remoteUiScale = 1,
     bool traditionalFocus = true,
     bool disableAnimations = false,
   }) {
-    final base = ThemeData.dark();
-    final colors = base.colorScheme;
+    final (seed, background) = switch (preset) {
+      AppThemePreset.midnight => (
+        const Color(0xff54c9ee),
+        const Color(0xff0c1425),
+      ),
+      AppThemePreset.twilight => (
+        const Color(0xffb5a0ef),
+        const Color(0xff1a1326),
+      ),
+      AppThemePreset.graphite => (
+        const Color(0xff79cbb8),
+        const Color(0xff141a1a),
+      ),
+    };
+    Color tintedSurface(double amount) =>
+        Color.alphaBlend(seed.withValues(alpha: amount), background);
+    final colors =
+        ColorScheme.fromSeed(
+          seedColor: seed,
+          brightness: Brightness.dark,
+        ).copyWith(
+          surface: tintedSurface(0.03),
+          surfaceDim: background,
+          surfaceContainerLowest: background,
+          surfaceContainerLow: tintedSurface(0.06),
+          surfaceContainer: tintedSurface(0.09),
+          surfaceContainerHigh: tintedSurface(0.12),
+          surfaceContainerHighest: tintedSurface(0.16),
+        );
+    final base = ThemeData(colorScheme: colors, useMaterial3: true);
     final bodySize = remoteFirst
         ? AppTokens.remoteBodySize
         : AppTokens.compactBodySize;
@@ -36,7 +66,10 @@ abstract final class AppTheme {
         EdgeInsets.symmetric(horizontal: 16, vertical: 12),
       ),
       textStyle: WidgetStatePropertyAll(
-        TextStyle(fontSize: bodySize, fontWeight: FontWeight.w600),
+        base.textTheme.labelLarge?.copyWith(
+          fontSize: bodySize,
+          fontWeight: FontWeight.w600,
+        ),
       ),
       side: focusSide,
       animationDuration: disableAnimations
@@ -49,7 +82,7 @@ abstract final class AppTheme {
             ? const PlayerTheme().copyWith(controlsFadeDuration: Duration.zero)
             : const PlayerTheme(),
       ],
-      scaffoldBackgroundColor: AppTokens.background,
+      scaffoldBackgroundColor: colors.surfaceDim,
       iconTheme: base.iconTheme.copyWith(
         size: (base.iconTheme.size ?? 24) * (remoteFirst ? remoteUiScale : 1),
       ),

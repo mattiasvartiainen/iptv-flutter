@@ -46,6 +46,7 @@ class _GroupSidebarLayoutState extends State<GroupSidebarLayout> {
     final remoteScale = AppEnvironment.maybeOf(context)?.remoteUiScale ?? 1.0;
     final pointer =
         AppEnvironment.maybeOf(context)?.primaryInput == PrimaryInput.pointer;
+    final scheme = Theme.of(context).colorScheme;
     return LayoutBuilder(
       builder: (context, constraints) {
         if (!pointer &&
@@ -82,39 +83,61 @@ class _GroupSidebarLayoutState extends State<GroupSidebarLayout> {
               child: ExcludeFocus(
                 excluding: widget.hideSidebar,
                 child: FocusTraversalGroup(
-                  child: SizedBox(
+                  child: Container(
+                    key: const ValueKey('catalog-groups-panel'),
                     width: pointer
                         ? (constraints.maxWidth * 0.2).clamp(150.0, 220.0)
                         : GroupSidebarLayout._sidebarWidth * remoteScale,
-                    child: ListenableBuilder(
-                      listenable: Listenable.merge([
-                        view,
-                        ?widget.collection,
-                        ?widget.seriesCollection,
-                      ]),
-                      builder: (context, _) => _GroupFilterMenu(
-                        kind: widget.kind,
-                        groups: view.browseGroups,
-                        selectedGroupId: view.selectedGroupId,
-                        favoriteGroupSelected: view.favoriteGroupSelected,
-                        continueWatchingSelected: view.continueWatchingSelected,
-                        recentGroupSelected: view.recentGroupSelected,
-                        showRecent: view.canShowRecent,
-                        showContinueWatching:
-                            widget.kind == CatalogGroupKind.movie &&
-                            view.canContinueWatching,
-                        awaitingGroupSelection: view.awaitingGroupSelection,
-                        loading: view.isLoadingGroups,
-                        error: view.groupsFailure,
-                        totalItems:
-                            widget.collection?.total ??
-                            widget.seriesCollection?.total ??
-                            0,
-                        onSelected: view.selectBrowseGroup,
-                        onFavoritesSelected: view.selectFavorites,
-                        onContinueWatchingSelected: view.selectContinueWatching,
-                        onRecentSelected: view.selectRecent,
-                        onRetry: () => unawaited(view.retryBrowseGroups()),
+                    padding: const EdgeInsets.symmetric(vertical: 8),
+                    clipBehavior: Clip.antiAlias,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          scheme.surfaceContainerLow,
+                          scheme.surfaceContainer,
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(
+                        AppTokens.panelRadius,
+                      ),
+                      border: Border.all(color: scheme.outlineVariant),
+                    ),
+                    child: Material(
+                      type: MaterialType.transparency,
+                      child: ListenableBuilder(
+                        listenable: Listenable.merge([
+                          view,
+                          ?widget.collection,
+                          ?widget.seriesCollection,
+                        ]),
+                        builder: (context, _) => _GroupFilterMenu(
+                          kind: widget.kind,
+                          groups: view.browseGroups,
+                          selectedGroupId: view.selectedGroupId,
+                          favoriteGroupSelected: view.favoriteGroupSelected,
+                          continueWatchingSelected:
+                              view.continueWatchingSelected,
+                          recentGroupSelected: view.recentGroupSelected,
+                          showRecent: view.canShowRecent,
+                          showContinueWatching:
+                              widget.kind == CatalogGroupKind.movie &&
+                              view.canContinueWatching,
+                          awaitingGroupSelection: view.awaitingGroupSelection,
+                          loading: view.isLoadingGroups,
+                          error: view.groupsFailure,
+                          totalItems:
+                              widget.collection?.total ??
+                              widget.seriesCollection?.total ??
+                              0,
+                          onSelected: view.selectBrowseGroup,
+                          onFavoritesSelected: view.selectFavorites,
+                          onContinueWatchingSelected:
+                              view.selectContinueWatching,
+                          onRecentSelected: view.selectRecent,
+                          onRetry: () => unawaited(view.retryBrowseGroups()),
+                        ),
                       ),
                     ),
                   ),

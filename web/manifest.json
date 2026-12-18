@@ -1,6 +1,6 @@
 {
-    "name": "iptv_flutter",
-    "short_name": "iptv_flutter",
+    "name": "Bubo IPTV Player",
+    "short_name": "Bubo",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
