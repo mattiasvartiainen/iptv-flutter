@@ -124,6 +124,14 @@ abstract interface class PlaybackRawEndEvents {
   Stream<ContentItem> get rawEndEvents;
 }
 
+/// Optional backend support for starting a resource at a saved position.
+abstract interface class PlaybackResumeAdapter {
+  /// Starts playback at [position], or throws if the position cannot be applied.
+  ///
+  /// Stop and disposal cancel initialization as with [PlaybackAdapter.load].
+  Future<void> loadAtPosition(ContentItem item, Duration position);
+}
+
 class PlaybackState {
   const PlaybackState({
     required this.status,

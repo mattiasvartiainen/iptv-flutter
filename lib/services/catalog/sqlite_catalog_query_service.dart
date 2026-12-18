@@ -13,7 +13,10 @@ import 'catalog_search_indexer.dart';
 /// Paged reads over the v9 catalog (`items`, `groups`, `series_v8`,
 /// `items_fts`), excluding groups hidden for the default profile.
 class SqliteCatalogQueryService
-    implements CatalogQueryService, StableCatalogItemLookup {
+    implements
+        CatalogQueryService,
+        StableCatalogItemLookup,
+        MovieContinuityCatalog {
   SqliteCatalogQueryService({
     required DatabaseAdapter databaseAdapter,
     required CatalogSearchIndexer searchIndexer,
@@ -31,6 +34,27 @@ class SqliteCatalogQueryService
         final db = await _databaseAdapter.database;
         return _queryItems(db, query);
       });
+
+  @override
+  Future<CatalogPage<CatalogItemSummary>> continueWatchingMovies(
+    String playlistId, {
+    int offset = 0,
+    int limit = kCatalogPageSize,
+    bool excludeMarkedAdult = false,
+  }) => telemetry.measure('db.query.continue_watching', () async {
+    final db = await _databaseAdapter.database;
+    return _queryItems(
+      db,
+      CatalogQuery(
+        playlistId: playlistId,
+        kinds: const [CatalogItemKind.movie],
+        offset: offset,
+        limit: limit,
+        excludeMarkedAdult: excludeMarkedAdult,
+      ),
+      inProgressOnly: true,
+    );
+  });
 
   @override
   Future<CatalogPage<CatalogItemSummary>> favoriteItemsPage(
@@ -454,6 +478,7 @@ WHERE g.id = ? AND g.playlist_id = ? AND h.profile_id = ? LIMIT 1
     DatabaseExecutor db,
     CatalogQuery query, {
     bool favoritesOnly = false,
+    bool inProgressOnly = false,
   }) async {
     final fts = query.hasSearchTerm
         ? buildFtsPrefixQuery(query.searchTerm!)
@@ -477,6 +502,12 @@ WHERE g.id = ? AND g.playlist_id = ? AND h.profile_id = ? LIMIT 1
     if (favoritesOnly) {
       clauses.add("f.profile_id = 'default'");
     }
+    const progressExists = '''EXISTS (
+      SELECT 1 FROM playback_progress_v8 p
+      WHERE p.playlist_id = m.playlist_id AND p.item_key = m.item_key
+        AND p.profile_id = 'default'
+    )''';
+    if (inProgressOnly) clauses.add("p.profile_id = 'default'");
     if (fts != null) {
       clauses.add('items_fts MATCH ?');
       args.add(fts);
@@ -503,7 +534,11 @@ WHERE g.id = ? AND g.playlist_id = ? AND h.profile_id = ? LIMIT 1
         _excludesMarkers('m.title', AutomaticContentPolicy.titleMarkers, args),
       );
     }
-    final from = favoritesOnly
+    final from = inProgressOnly
+        ? 'playback_progress_v8 p JOIN items m '
+              'ON m.playlist_id = p.playlist_id AND m.item_key = p.item_key '
+              'JOIN groups g ON g.id = m.group_id'
+        : favoritesOnly
         ? 'favorites_v8 f JOIN items m ON m.playlist_id = f.playlist_id '
               'AND m.item_key = f.item_key JOIN groups g ON g.id = m.group_id'
         : fts == null
@@ -511,7 +546,9 @@ WHERE g.id = ? AND g.playlist_id = ? AND h.profile_id = ? LIMIT 1
         : 'items_fts JOIN items m ON m.id = items_fts.rowid '
               'JOIN groups g ON g.id = m.group_id';
     final where = clauses.join(' AND ');
-    final orderBy = fts != null
+    final orderBy = inProgressOnly
+        ? 'p.updated_at DESC, m.id'
+        : fts != null
         ? 'bm25(items_fts), m.sort_title, m.id'
         : switch (query.sort) {
             CatalogSort.title => 'm.sort_title, m.id',
@@ -526,7 +563,8 @@ WHERE g.id = ? AND g.playlist_id = ? AND h.profile_id = ? LIMIT 1
       );
     }
     final rows = await db.rawQuery(
-      'SELECT $catalogItemSummaryColumns FROM $from WHERE $where '
+      'SELECT $catalogItemSummaryColumns, '
+      '(m.kind = 2 AND $progressExists) AS in_progress FROM $from WHERE $where '
       'ORDER BY $orderBy LIMIT ? OFFSET ?',
       [...args, query.limit, query.offset],
     );
@@ -687,6 +725,7 @@ WHERE g.id = ? AND g.playlist_id = ? AND h.profile_id = ? LIMIT 1
     sourceIndex: row['ord']! as int,
     catalogPlaylistId: row['playlist_id']! as String,
     catalogItemKey: row['item_key']! as int,
+    isMovie: row['kind'] == 2,
   );
 
   Future<int> _countRows(

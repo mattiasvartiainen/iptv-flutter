@@ -22,7 +22,8 @@ class SqliteCatalogRepository
         CatalogRepository,
         CatalogQueryService,
         CatalogMaintenance,
-        StableCatalogItemLookup {
+        StableCatalogItemLookup,
+        MovieContinuityCatalog {
   factory SqliteCatalogRepository({
     required DatabaseAdapter databaseAdapter,
     bool autoStartSearchIndexWorker = true,
@@ -250,6 +251,25 @@ class SqliteCatalogRepository
   @override
   Future<ContentItem?> itemByKey(String playlistId, int itemKey) =>
       (queries as StableCatalogItemLookup).itemByKey(playlistId, itemKey);
+
+  @override
+  Future<CatalogPage<CatalogItemSummary>> continueWatchingMovies(
+    String playlistId, {
+    int offset = 0,
+    int limit = kCatalogPageSize,
+    bool excludeMarkedAdult = false,
+  }) {
+    final service = queries;
+    if (service is! MovieContinuityCatalog) {
+      throw UnsupportedError('Movie continuity queries are unavailable.');
+    }
+    return (service as MovieContinuityCatalog).continueWatchingMovies(
+      playlistId,
+      offset: offset,
+      limit: limit,
+      excludeMarkedAdult: excludeMarkedAdult,
+    );
+  }
 
   // --- UserLibraryRepository -------------------------------------------------
 

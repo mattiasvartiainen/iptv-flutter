@@ -4,10 +4,14 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../app/navigation/app_route.dart';
 import '../../app/navigation/navigation_controller.dart';
+import '../../features/player/player_controller.dart';
 import '../../models/content_item.dart';
+import '../../services/catalog/catalog_query.dart';
+import '../../services/logging/app_logger.dart';
 import '../../services/metadata/movie_metadata.dart';
 import '../../state/catalog_view_state.dart';
 import '../../state/playlists_controller.dart';
+import '../../ui/formatting.dart';
 import '../../ui/theme/app_tokens.dart';
 import '../../ui/widgets/app_scope.dart';
 import '../../ui/widgets/app_shell_scaffold.dart';
@@ -33,6 +37,14 @@ class _DetailsScreenState extends State<DetailsScreen> {
   AppRoute? _ownerRoute;
   bool _active = true;
   bool _reloadOnReturn = false;
+  PlayerController? _player;
+  CatalogPlaybackProgress? _progress;
+  bool _progressLoading = false;
+  bool _progressBusy = false;
+  bool _progressError = false;
+  bool _progressRemovalFailed = false;
+  bool _progressRouteActive = true;
+  int _progressGeneration = 0;
 
   @override
   void didChangeDependencies() {
@@ -41,6 +53,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
     _catalog = AppScope.appControllerOf(context).catalogView;
     _navigation = AppScope.navigationControllerOf(context);
     _playlists = AppScope.playlistsControllerOf(context);
+    _player = AppScope.playerControllerOf(context);
     _ownerRoute = _navigation!.currentRoute;
     final playlistId = _catalog!.playlistId;
     _sourceRevision =
@@ -72,9 +85,22 @@ class _DetailsScreenState extends State<DetailsScreen> {
     _catalog!.addListener(_routeChanged);
     _navigation!.addListener(_routeChanged);
     _playlists!.addListener(_routeChanged);
+    unawaited(_loadProgress());
   }
 
   void _routeChanged() {
+    final progressActive =
+        (widget.item.catalogPlaylistId == null ||
+            _catalog!.playlistId == widget.item.catalogPlaylistId) &&
+        identical(_navigation!.currentRoute, _ownerRoute);
+    if (progressActive != _progressRouteActive) {
+      _progressRouteActive = progressActive;
+      if (progressActive) {
+        unawaited(_loadProgress());
+      } else {
+        _progressGeneration++;
+      }
+    }
     final controller = _controller;
     if (controller == null) return;
     final samePlaylist = _catalog!.playlistId == controller.subject.playlistId;
@@ -118,6 +144,130 @@ class _DetailsScreenState extends State<DetailsScreen> {
     }
   }
 
+  Future<void> _loadProgress() async {
+    final player = _player;
+    final item = widget.item;
+    final playlistId = item.catalogPlaylistId;
+    final itemKey = item.catalogItemKey;
+    if (player?.progressCoordinator == null ||
+        player?.userLibrary == null ||
+        !item.isMovie ||
+        playlistId == null ||
+        itemKey == null ||
+        _catalog?.playlistId != playlistId) {
+      return;
+    }
+    final generation = ++_progressGeneration;
+    if (mounted) {
+      setState(() {
+        _progressLoading = true;
+        _progressError = false;
+        _progressRemovalFailed = false;
+      });
+    }
+    try {
+      await player!.progressCoordinator!.flush();
+      final progress = await player.userLibrary!.playbackProgress(
+        playlistId: playlistId,
+        itemKey: itemKey,
+      );
+      if (!mounted || generation != _progressGeneration) return;
+      setState(() {
+        _progress = progress;
+        _progressLoading = false;
+      });
+    } catch (error) {
+      if (!mounted || generation != _progressGeneration) return;
+      const DebugAppLogger().error(
+        'movie_progress_load_failed',
+        context: {'errorType': error.runtimeType.toString()},
+      );
+      setState(() {
+        _progressLoading = false;
+        _progressError = true;
+      });
+    }
+  }
+
+  Future<void> _playMovie() async {
+    final player = _player!;
+    final progress = _progress;
+    final duration = progress?.durationMs;
+    final canResume =
+        progress != null &&
+        progress.positionMs >= 30000 &&
+        (duration == null || duration <= 0 || progress.positionMs < duration) &&
+        player.capabilities.supportsSeek;
+    if (!canResume) {
+      if (progress != null && !await _removeProgress()) return;
+      if (!mounted || !_progressRouteActive) return;
+      await player.openPlayer(widget.item);
+      return;
+    }
+    final resume = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Play movie'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Start from beginning'),
+          ),
+          TextButton(
+            autofocus: true,
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(
+              'Resume (${formatDuration(Duration(milliseconds: progress.positionMs))})',
+            ),
+          ),
+        ],
+      ),
+    );
+    if (!mounted || !_progressRouteActive || resume == null) return;
+    if (resume) {
+      await player.openPlayer(
+        widget.item,
+        resumePosition: Duration(milliseconds: progress.positionMs),
+      );
+      return;
+    }
+    if (await _removeProgress()) {
+      if (!mounted || !_progressRouteActive) return;
+      await player.openPlayer(widget.item);
+    }
+  }
+
+  Future<bool> _removeProgress() async {
+    setState(() => _progressBusy = true);
+    try {
+      await _player!.removeMovieProgress(widget.item);
+      if (!mounted) return false;
+      setState(() {
+        _progress = null;
+        _progressBusy = false;
+        _progressError = false;
+        _progressRemovalFailed = false;
+      });
+      return true;
+    } catch (error) {
+      if (!mounted) return false;
+      const DebugAppLogger().error(
+        'movie_progress_remove_failed',
+        context: {'errorType': error.runtimeType.toString()},
+      );
+      setState(() {
+        _progressBusy = false;
+        _progressError = true;
+        _progressRemovalFailed = true;
+      });
+      return false;
+    }
+  }
+
   Future<void> _ensurePlayVisible() async {
     final playContext = _playFocus.context;
     if (!mounted || !_playFocus.hasFocus || playContext == null) return;
@@ -134,6 +284,7 @@ class _DetailsScreenState extends State<DetailsScreen> {
 
   @override
   void dispose() {
+    _progressGeneration++;
     _catalog?.removeListener(_routeChanged);
     _navigation?.removeListener(_routeChanged);
     _playlists?.removeListener(_routeChanged);
@@ -220,14 +371,42 @@ class _DetailsScreenState extends State<DetailsScreen> {
                       child: ElevatedButton.icon(
                         focusNode: _playFocus,
                         autofocus: true,
-                        onPressed: () => AppScope.playerControllerOf(
-                          context,
-                        ).openPlayer(item),
+                        onPressed:
+                            _progressLoading || _progressBusy || _progressError
+                            ? null
+                            : _playMovie,
                         icon: const Icon(Icons.play_arrow),
                         label: const Text('Play selected stream'),
                       ),
                     ),
                   ),
+                  if (_progress case final progress?) ...[
+                    const SizedBox(height: 16),
+                    if (progress.durationMs != null && progress.durationMs! > 0)
+                      LinearProgressIndicator(
+                        value: (progress.positionMs / progress.durationMs!)
+                            .clamp(0.0, 1.0),
+                      ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'In progress · ${formatDuration(Duration(milliseconds: progress.positionMs))}',
+                    ),
+                    TextButton(
+                      onPressed: _progressBusy ? null : _removeProgress,
+                      child: const Text('Remove from Continue Watching'),
+                    ),
+                  ],
+                  if (_progressError)
+                    TextButton(
+                      onPressed: _progressRemovalFailed
+                          ? _removeProgress
+                          : _loadProgress,
+                      child: Text(
+                        _progressRemovalFailed
+                            ? 'Could not remove movie progress. Retry'
+                            : 'Could not load movie progress. Retry',
+                      ),
+                    ),
                   const SizedBox(height: 20),
                   if (!wide) ...[artwork, const SizedBox(height: 20)],
                   if (facts.isNotEmpty) ...[

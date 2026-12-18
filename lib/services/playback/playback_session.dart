@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:collection';
 
 import 'package:flutter/widgets.dart';
 
@@ -46,6 +47,8 @@ class PlaybackSession
   int? _traceOwner;
   final _states = StreamController<PlaybackState>.broadcast(sync: true);
   final _rawEnds = StreamController<ContentItem>.broadcast(sync: true);
+  final _pendingStates = Queue<(int, PlaybackState)>();
+  bool _publishingState = false;
   late final StreamSubscription<PlaybackState> _subscription;
   StreamSubscription<ContentItem>? _rawSubscription;
   PlaybackState _state;
@@ -109,7 +112,19 @@ class PlaybackSession
       _trace(PlaybackEndTraceEvent.stateChanged, state: state);
     }
     _state = state;
-    _states.add(state);
+    // Listeners may synchronously issue commands that publish another state.
+    _pendingStates.add((_generation, state));
+    if (_publishingState) return;
+    _publishingState = true;
+    try {
+      while (_pendingStates.isNotEmpty && !_disposed) {
+        final (generation, pending) = _pendingStates.removeFirst();
+        if (_current(generation)) _states.add(pending);
+      }
+    } finally {
+      _pendingStates.clear();
+      _publishingState = false;
+    }
   }
 
   void _trace(
@@ -161,7 +176,9 @@ class PlaybackSession
   }
 
   @override
-  Future<void> load(ContentItem item) {
+  Future<void> load(ContentItem item) => _load(item);
+
+  Future<void> _load(ContentItem item, {Duration? resumePosition}) {
     if (_disposed) return Future<void>.value();
     if (item.type == ContentType.live && !capabilities.supportsLiveStreams) {
       return Future<void>.error(
@@ -189,7 +206,15 @@ class PlaybackSession
       _acceptRawEnds = true;
       _loading = true;
       try {
-        await _backend.load(item);
+        final backend = _backend;
+        if (resumePosition != null && backend is PlaybackResumeAdapter) {
+          await (backend as PlaybackResumeAdapter).loadAtPosition(
+            item,
+            resumePosition,
+          );
+        } else {
+          await backend.load(item);
+        }
         if (_current(generation)) _acceptState(_backend.state);
       } catch (error, stack) {
         if (_current(generation)) {
@@ -203,11 +228,12 @@ class PlaybackSession
     });
   }
 
-  /// Loads a VOD item and seeks once when the same session is ready.
+  /// Starts a VOD item at the requested position.
   ///
-  /// Returns `false` if the request was superseded. Invalid positions,
-  /// unsupported seeking, failed loads and unavailable readiness throw.
-  /// This preparatory command is not connected to the UI.
+  /// Backends with [PlaybackResumeAdapter] perform a positioned load;
+  /// other backends load first and seek once after reporting readiness. Returns
+  /// `false` if superseded. Invalid positions, unsupported seeking, failed
+  /// loads and unavailable readiness throw.
   Future<bool> loadAtPosition(ContentItem item, Duration position) async {
     if (_disposed) throw StateError('Playback session is disposed.');
     if (item.type != ContentType.vod ||
@@ -217,10 +243,13 @@ class PlaybackSession
     if (!capabilities.supportsSeek) {
       throw UnsupportedError('Resume seeking is unavailable.');
     }
-    final loading = load(item);
-    final generation = _generation;
+    // A synchronous loading listener can replace the request before load returns.
+    final generation = _generation + 1;
+    final nativeResume = _backend is PlaybackResumeAdapter;
+    final loading = _load(item, resumePosition: nativeResume ? position : null);
     await loading;
     if (!_current(generation)) return false;
+    if (nativeResume) return true;
     final snapshot = state;
     if (snapshot.status != PlaybackStatus.playing &&
         snapshot.status != PlaybackStatus.paused) {

@@ -8,11 +8,13 @@ import 'package:iptv_flutter/platform/platform_capabilities.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
 import 'package:iptv_flutter/services/catalog/catalog_repository.dart';
 import 'package:iptv_flutter/services/catalog/favorite_repository.dart';
+import 'package:iptv_flutter/services/catalog/user_library_repository.dart';
 import 'package:iptv_flutter/services/epg/live_epg_repository.dart';
 import 'package:iptv_flutter/services/metadata/movie_metadata.dart';
 import 'package:iptv_flutter/services/metadata/series_metadata.dart';
 import 'package:iptv_flutter/services/playback/fake_playback.dart';
 import 'package:iptv_flutter/services/playback/playback_adapter.dart';
+import 'package:iptv_flutter/services/playback/playback_progress_foundation.dart';
 import 'package:iptv_flutter/services/settings/app_preferences.dart';
 import 'package:iptv_flutter/services/settings/settings_repository.dart';
 import 'package:iptv_flutter/state/app_controller.dart';
@@ -49,6 +51,8 @@ TestAppControllers createTestControllers({
   required SettingsRepository settingsRepository,
   required PlaybackAdapter playbackAdapter,
   FavoriteRepository? favorites,
+  UserLibraryRepository? userLibrary,
+  PlaybackProgressCoordinator? progressCoordinator,
 }) {
   final catalogView = CatalogViewState(
     preferences: AppPreferences(settingsRepository: settingsRepository),
@@ -73,6 +77,8 @@ TestAppControllers createTestControllers({
     playbackAdapter: playbackAdapter,
     navigationController: navigationController,
     favorites: favorites,
+    userLibrary: userLibrary,
+    progressCoordinator: progressCoordinator,
     onFavoriteChanged: catalogView.favoriteChanged,
   );
   return (
@@ -97,6 +103,8 @@ Future<TestAppHarness> pumpIptvApp(
   CatalogRepository? catalogRepository,
   CatalogQueryService? catalogQueryService,
   FavoriteRepository? favorites,
+  UserLibraryRepository? userLibrary,
+  PlaybackProgressCoordinator? progressCoordinator,
   LiveEpgRepository? liveEpgRepository,
   PlaybackAdapter? playbackAdapter,
   MovieMetadataRepository? movieMetadataRepository,
@@ -136,6 +144,8 @@ Future<TestAppHarness> pumpIptvApp(
     settingsRepository: settings,
     playbackAdapter: playbackAdapter ?? FakePlaybackAdapter(),
     favorites: favorites,
+    userLibrary: userLibrary,
+    progressCoordinator: progressCoordinator,
   );
   addTearDown(() => disposeTestControllers(controllers));
 

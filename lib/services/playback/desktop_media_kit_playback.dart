@@ -14,7 +14,7 @@ import 'playback_load.dart';
 import 'playback_logging.dart';
 
 class DesktopMediaKitPlaybackAdapter
-    implements PlaybackAdapter, PlaybackTrackAdapter {
+    implements PlaybackAdapter, PlaybackTrackAdapter, PlaybackResumeAdapter {
   DesktopMediaKitPlaybackAdapter({
     bool disableVideoOutput = false,
     bool enableHardwareAcceleration = true,
@@ -25,18 +25,21 @@ class DesktopMediaKitPlaybackAdapter
          enableHardwareAcceleration: enableHardwareAcceleration,
          logger: logger,
          diagnostics: PlaybackEndDiagnostics.instance,
+         resumeTimeout: const Duration(seconds: 30),
        );
 
   @visibleForTesting
   DesktopMediaKitPlaybackAdapter.forTesting(
     Player player, {
     PlaybackEndDiagnostics? diagnostics,
+    Duration resumeTimeout = const Duration(seconds: 30),
   }) : this._(
          player,
          disableVideoOutput: true,
          enableHardwareAcceleration: false,
          logger: const DebugAppLogger(),
          diagnostics: diagnostics,
+         resumeTimeout: resumeTimeout,
        );
 
   DesktopMediaKitPlaybackAdapter._(
@@ -45,10 +48,12 @@ class DesktopMediaKitPlaybackAdapter
     required bool enableHardwareAcceleration,
     required AppLogger logger,
     required PlaybackEndDiagnostics? diagnostics,
+    required Duration resumeTimeout,
   }) : _disableVideoOutput = disableVideoOutput,
        _enableHardwareAcceleration = enableHardwareAcceleration,
        _logger = logger,
-       _diagnostics = diagnostics {
+       _diagnostics = diagnostics,
+       _resumeTimeout = resumeTimeout {
     _playingSubscription = _player.stream.playing.listen((isPlaying) {
       if (_state.item == null) return;
       if (isPlaying) {
@@ -116,6 +121,7 @@ class DesktopMediaKitPlaybackAdapter
   final bool _enableHardwareAcceleration;
   final AppLogger _logger;
   final PlaybackEndDiagnostics? _diagnostics;
+  final Duration _resumeTimeout;
   late final int? _traceOwner = _diagnostics?.newOwner();
 
   final Player _player;
@@ -163,7 +169,13 @@ class DesktopMediaKitPlaybackAdapter
   }
 
   @override
-  Future<void> load(ContentItem item) async {
+  Future<void> load(ContentItem item) => _open(item);
+
+  @override
+  Future<void> loadAtPosition(ContentItem item, Duration position) =>
+      _open(item, start: position);
+
+  Future<void> _open(ContentItem item, {Duration? start}) async {
     if (_disposed) return;
     _load?.cancel();
     final load = _load = PlaybackLoad();
@@ -186,15 +198,83 @@ class DesktopMediaKitPlaybackAdapter
       ),
     );
 
+    StreamSubscription<Duration>? positionSubscription;
+    StreamSubscription<Duration>? durationSubscription;
+    StreamSubscription<String>? errorSubscription;
+    Timer? timeout;
     try {
-      await load.waitFor(
-        _player.open(
-          Media(item.streamUrl, httpHeaders: playbackHttpHeaders),
-          play: false,
-        ),
-      );
-      if (_disposed || load.isCancelled) return;
-      await _player.play();
+      final confirmation = start == null ? null : Completer<void>();
+      if (start != null) {
+        Duration? baseline;
+        final elapsed = Stopwatch();
+        positionSubscription = _player.stream.position.listen((position) {
+          if (load.isCancelled || confirmation!.isCompleted) return;
+          if (_player.state.position != position) return;
+          final nearTarget =
+              position >= start - const Duration(seconds: 3) &&
+              position <= start + const Duration(seconds: 30);
+          // Ordinary playback from zero must not count as a successful seek.
+          if (nearTarget &&
+              (baseline == null ||
+                  position - baseline! >
+                      elapsed.elapsed + const Duration(seconds: 3))) {
+            confirmation.complete();
+          } else if (baseline == null) {
+            baseline = position;
+            elapsed.start();
+          }
+        });
+        durationSubscription = _player.stream.duration.listen((duration) {
+          if (!load.isCancelled &&
+              !confirmation!.isCompleted &&
+              duration > Duration.zero &&
+              start >= duration) {
+            confirmation.completeError(
+              ArgumentError('Resume position exceeds the duration.'),
+            );
+          }
+        });
+        errorSubscription = _player.stream.error.listen((error) {
+          if (!load.isCancelled && !confirmation!.isCompleted) {
+            confirmation.completeError(
+              PlaybackException(classifyPlaybackError(error)),
+            );
+          }
+        });
+        timeout = Timer(_resumeTimeout, () {
+          if (!confirmation!.isCompleted) {
+            confirmation.completeError(
+              const PlaybackException(PlaybackErrorKind.timeout),
+            );
+          }
+        });
+      }
+      Future<void> startPlayer() async {
+        await load.waitFor(
+          _player.open(
+            Media(
+              item.streamUrl,
+              httpHeaders: playbackHttpHeaders,
+              start: start,
+            ),
+            play: false,
+          ),
+        );
+        if (_disposed || load.isCancelled) return;
+        await load.waitFor(_player.play());
+      }
+
+      final startup = startPlayer();
+      if (confirmation == null) {
+        await startup;
+      } else {
+        await load.waitFor(
+          Future.wait<void>([
+            startup,
+            confirmation.future,
+          ], eagerError: true).then<void>((_) {}),
+        );
+      }
     } catch (error, stack) {
       if (_disposed || load.isCancelled) return;
       _publish(
@@ -204,7 +284,13 @@ class DesktopMediaKitPlaybackAdapter
           clearMessage: true,
         ),
       );
+      load.cancel();
       Error.throwWithStackTrace(PlaybackException.from(error), stack);
+    } finally {
+      timeout?.cancel();
+      await positionSubscription?.cancel();
+      await durationSubscription?.cancel();
+      await errorSubscription?.cancel();
     }
   }
 

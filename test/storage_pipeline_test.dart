@@ -766,6 +766,31 @@ https://stream.test/the-last-signal.mp4
       ),
     );
     expect(movie.items.single.title, 'The Last Signal');
+    await repo.userLibrary.savePlaybackProgress(
+      playlistId: playlist.playlistId,
+      itemKey: movie.items.single.itemKey!,
+      positionMs: 30000,
+    );
+    final catalogView = CatalogViewState();
+    final navigation = NavigationController();
+    final preferences = AppPreferencesController(settingsRepository: settings);
+    final playlists = PlaylistsController(
+      catalogRepository: repo,
+      settingsRepository: settings,
+      catalogView: catalogView,
+      navigationController: navigation,
+      preferencesController: preferences,
+    );
+    addTearDown(navigation.dispose);
+    addTearDown(catalogView.dispose);
+    addTearDown(playlists.dispose);
+    addTearDown(preferences.dispose);
+    expect(await playlists.selectPlaylist(playlist.playlistId), isTrue);
+    expect(catalogView.queryService, same(repo));
+    expect(catalogView.canContinueWatching, isTrue);
+    await catalogView.showItems(CatalogItemKind.movie);
+    await catalogView.selectContinueWatching();
+    expect(catalogView.items.items.single.title, 'The Last Signal');
     expect(
       (await settings.getPlaylist(playlist.playlistId))?.sourceConfig?.url,
       server.url('/playlist.m3u'),

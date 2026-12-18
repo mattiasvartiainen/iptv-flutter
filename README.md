@@ -77,6 +77,17 @@ powershell -ExecutionPolicy Bypass -File tool/bootstrap-platforms.ps1
 powershell -ExecutionPolicy Bypass -File tool/build-windows.ps1
 ```
 
+### Movie continuity
+
+After 30 seconds of playback, movies appear in Continue Watching below
+Favourites. Open a movie and choose Play to resume or start from the beginning.
+The saved time uses the same minutes-and-seconds or hours-minutes-seconds
+format as the player.
+Movies with unknown duration remain there until removed. Seeking and completion
+still need validation with representative streams and non-Windows devices.
+On desktop, Resume reports an error if the saved position cannot be confirmed
+within 30 seconds rather than silently starting from the beginning.
+
 On an ARM64 Windows host, select either native ARM64 or emulated x64 output
 with Flutter 3.50.2:
 

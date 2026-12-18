@@ -63,7 +63,7 @@ class PlayerController extends ChangeNotifier {
     return () => clock.elapsed;
   }
 
-  final PlaybackAdapter playbackAdapter;
+  final PlaybackSession playbackAdapter;
   final NavigationController navigationController;
   final AppLogger _logger;
   final FavoriteRepository? favorites;
@@ -131,10 +131,14 @@ class PlayerController extends ChangeNotifier {
 
   bool handleBackRequest() => _backRequestHandler?.call() ?? false;
 
-  Future<void> openPlayer(ContentItem item, {String profileId = 'default'}) {
+  Future<void> openPlayer(
+    ContentItem item, {
+    String profileId = 'default',
+    Duration? resumePosition,
+  }) {
     if (_disposed) return Future<void>.value();
     navigationController.push(PlayerRoute(item));
-    return open(item, profileId: profileId);
+    return open(item, profileId: profileId, resumePosition: resumePosition);
   }
 
   Future<void> openPlaybackSpike() => openPlayer(playbackSpikeItem);
@@ -163,7 +167,11 @@ class PlayerController extends ChangeNotifier {
     return open(item, profileId: profileId);
   }
 
-  Future<void> open(ContentItem item, {String profileId = 'default'}) async {
+  Future<void> open(
+    ContentItem item, {
+    String profileId = 'default',
+    Duration? resumePosition,
+  }) async {
     if (_disposed) return;
     _finishProgress();
     final generation = ++_playbackLoadGeneration;
@@ -176,10 +184,14 @@ class PlayerController extends ChangeNotifier {
             profileId: profileId,
             itemKey: itemKey,
           );
-    _progress = progressCoordinator?.begin(
-      type: item.type,
-      identity: _libraryIdentity,
-    );
+    _progress = item.isMovie
+        ? progressCoordinator?.begin(
+            type: item.type,
+            identity: _libraryIdentity,
+            movie: true,
+            previouslyStarted: resumePosition != null,
+          )
+        : null;
     _favorite = null;
     _favoriteBusy = false;
     _favoriteLoading = false;
@@ -187,9 +199,17 @@ class PlayerController extends ChangeNotifier {
     notifyListeners();
     unawaited(_loadFavorite(item, generation));
     try {
-      final loading = playbackAdapter.load(item);
+      final progress = _progress;
+      if (resumePosition != null) progress?.seekStarted();
+      final loading = resumePosition == null
+          ? playbackAdapter.load(item)
+          : playbackAdapter.loadAtPosition(item, resumePosition);
       if (_isBackgrounded) await _stopPlayback();
-      await loading;
+      try {
+        await loading;
+      } finally {
+        if (identical(progress, _progress)) progress?.seekFinished();
+      }
       if (_disposed || generation != _playbackLoadGeneration) return;
       _handlePlaybackState(playbackAdapter.state);
       final currentRoute = navigationController.currentRoute;
@@ -208,12 +228,40 @@ class PlayerController extends ChangeNotifier {
       }
     } catch (error, stackTrace) {
       if (_disposed || generation != _playbackLoadGeneration) return;
-      if (error is UnsupportedError) {
+      if (resumePosition != null) {
+        _finishProgress();
+        await _stopPlayback();
+        if (_disposed || generation != _playbackLoadGeneration) return;
+      } else if (error is UnsupportedError) {
         await _stopPlayback();
         if (_disposed || generation != _playbackLoadGeneration) return;
       }
       _recordFailure('playback_load_failed', error, stackTrace, item: item);
     }
+  }
+
+  Future<void> removeMovieProgress(
+    ContentItem item, {
+    String profileId = 'default',
+  }) async {
+    final coordinator = progressCoordinator;
+    final playlistId = item.catalogPlaylistId;
+    final itemKey = item.catalogItemKey;
+    if (coordinator == null || playlistId == null || itemKey == null) {
+      throw StateError('Movie progress is unavailable.');
+    }
+    if (_libraryIdentity?.playlistId == playlistId &&
+        _libraryIdentity?.itemKey == itemKey &&
+        _libraryIdentity?.profileId == profileId) {
+      _finishProgress();
+    }
+    await coordinator.removeProgress(
+      LibraryIdentity(
+        playlistId: playlistId,
+        profileId: profileId,
+        itemKey: itemKey,
+      ),
+    );
   }
 
   Future<void> togglePlayPause() async {
@@ -444,15 +492,14 @@ class PlayerController extends ChangeNotifier {
   Future<bool> selectTrack(String id, {required bool subtitle}) async {
     if (_disposed) return false;
     final adapter = playbackAdapter;
-    if (adapter is! PlaybackTrackAdapter ||
-        !(subtitle
-            ? capabilities.supportsSubtitleTracks
-            : capabilities.supportsAudioTracks)) {
+    if (!(subtitle
+        ? capabilities.supportsSubtitleTracks
+        : capabilities.supportsAudioTracks)) {
       return false;
     }
     final generation = _playbackLoadGeneration;
     _controlError = null;
-    final tracks = adapter as PlaybackTrackAdapter;
+    final tracks = adapter;
     try {
       if (subtitle) {
         await tracks.selectSubtitleTrack(id);

@@ -133,6 +133,81 @@ void main() {
     expect(session.state.position, const Duration(seconds: 35));
   });
 
+  test(
+    'a state listener can replace a load without reentrant delivery',
+    () async {
+      Future<void>? replacement;
+      final observed = <String>[];
+      final subscription = session.states.listen((state) {
+        if (state.status != PlaybackStatus.loading) return;
+        observed.add(state.item!.id);
+        if (state.item == first) replacement = session.load(second);
+      });
+      addTearDown(subscription.cancel);
+
+      await session.load(first);
+      await replacement;
+      expect(observed.take(2), ['first', 'second']);
+      expect(observed.skip(1), everyElement('second'));
+      expect(backend.calls, ['load:second']);
+      expect(session.state.item, second);
+    },
+  );
+
+  test(
+    'a state listener can stop a load before it reaches the backend',
+    () async {
+      Future<void>? stopping;
+      final subscription = session.states.listen((state) {
+        if (state.status == PlaybackStatus.loading) stopping = session.stop();
+      });
+      addTearDown(subscription.cancel);
+
+      await session.load(first);
+      await stopping;
+      expect(backend.calls, ['stop']);
+      expect(session.state.status, PlaybackStatus.stopped);
+    },
+  );
+
+  test('superseded reentrant loading states are not delivered', () async {
+    final observed = <String>[];
+    Future<void>? lastLoad;
+    final subscription = session.states.listen((state) {
+      if (state.status != PlaybackStatus.loading) return;
+      observed.add(state.item!.id);
+      if (state.item == first) {
+        unawaited(session.load(second));
+        lastLoad = session.load(third);
+      }
+    });
+    addTearDown(subscription.cancel);
+
+    await session.load(first);
+    await lastLoad;
+    expect(observed.take(2), ['first', 'third']);
+    expect(observed.skip(1), everyElement('third'));
+    expect(backend.calls, ['load:third']);
+  });
+
+  test('reentrant replacement prevents an obsolete resume seek', () async {
+    Future<void>? replacement;
+    final subscription = session.states.listen((state) {
+      if (state.status == PlaybackStatus.loading && state.item == first) {
+        replacement = session.load(second);
+      }
+    });
+    addTearDown(subscription.cancel);
+
+    expect(
+      await session.loadAtPosition(first, const Duration(seconds: 30)),
+      isFalse,
+    );
+    await replacement;
+    expect(backend.calls, ['load:second']);
+    expect(session.state.item, second);
+  });
+
   test('resume rejects invalid input and unsupported seeking', () async {
     await expectLater(
       session.loadAtPosition(first, const Duration(seconds: 29)),

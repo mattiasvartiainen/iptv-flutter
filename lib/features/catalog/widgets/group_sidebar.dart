@@ -97,6 +97,10 @@ class _GroupSidebarLayoutState extends State<GroupSidebarLayout> {
                         groups: view.browseGroups,
                         selectedGroupId: view.selectedGroupId,
                         favoriteGroupSelected: view.favoriteGroupSelected,
+                        continueWatchingSelected: view.continueWatchingSelected,
+                        showContinueWatching:
+                            widget.kind == CatalogGroupKind.movie &&
+                            view.canContinueWatching,
                         awaitingGroupSelection: view.awaitingGroupSelection,
                         loading: view.isLoadingGroups,
                         error: view.groupsFailure,
@@ -106,6 +110,7 @@ class _GroupSidebarLayoutState extends State<GroupSidebarLayout> {
                             0,
                         onSelected: view.selectBrowseGroup,
                         onFavoritesSelected: view.selectFavorites,
+                        onContinueWatchingSelected: view.selectContinueWatching,
                         onRetry: () => unawaited(view.retryBrowseGroups()),
                       ),
                     ),
@@ -215,7 +220,11 @@ class _CompactGroupSelectorState extends State<_CompactGroupSelector> {
                   size: 24 * remoteScale,
                 ),
                 label: Text(
-                  'Groups: ${view.favoriteGroupSelected ? 'Favourites' : selected?.title ?? (view.awaitingGroupSelection ? 'Choose a group' : 'All groups')}',
+                  'Groups: ${view.continueWatchingSelected
+                      ? 'Continue Watching'
+                      : view.favoriteGroupSelected
+                      ? 'Favourites'
+                      : selected?.title ?? (view.awaitingGroupSelection ? 'Choose a group' : 'All groups')}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -239,12 +248,23 @@ class _CompactGroupSelectorState extends State<_CompactGroupSelector> {
                   ),
                   child: ListView.builder(
                     key: const ValueKey('compact-group-options'),
-                    itemCount: view.browseGroups.length + 2,
+                    itemCount:
+                        view.browseGroups.length +
+                        2 +
+                        (view.browseGroupKind == CatalogGroupKind.movie &&
+                                view.canContinueWatching
+                            ? 1
+                            : 0),
                     itemBuilder: (context, index) {
                       final isFavorite = index == 0;
-                      final group = index < 2
+                      final showContinue =
+                          view.browseGroupKind == CatalogGroupKind.movie &&
+                          view.canContinueWatching;
+                      final isContinue = showContinue && index == 1;
+                      final fixedCount = showContinue ? 3 : 2;
+                      final group = index < fixedCount
                           ? null
-                          : view.browseGroups[index - 2];
+                          : view.browseGroups[index - fixedCount];
                       return ListTile(
                         focusNode: index == 0 ? _firstGroupFocus : null,
                         leading: isFavorite
@@ -252,12 +272,17 @@ class _CompactGroupSelectorState extends State<_CompactGroupSelector> {
                             : null,
                         selected: isFavorite
                             ? view.favoriteGroupSelected
+                            : isContinue
+                            ? view.continueWatchingSelected
                             : !view.favoriteGroupSelected &&
+                                  !view.continueWatchingSelected &&
                                   group?.id == view.selectedGroupId &&
                                   !view.awaitingGroupSelection,
                         title: Text(
                           isFavorite
                               ? 'Favourites'
+                              : isContinue
+                              ? 'Continue Watching'
                               : group?.title ?? 'All groups',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -267,6 +292,8 @@ class _CompactGroupSelectorState extends State<_CompactGroupSelector> {
                           setState(() => _expanded = false);
                           if (isFavorite) {
                             unawaited(view.selectFavorites());
+                          } else if (isContinue) {
+                            unawaited(view.selectContinueWatching());
                           } else {
                             unawaited(view.selectBrowseGroup(group?.id));
                           }
@@ -293,12 +320,15 @@ class _GroupFilterMenu extends StatelessWidget {
     required this.groups,
     required this.selectedGroupId,
     required this.favoriteGroupSelected,
+    required this.continueWatchingSelected,
+    required this.showContinueWatching,
     required this.awaitingGroupSelection,
     required this.loading,
     required this.error,
     required this.totalItems,
     required this.onSelected,
     required this.onFavoritesSelected,
+    required this.onContinueWatchingSelected,
     required this.onRetry,
   });
 
@@ -306,12 +336,15 @@ class _GroupFilterMenu extends StatelessWidget {
   final List<GroupSummary> groups;
   final int? selectedGroupId;
   final bool favoriteGroupSelected;
+  final bool continueWatchingSelected;
+  final bool showContinueWatching;
   final bool awaitingGroupSelection;
   final bool loading;
   final CatalogFailure? error;
   final int totalItems;
   final ValueChanged<int?> onSelected;
   final VoidCallback onFavoritesSelected;
+  final VoidCallback onContinueWatchingSelected;
   final VoidCallback onRetry;
 
   @override
@@ -335,7 +368,7 @@ class _GroupFilterMenu extends StatelessWidget {
           child: error == null
               ? FocusTraversalGroup(
                   child: ListView.builder(
-                    itemCount: groups.length + 2,
+                    itemCount: groups.length + (showContinueWatching ? 3 : 2),
                     itemBuilder: (context, index) {
                       if (index == 0) {
                         return _GroupChoice(
@@ -346,23 +379,35 @@ class _GroupFilterMenu extends StatelessWidget {
                           onTap: onFavoritesSelected,
                         );
                       }
-                      if (index == 1) {
+                      if (showContinueWatching && index == 1) {
+                        return _GroupChoice(
+                          label: 'Continue Watching',
+                          icon: Icons.play_circle_outline,
+                          count: continueWatchingSelected ? totalItems : null,
+                          selected: continueWatchingSelected,
+                          onTap: onContinueWatchingSelected,
+                        );
+                      }
+                      final allIndex = showContinueWatching ? 2 : 1;
+                      if (index == allIndex) {
                         return _GroupChoice(
                           label: 'All groups',
                           count:
                               selectedGroupId == null &&
                                   !awaitingGroupSelection &&
-                                  !favoriteGroupSelected
+                                  !favoriteGroupSelected &&
+                                  !continueWatchingSelected
                               ? totalItems
                               : null,
                           selected:
                               selectedGroupId == null &&
                               !awaitingGroupSelection &&
-                              !favoriteGroupSelected,
+                              !favoriteGroupSelected &&
+                              !continueWatchingSelected,
                           onTap: () => onSelected(null),
                         );
                       }
-                      final group = groups[index - 2];
+                      final group = groups[index - allIndex - 1];
                       return _GroupChoice(
                         label: group.title,
                         count: group.itemCount,

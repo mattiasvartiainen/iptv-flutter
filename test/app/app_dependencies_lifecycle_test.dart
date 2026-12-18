@@ -17,6 +17,14 @@ import '../support/controlled_playback.dart';
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  test('movie progress is wired without a build flag', () async {
+    final dependencies = AppDependencies.create(
+      profile: _TestProfile(ControlledPlayback()),
+    );
+    expect(dependencies.playerController.progressCoordinator, isNotNull);
+    await dependencies.dispose();
+  });
+
   test('owned cleanup awaits native playback and remains idempotent', () async {
     final backend = ControlledPlayback();
     final nativeCleanup = backend.disposalGate = Completer<void>();

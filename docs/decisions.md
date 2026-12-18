@@ -358,6 +358,17 @@ seeking near the end without playing does not mark it complete. Preserve D-7:
 route exit stops playback and background behavior remains unchanged. This
 decision approves the policy, not completion of its implementation.
 
+Movie continuity follow-up (2026-12-18): The user requested a movie-details
+progress bar, an In progress label in movie lists, a Resume/Start from
+beginning choice, and a Continue Watching group that opens movie Details.
+Movies become eligible after 30 seconds of actual playback and are considered
+complete after playback reaches 98%. If duration is unknown and the player
+cannot reliably confirm the end, retain the movie in Continue Watching until
+the user removes it. The user subsequently confirmed the 30-second threshold
+and approved enabling movie continuity on all platforms. It uses observed
+playback and the 98% threshold without inferring natural end. This does not
+establish native event attribution or validation on Android or webOS.
+
 ### D-9 - Palette and theme scope (OPEN)
 Decide whether to retain the current dark palette, adopt the Kanal semantic palette, or also deliver
 its light variant. WP-4.1 may extract current-theme semantic tokens without waiting; it must not silently

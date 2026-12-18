@@ -87,6 +87,7 @@ class CatalogItemSummary {
     this.episodeNumber,
     this.playlistId,
     this.itemKey,
+    this.inProgress = false,
   });
 
   final String id;
@@ -103,6 +104,7 @@ class CatalogItemSummary {
   final int sourceIndex;
   final String? playlistId;
   final int? itemKey;
+  final bool inProgress;
 
   /// Only populated by episode queries.
   final int? episodeNumber;
@@ -125,6 +127,7 @@ class CatalogItemSummary {
     episodeNumber: episodeNumber,
     playlistId: playlistId,
     itemKey: itemKey,
+    inProgress: inProgress,
   );
 
   static CatalogItemSummary fromRow(Map<String, Object?> row) =>
@@ -146,6 +149,7 @@ class CatalogItemSummary {
         episodeNumber: row['episode_number'] as int?,
         playlistId: row['playlist_id'] as String?,
         itemKey: row['item_key'] as int?,
+        inProgress: row['in_progress'] == 1,
       );
 
   @override

@@ -114,6 +114,64 @@ void main() {
     expect(store.values.last.completed, isTrue);
   });
 
+  test('movies complete at 98 percent only after advancing', () async {
+    final session = coordinator.begin(
+      type: ContentType.vod,
+      identity: identity,
+      movie: true,
+    )!;
+    await sample(session, 0, 0);
+    await sample(session, 30, 30);
+    session.seekStarted();
+    await sample(session, 31, 97);
+    session.seekFinished();
+    await sample(session, 32, 97);
+    expect(session.completed, isFalse);
+    await sample(session, 33, 98);
+    expect(session.completed, isTrue);
+    await session.finish();
+    expect(store.values.last.movie, isTrue);
+    expect(store.values.last.completed, isTrue);
+  });
+
+  test('resumed playback can checkpoint before another 30 seconds', () async {
+    final session = coordinator.begin(
+      type: ContentType.vod,
+      identity: identity,
+      movie: true,
+      previouslyStarted: true,
+    )!;
+    session.seekStarted();
+    await sample(session, 0, 40);
+    session.seekFinished();
+    await sample(session, 1, 40);
+    await sample(session, 2, 41);
+    await session.finish();
+    expect(store.values.last.position.inSeconds, 41);
+  });
+
+  test(
+    'removal waits for older checkpoints and rejects late session writes',
+    () async {
+      final gate = Completer<void>();
+      store.gate = gate;
+      final session = coordinator.begin(
+        type: ContentType.vod,
+        identity: identity,
+      )!;
+      await sample(session, 0, 0);
+      final write = sample(session, 30, 30);
+      final removal = coordinator.removeProgress(identity);
+      await Future<void>.delayed(Duration.zero);
+      expect(store.removed, isEmpty);
+      gate.complete();
+      await Future.wait([write, removal]);
+      await sample(session, 40, 40);
+      expect(store.values, hasLength(1));
+      expect(store.removed, [identity]);
+    },
+  );
+
   test(
     'late old-session writes are ignored and accepted writes stay ordered',
     () async {
@@ -207,8 +265,14 @@ Future<void> sample(
 class _Store implements PlaybackCheckpointStore {
   final writers = <_Writer>[];
   final values = <PlaybackCheckpoint>[];
+  final removed = <LibraryIdentity>[];
   Completer<void>? gate;
   bool failNext = false;
+
+  @override
+  Future<void> removeProgress(LibraryIdentity identity) async {
+    removed.add(identity);
+  }
 
   @override
   PlaybackCheckpointWriter newSession() {

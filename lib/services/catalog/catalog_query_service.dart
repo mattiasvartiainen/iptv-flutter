@@ -96,6 +96,17 @@ abstract interface class StableCatalogItemLookup {
   Future<ContentItem?> itemByKey(String playlistId, int itemKey);
 }
 
+/// Provides bounded movie-continuity results.
+abstract interface class MovieContinuityCatalog {
+  /// Returns a page of unfinished movies in visible groups.
+  Future<CatalogPage<CatalogItemSummary>> continueWatchingMovies(
+    String playlistId, {
+    int offset = 0,
+    int limit = kCatalogPageSize,
+    bool excludeMarkedAdult = false,
+  });
+}
+
 /// Converts free text into a safe FTS5 prefix expression.
 ///
 /// User input reaches `MATCH` directly, so every token is quoted to neutralise

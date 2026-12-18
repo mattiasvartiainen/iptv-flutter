@@ -338,6 +338,73 @@ void main() {
       },
     );
 
+    test('continue watching pages movies and excludes hidden groups', () async {
+      final movies = await queries.queryItems(
+        CatalogQuery(
+          playlistId: playlistId,
+          kinds: const [CatalogItemKind.movie],
+        ),
+      );
+      final library = SqliteUserLibraryRepository(databaseAdapter: adapter);
+      for (final movie in movies.items.take(2)) {
+        await library.savePlaybackProgress(
+          playlistId: playlistId,
+          itemKey: movie.itemKey!,
+          positionMs: 30000,
+        );
+      }
+      await library.savePlaybackProgress(
+        playlistId: playlistId,
+        itemKey: movies.items.last.itemKey!,
+        positionMs: 40000,
+        profileId: 'other',
+      );
+      final first = await queries.continueWatchingMovies(playlistId, limit: 1);
+      final second = await queries.continueWatchingMovies(
+        playlistId,
+        limit: 1,
+        offset: 1,
+      );
+      expect(first.total, 2);
+      expect(second.total, 2);
+      expect(first.items.single.id, isNot(second.items.single.id));
+      expect(first.items.single.inProgress, isTrue);
+      expect(
+        (await queries.itemByKey(
+          playlistId,
+          first.items.single.itemKey!,
+        ))!.isMovie,
+        isTrue,
+      );
+      final repository = SqliteCatalogRepository(
+        databaseAdapter: adapter,
+        autoStartSearchIndexWorker: false,
+      );
+      final view = CatalogViewState();
+      addTearDown(view.dispose);
+      await view.bind(service: repository, playlistId: playlistId);
+      expect(view.canContinueWatching, isTrue);
+      await view.showItems(CatalogItemKind.movie, selectFirstGroup: true);
+      await view.selectContinueWatching();
+      expect(view.continueWatchingSelected, isTrue);
+      expect(view.items.total, 2);
+      expect(
+        (await repository.continueWatchingMovies(playlistId, limit: 1)).total,
+        2,
+      );
+      await view.selectBrowseGroup(null);
+      expect(view.continueWatchingSelected, isFalse);
+      expect(view.items.total, 3);
+      final db = await adapter.database;
+      await db.insert('hidden_groups_v8', {
+        'playlist_id': playlistId,
+        'kind': 2,
+        'group_title': 'Movies',
+        'profile_id': 'default',
+      });
+      expect((await repository.continueWatchingMovies(playlistId)).total, 0);
+    });
+
     test(
       'returns raw SQLite pages and batch-fetches variants across pages',
       () async {

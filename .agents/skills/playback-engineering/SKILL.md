@@ -29,9 +29,9 @@ description: "Use when changing or testing IPTV playback adapters, player lifecy
   and explicit stop are not proof of natural end. MediaKit's reused player does
   not attribute its boolean completion stream to a resource. Do not mark
   progress complete from these signals without a verified causal contract.
-* Progress and resume remain incomplete. The experimental progress flag is
-  off by default and writes to the real library when enabled. Use a disposable
-  library for experiments and preserve session/profile/playlist identity.
+* Movie progress and resume are enabled on all platforms and write to the real
+  library; native-device validation and natural-end attribution remain incomplete.
+  Use a disposable library for experiments and preserve session/profile/playlist identity.
 * Never log or display credential-bearing URLs or native error text that could
   contain them. The [webOS build wrapper](../../../tool/build-webos.sh) verifies
   and patches pinned native logging; do not bypass it or set its safety marker.

@@ -3,7 +3,6 @@ import 'dart:async';
 import 'package:flutter/widgets.dart';
 
 import '../features/player/player_controller.dart';
-import '../platform/build_flags.dart';
 import '../platform/platform_capabilities.dart';
 import '../platform/platform_profile.dart';
 import '../platform/telemetry_settings_store.dart';
@@ -160,11 +159,10 @@ class AppDependencies {
     final playerController = PlayerController(
       favorites: userLibrary,
       userLibrary: userLibrary,
-      progressCoordinator: experimentalPlaybackProgress
-          ? PlaybackProgressCoordinator(
-              SqlitePlaybackCheckpointStore(databaseAdapter),
-            )
-          : null,
+      progressCoordinator: PlaybackProgressCoordinator(
+        SqlitePlaybackCheckpointStore(databaseAdapter),
+        onChanged: catalogView.movieProgressChanged,
+      ),
       onFavoriteChanged: catalogView.favoriteChanged,
       playbackAdapter: playbackAdapter,
       navigationController: navigationController,

@@ -187,6 +187,7 @@ class CatalogViewState extends ChangeNotifier {
   bool _automaticGroup = false;
   bool _automaticAll = false;
   bool favoriteGroupSelected = false;
+  bool continueWatchingSelected = false;
   final Map<CatalogGroupKind, String> _rememberedGroups = {};
   final Set<CatalogGroupKind> _groupsSelectedDuringBind = {};
   final Map<CatalogGroupKind, CatalogFailure> _groupSaveFailures = {};
@@ -211,6 +212,7 @@ class CatalogViewState extends ChangeNotifier {
   int itemCount = 0;
 
   bool get hasContent => itemCount > 0;
+  bool get canContinueWatching => _service is MovieContinuityCatalog;
   String? get playlistId => _playlistId;
   CatalogQueryService? get queryService => _service;
   int get bindingGeneration => _bindingGeneration;
@@ -218,6 +220,7 @@ class CatalogViewState extends ChangeNotifier {
       _automaticGroup &&
       !_automaticAll &&
       !favoriteGroupSelected &&
+      !continueWatchingSelected &&
       selectedGroupId == null &&
       !isLoadingGroups;
   final activationFailure = ValueNotifier<ItemActivationFailure?>(null);
@@ -242,6 +245,7 @@ class CatalogViewState extends ChangeNotifier {
     _automaticGroup = false;
     _automaticAll = false;
     favoriteGroupSelected = false;
+    continueWatchingSelected = false;
     groupsFailure = null;
     searchIndexStatus = null;
     _searchTerm = '';
@@ -307,6 +311,7 @@ class CatalogViewState extends ChangeNotifier {
     _automaticGroup = false;
     _automaticAll = false;
     favoriteGroupSelected = false;
+    continueWatchingSelected = false;
     groupsFailure = null;
     searchIndexStatus = null;
     _searchTerm = '';
@@ -515,7 +520,10 @@ class CatalogViewState extends ChangeNotifier {
     final kindChanged = browseGroupKind != groupKind;
     browseGroupKind = groupKind;
     if (kindChanged) browseGroups = const [];
-    if (kindChanged || selectFirstGroup) favoriteGroupSelected = false;
+    if (kindChanged || selectFirstGroup) {
+      favoriteGroupSelected = false;
+      continueWatchingSelected = false;
+    }
     if (kindChanged && !selectFirstGroup) _automaticGroup = false;
     selectedGroupId = kindChanged ? null : groupId;
     if (selectFirstGroup) items.clear();
@@ -535,8 +543,16 @@ class CatalogViewState extends ChangeNotifier {
     final automatic = _automaticGroup;
     final automaticAll = _automaticAll;
     final favorites = favoriteGroupSelected;
+    final continuing = continueWatchingSelected;
     await items.load(
-      (offset, limit) => favorites
+      (offset, limit) => continuing && service is MovieContinuityCatalog
+          ? (service as MovieContinuityCatalog).continueWatchingMovies(
+              playlistId,
+              offset: offset,
+              limit: limit,
+              excludeMarkedAdult: automatic,
+            )
+          : favorites
           ? service.favoriteItemsPage(
               playlistId,
               kind: kind,
@@ -667,7 +683,10 @@ class CatalogViewState extends ChangeNotifier {
     final kindChanged = browseGroupKind != groupKind;
     browseGroupKind = groupKind;
     if (kindChanged) browseGroups = const [];
-    if (kindChanged || selectFirstGroup) favoriteGroupSelected = false;
+    if (kindChanged || selectFirstGroup) {
+      favoriteGroupSelected = false;
+      continueWatchingSelected = false;
+    }
     if (kindChanged && !selectFirstGroup) _automaticGroup = false;
     selectedGroupId = kindChanged ? null : groupId;
     if (selectFirstGroup) series.clear();
@@ -741,6 +760,7 @@ class CatalogViewState extends ChangeNotifier {
     _automaticGroup = false;
     _automaticAll = false;
     favoriteGroupSelected = false;
+    continueWatchingSelected = false;
     selectedGroupId = groupId;
     _notify();
     switch (kind) {
@@ -766,6 +786,7 @@ class CatalogViewState extends ChangeNotifier {
     _automaticGroup = false;
     _automaticAll = false;
     favoriteGroupSelected = true;
+    continueWatchingSelected = false;
     selectedGroupId = null;
     _notify();
     switch (kind) {
@@ -777,6 +798,32 @@ class CatalogViewState extends ChangeNotifier {
         await showSeries();
     }
     await _groupSaveTail;
+  }
+
+  Future<void> selectContinueWatching() async {
+    if (browseGroupKind != CatalogGroupKind.movie ||
+        _service is! MovieContinuityCatalog) {
+      return;
+    }
+    _rememberGroup(CatalogGroupKind.movie, 'continue-watching');
+    items.clear();
+    _automaticGroup = false;
+    _automaticAll = false;
+    favoriteGroupSelected = false;
+    continueWatchingSelected = true;
+    selectedGroupId = null;
+    _notify();
+    await showItems(CatalogItemKind.movie);
+    await _groupSaveTail;
+  }
+
+  void movieProgressChanged(String playlistId) {
+    if (!_disposed &&
+        _playlistId == playlistId &&
+        browseGroupKind == CatalogGroupKind.movie &&
+        !isLoadingGroups) {
+      unawaited(items.refresh());
+    }
   }
 
   void _rememberGroup(CatalogGroupKind kind, String selection) {
@@ -851,6 +898,10 @@ class CatalogViewState extends ChangeNotifier {
         final selection = _rememberedGroups[kind];
         _automaticAll = selection == 'all';
         favoriteGroupSelected = selection == 'favorites';
+        continueWatchingSelected =
+            selection == 'continue-watching' &&
+            kind == CatalogGroupKind.movie &&
+            service is MovieContinuityCatalog;
         final remembered = selection != null && selection.startsWith('group:')
             ? loaded
                   .where(
@@ -860,7 +911,8 @@ class CatalogViewState extends ChangeNotifier {
                   )
                   .firstOrNull
             : null;
-        selectedGroupId = _automaticAll || favoriteGroupSelected
+        selectedGroupId =
+            _automaticAll || favoriteGroupSelected || continueWatchingSelected
             ? null
             : (remembered ?? _firstAutomaticGroup(loaded))?.id;
       } else if (selectedGroupId != null &&

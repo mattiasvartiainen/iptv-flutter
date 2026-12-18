@@ -3,7 +3,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/app/navigation/navigation_controller.dart';
 import 'package:iptv_flutter/features/player/player_controller.dart';
 import 'package:iptv_flutter/models/content_item.dart';
-import 'package:iptv_flutter/platform/build_flags.dart';
+import 'package:iptv_flutter/models/library_identity.dart';
 import 'package:iptv_flutter/services/logging/app_logger.dart';
 import 'package:iptv_flutter/services/playback/playback_contract.dart';
 import 'package:iptv_flutter/services/playback/playback_progress_foundation.dart';
@@ -18,13 +18,11 @@ const vod = ContentItem(
   group: 'test',
   catalogPlaylistId: 'p',
   catalogItemKey: 42,
+  isMovie: true,
 );
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  test('experimental progress is disabled by default', () {
-    expect(experimentalPlaybackProgress, isFalse);
-  });
   late NavigationController navigation;
   late ControlledPlayback backend;
   late PlayerController player;
@@ -122,7 +120,7 @@ void main() {
   });
 
   test(
-    'live playback and missing identity do not produce checkpoints',
+    'live, episodes and missing identity do not produce checkpoints',
     () async {
       const live = ContentItem(
         id: 'live',
@@ -139,11 +137,23 @@ void main() {
         type: ContentType.vod,
         streamUrl: 'https://example.test/video',
         group: 'test',
+        isMovie: true,
+      );
+      const episode = ContentItem(
+        id: 'episode',
+        title: 'Episode',
+        type: ContentType.vod,
+        streamUrl: 'https://example.test/episode',
+        group: 'test',
+        catalogPlaylistId: 'p',
+        catalogItemKey: 4,
       );
       await player.openPlayer(live);
       await advance(30, 30);
       await player.open(unidentified);
       await advance(60, 30);
+      await player.open(episode);
+      await advance(90, 30);
       await player.close();
       expect(store.values, isEmpty);
     },
@@ -158,11 +168,47 @@ void main() {
     await Future<void>.delayed(Duration.zero);
     expect(store.values.last.position.inSeconds, 35);
   });
+
+  test('exit saves the actual playback position', () async {
+    await player.openPlayer(vod);
+    await advance(30, 30);
+    await advance(97, 97);
+    await player.close();
+    await Future<void>.delayed(Duration.zero);
+    expect(store.values.last.position, const Duration(seconds: 97));
+  });
+
+  test('a failed resume stops playback without overwriting progress', () async {
+    player.dispose();
+    await player.disposalComplete;
+    backend = _FailingSeekPlayback();
+    player = PlayerController(
+      playbackAdapter: backend,
+      navigationController: navigation,
+      progressCoordinator: PlaybackProgressCoordinator(store),
+      progressElapsed: () => now,
+    );
+    await player.openPlayer(vod, resumePosition: const Duration(seconds: 45));
+    expect(backend.calls, containsAllInOrder(['load:vod', 'seek', 'stop']));
+    expect(backend.state.status, PlaybackStatus.stopped);
+    expect(player.playbackState.value.status, PlaybackStatus.error);
+    expect(store.values, isEmpty);
+  });
+}
+
+class _FailingSeekPlayback extends ControlledPlayback {
+  @override
+  Future<void> seek(Duration position) async {
+    calls.add('seek');
+    throw StateError('Seek failed');
+  }
 }
 
 class _Store implements PlaybackCheckpointStore, PlaybackCheckpointWriter {
   final values = <PlaybackCheckpoint>[];
   bool fail = false;
+  @override
+  Future<void> removeProgress(LibraryIdentity identity) async {}
   @override
   PlaybackCheckpointWriter newSession() => this;
   @override

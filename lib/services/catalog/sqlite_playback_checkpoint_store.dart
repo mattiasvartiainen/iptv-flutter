@@ -1,5 +1,6 @@
 import 'package:sqflite_common/sqlite_api.dart';
 
+import '../../models/library_identity.dart';
 import '../playback/playback_progress_foundation.dart';
 import '../storage/storage_contracts.dart';
 
@@ -11,6 +12,16 @@ class SqlitePlaybackCheckpointStore implements PlaybackCheckpointStore {
 
   @override
   PlaybackCheckpointWriter newSession() => _SqliteCheckpointWriter(_database);
+
+  @override
+  Future<void> removeProgress(LibraryIdentity identity) async {
+    final db = await _database.database;
+    await db.delete(
+      'playback_progress_v8',
+      where: 'profile_id = ? AND playlist_id = ? AND item_key = ?',
+      whereArgs: [identity.profileId, identity.playlistId, identity.itemKey],
+    );
+  }
 }
 
 class _SqliteCheckpointWriter implements PlaybackCheckpointWriter {
@@ -31,10 +42,22 @@ class _SqliteCheckpointWriter implements PlaybackCheckpointWriter {
       'duration_ms': checkpoint.duration?.inMilliseconds,
     };
     final historyId = await _database.transaction((txn) async {
-      await txn.insert('playback_progress_v8', {
-        ...row,
-        'updated_at': timestamp,
-      }, conflictAlgorithm: ConflictAlgorithm.replace);
+      if (checkpoint.movie && checkpoint.completed) {
+        await txn.delete(
+          'playback_progress_v8',
+          where: 'profile_id = ? AND playlist_id = ? AND item_key = ?',
+          whereArgs: [
+            identity.profileId,
+            identity.playlistId,
+            identity.itemKey,
+          ],
+        );
+      } else {
+        await txn.insert('playback_progress_v8', {
+          ...row,
+          'updated_at': timestamp,
+        }, conflictAlgorithm: ConflictAlgorithm.replace);
+      }
       final history = {
         ...row,
         'watched_at': timestamp,

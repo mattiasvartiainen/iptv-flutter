@@ -420,26 +420,34 @@ The original foundation was unconnected; it is now optionally wired as
 described below. Its original validation passed Flutter analysis and all 1079
 Flutter tests, including the policy and SQLite rollback tests.
 
-**Experimental lifecycle preparation:** `IPTV_EXPERIMENTAL_PLAYBACK_PROGRESS`
-defaults to false. When explicitly enabled at build time, app composition
-injects one shared checkpoint coordinator into the player. It samples playback
+**Movie lifecycle:** App composition injects one shared checkpoint coordinator
+into the player for movies on all platforms. It samples playback
 states using a monotonic clock, tracks seek boundaries, and schedules snapshots
 on pause, background, replacement, exit and disposal without delaying route
 exit on storage. Storage errors are logged without content or native error
-text. Live and unidentified playback remain excluded.
+text. Live, episodes and unidentified playback remain excluded.
 
-This flag is for controlled testing only, not a feature-ready release: it
-writes to the real library database and can record incomplete or inaccurate
-progress. In particular, unreported native seeks, late position events,
+The feature writes to the real library database and can record incomplete or
+inaccurate progress. In particular, unreported native seeks, late position events,
 infrequent position/buffering samples and interrupted app shutdown still
-require investigation. Use a disposable test library, not valuable viewing
-history. Natural-end handling and unknown-duration completion remain absent;
-no raw event is treated as confirmed completion. Before general enablement,
-validate backend samples and lifecycle behavior on targets. Design
-clear-history and Start Over coordination, and add confirmed natural-end
+require investigation. Natural-end handling and unknown-duration completion
+remain absent; no raw event is treated as confirmed completion. Validate
+backend samples and lifecycle behavior on targets. Design
+clear-history coordination, and add confirmed natural-end
 attribution including unknown-duration and MediaKit cases. Test real backends
 and LG TV behavior before claiming DE-12 complete. Flutter analysis is clean
 and all 1092 Flutter tests pass; these do not establish native-device behavior.
+
+**Movie flow (2026-12-18):** The app exposes
+movie progress, a Resume/Start from beginning choice, and a paged Continue
+Watching group. A movie enters after 30 seconds of observed playback and
+leaves when advancing playback reaches 98% of a known duration. Unknown
+durations remain until manually removed. Reset and removal are serialized
+after earlier checkpoints; completed movie history remains. Episode policy
+is unchanged. Hidden groups remain excluded. A Windows ARM64 MediaKit probe
+resumed a synthetic 45-second WAV at 30 seconds; real video streams, other
+Windows configurations, and other devices remain unverified. Sampling and
+natural-end limitations above still apply.
 
 **Blocker (2026-11-27):** `PlaybackStatus` has no natural-completion event.
 The desktop adapter maps the native completion event to the same `stopped`
@@ -620,6 +628,17 @@ event bridge or resource-per-player isolation with explicit seek/stop
 ordering, followed by real Windows seek/end/replacement tests; neither
 approach is implemented or proven here.
 
+**Windows ARM64 probe:** A local three-second synthetic WAV played through
+MediaKit with null audio output, and pause, seek, resume, replacement and stop
+were exercised. One natural end reported a last position of about 2.6 seconds;
+seeking to the end while playing also produced a stopped state, while a paused
+end seek remained paused. Manual stop reported position zero. These observations
+do not establish behavior for movies, streams, other devices or event
+attribution. A reload directly after a stopped-state notification exposed
+reentrant session-state delivery; the session now queues nested notifications
+and rejects a superseded resume. This is not a completion signal or the movie
+continuity feature.
+
 ### DE-13 - Explicit Resume Execution
 
 **Scope:** Add an explicit start-position command to the player session, separate from any UI. Load first; seek once only when the same session is ready and the adapter supports seeking; apply the approved invalid-position policy. Keep zero-position starts as the default for existing callers.
@@ -630,17 +649,18 @@ approach is implemented or proven here.
 
 **Done:** Fake-adapter tests establish command ordering and session safety. Backend resume checks are recorded per target; unverified adapters are not claimed supported.
 
-**Preparation:** The session offers an explicit, unused `loadAtPosition`
-command for VOD: it rejects unsupported seeking and positions below 30
-seconds, loads first, verifies the same generation and a playing/paused state,
-rejects positions at or beyond known positive duration, and requests one seek.
-Unknown duration is accepted. Superseded loads return false and seek/load
-errors remain observable. This is not wired to Details or ordinary playback.
-Some backends may return from load before their state reports readiness; the
-command currently rejects rather than waits in that case. Existing adapters
-may start playing before the seek, so this is not a gapless start guarantee.
-Full readiness, retries, lifecycle interaction and real backend validation
-remain pending; DE-13 still depends on DE-12.
+**Implementation:** The session rejects unsupported seeking and positions
+below 30 seconds. Desktop MediaKit supplies the saved position at native open
+and waits up to 30 seconds for a matching actual position; failure is surfaced
+without treating beginning playback as a successful resume. Other backends
+load first, check readiness and the same generation, then request one seek.
+Unknown duration is accepted, and superseded loads return false. Movie Details
+uses the command for Resume; ordinary playback still starts at zero.
+
+A Windows ARM64 probe with delayed local HTTP audio reproduced the early-seek
+failure and resumed at 1:33:54 through the application adapter. This does not
+validate provider streams, video formats, other Windows configurations, Android
+or webOS. Non-desktop readiness and broader backend validation remain pending.
 
 ### DE-14 - Resume Actions In Details
 

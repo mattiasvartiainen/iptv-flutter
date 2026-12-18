@@ -160,7 +160,9 @@ class _ContentGrid extends StatelessWidget {
                           preserveFocusedItemOnLayoutChange: true,
                           collection: collection,
                           emptyMessage:
-                              controller.catalogView.favoriteGroupSelected
+                              controller.catalogView.continueWatchingSelected
+                              ? 'No movies in progress.'
+                              : controller.catalogView.favoriteGroupSelected
                               ? 'No favourites in this section yet.'
                               : controller.catalogView.awaitingGroupSelection
                               ? 'No automatically selected group. Choose a group to browse.'
@@ -194,7 +196,11 @@ class _ContentGrid extends StatelessWidget {
                             key: ValueKey<String>(item.id),
                             autofocus: autofocus,
                             title: item.title,
-                            subtitle: item.group,
+                            subtitle: item.inProgress
+                                ? item.group == null || item.group!.isEmpty
+                                      ? 'In progress'
+                                      : 'In progress · ${item.group}'
+                                : item.group,
                             icon: item.kind.icon,
                             imageUrl: item.artworkUrl ?? item.logoUrl,
                             onActivate: () =>

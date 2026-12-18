@@ -8,12 +8,14 @@ class PlaybackCheckpoint {
     required this.position,
     required this.duration,
     required this.completed,
+    this.movie = false,
   });
 
   final LibraryIdentity identity;
   final Duration position;
   final Duration? duration;
   final bool completed;
+  final bool movie;
 }
 
 /// A writer for one playback session.
@@ -26,17 +28,21 @@ abstract interface class PlaybackCheckpointWriter {
 abstract interface class PlaybackCheckpointStore {
   /// Creates a writer for a new playback session.
   PlaybackCheckpointWriter newSession();
+
+  /// Removes saved progress for one scoped item.
+  Future<void> removeProgress(LibraryIdentity identity);
 }
 
 /// Serializes checkpoint writes across successive sessions.
 ///
-/// The experimental player integration shares one coordinator across sessions
+/// The player integration shares one coordinator across sessions
 /// and supplies ordered, monotonic samples and explicit seek boundaries; raw
 /// end events are not completion evidence.
 class PlaybackProgressCoordinator {
-  PlaybackProgressCoordinator(this._store);
+  PlaybackProgressCoordinator(this._store, {this.onChanged});
 
   final PlaybackCheckpointStore _store;
+  final void Function(String playlistId)? onChanged;
   Future<void> _tail = Future<void>.value();
   PlaybackProgressSession? _current;
 
@@ -44,6 +50,8 @@ class PlaybackProgressCoordinator {
   PlaybackProgressSession? begin({
     required ContentType type,
     required LibraryIdentity? identity,
+    bool movie = false,
+    bool previouslyStarted = false,
   }) {
     _current?._active = false;
     if (type != ContentType.vod || identity == null) {
@@ -54,14 +62,39 @@ class PlaybackProgressCoordinator {
       this,
       identity,
       _store.newSession(),
+      movie,
+      previouslyStarted,
     );
   }
+
+  /// Removes progress after earlier checkpoints have finished.
+  Future<void> removeProgress(LibraryIdentity identity) {
+    if (_current?.identity == identity) {
+      _current?._active = false;
+      _current = null;
+    }
+    final result = _tail.then((_) async {
+      await _store.removeProgress(identity);
+      onChanged?.call(identity.playlistId);
+    });
+    _tail = result.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stack) {},
+    );
+    return result;
+  }
+
+  /// Waits for queued checkpoint operations.
+  Future<void> flush() => _tail;
 
   Future<void> _write(
     PlaybackCheckpointWriter writer,
     PlaybackCheckpoint value,
   ) {
-    final result = _tail.then((_) => writer.write(value));
+    final result = _tail.then((_) async {
+      await writer.write(value);
+      onChanged?.call(value.identity.playlistId);
+    });
     _tail = result.then<void>(
       (_) {},
       onError: (Object error, StackTrace stack) {},
@@ -72,10 +105,18 @@ class PlaybackProgressCoordinator {
 
 /// Tracks conservative playback evidence for one active session.
 class PlaybackProgressSession {
-  PlaybackProgressSession._(this._coordinator, this.identity, this._writer);
+  PlaybackProgressSession._(
+    this._coordinator,
+    this.identity,
+    this._writer,
+    this._movie,
+    this._previouslyStarted,
+  );
 
   final PlaybackProgressCoordinator _coordinator;
   final PlaybackCheckpointWriter _writer;
+  final bool _movie;
+  final bool _previouslyStarted;
   final LibraryIdentity identity;
   bool _active = true;
   bool _seeking = false;
@@ -150,7 +191,8 @@ class PlaybackProgressSession {
         _played += movement < time ? movement : time;
         if (duration != null &&
             duration > Duration.zero &&
-            position.inMicroseconds * 10 >= duration.inMicroseconds * 9) {
+            position.inMicroseconds * 100 >=
+                duration.inMicroseconds * (_movie ? 98 : 90)) {
           _completed = true;
         }
       }
@@ -160,7 +202,8 @@ class PlaybackProgressSession {
     _lastTime = elapsed;
     _lastPosition = position;
     _wasPlaying = playing && !buffering && !_seeking;
-    if (_played >= const Duration(seconds: 30) &&
+    if ((_played >= const Duration(seconds: 30) ||
+            (_previouslyStarted && _played > Duration.zero)) &&
         (_lastCheckpointPlayed == Duration.zero ||
             _played - _lastCheckpointPlayed >= const Duration(seconds: 15))) {
       return checkpoint();
@@ -173,7 +216,9 @@ class PlaybackProgressSession {
   /// Call this before clearing state on pause, background, or exit. Await or
   /// otherwise report failures; the coordinator continues after failed writes.
   Future<void> checkpoint() {
-    if (!_active || _played < const Duration(seconds: 30)) {
+    if (!_active ||
+        (_played < const Duration(seconds: 30) &&
+            !(_previouslyStarted && _played > Duration.zero))) {
       return Future<void>.value();
     }
     final previousCheckpoint = _lastCheckpointPlayed;
@@ -187,6 +232,7 @@ class PlaybackProgressSession {
             position: _position,
             duration: _duration,
             completed: _completed,
+            movie: _movie,
           ),
         )
         .then<void>(

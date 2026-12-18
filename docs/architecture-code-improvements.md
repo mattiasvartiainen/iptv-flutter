@@ -139,6 +139,47 @@ dart-run-static-analysis, dart-write-documentation,
 flutter-apply-architecture-best-practices. Preserve D-7 and keep DE-12/DE-13
 blocked until completion attribution and target validation are established.
 
+The 2026-12-18 movie continuity request adds a Continue Watching group and
+revises the movie threshold to 98%; unknown-duration movies remain until
+manually removed when a natural end cannot be confirmed. See D-11 in
+[decisions](decisions.md). The user approved enabling this movie flow on all
+platforms; general DE-12/DE-13 delivery and device validation remain open.
+
+WP-experimental-movie-continuity implements the approved movie flow behind the
+former default-off experimental flag. Dependency: WP-continuity-preparation.
+Touches: playback progress and session integration, catalog query and library
+storage, movie Details, group navigation, focused tests and this plan. Skills:
+playback-engineering, dart-add-unit-test, dart-run-static-analysis,
+dart-write-documentation, flutter-build-responsive-layout. Do not infer
+natural completion or change episode policy; preserve D-7 and hidden groups.
+
+WP-playback-reentrant-state addresses reentrant commands issued from synchronous
+playback-state listeners. Dependency: WP-continuity-preparation. Touches:
+playback session, session tests, and design documentation. Skills:
+playback-engineering, dart-add-unit-test, dart-run-static-analysis. Preserve
+generation guards and stop behavior; this
+does not unblock progress or resume.
+
+WP-movie-continuity-rollout enables the approved movie flow on all platforms
+and exposes the paged continuity query through the production catalog façade.
+Dependency: WP-experimental-movie-continuity. Touches: composition, catalog
+façade and state, player, tests and continuity documentation. Skills:
+playback-engineering, dart-add-unit-test, dart-run-static-analysis. Preserve
+the 30-second threshold, movie-only rollout, hidden groups and D-7.
+
+WP-movie-progress-time-format aligns saved movie and Resume timestamps with
+the player display. Dependency: WP-movie-continuity-rollout. Touches: movie
+Details, playback integration tests and documentation. Skills:
+playback-engineering, dart-add-unit-test, dart-run-static-analysis. Preserve
+saved positions and resume behavior.
+
+WP-desktop-native-resume starts MediaKit movies at the saved position and
+confirms the native position. Dependency: WP-movie-continuity-rollout. Touches:
+the playback contract, session, desktop adapter, focused tests and continuity
+documentation. Skills: playback-engineering, dart-add-unit-test,
+dart-run-static-analysis, dart-write-documentation. Preserve cancellation,
+session generations and saved progress on failure.
+
 WP-progress-foundation prepares an inert DE-12 checkpointing foundation.
 Dependency: WP-playback-library-identity. Touches: a playback progress policy
 and serialized coordinator, an atomic SQLite checkpoint store, focused tests,
@@ -583,6 +624,11 @@ rules, flutter analyze and flutter test; update completion evidence here.
 | WP-standard-raw-completion | Expose standard raw completion events | Design | WP-completion-evidence | S | DONE (2026-11-27): Pinned standard controller exposes raw events; tests cover seek, unknown duration, replacement and disposal failure. Analyzer clean and all 1061 Flutter tests pass. No natural-completion inference or progress writes. |
 | WP-completion-evidence | Characterize completion signals | Testing | WP-playback-library-identity | S | DONE (2026-11-27): Both controller flags can indicate completion after a seek or unknown-duration startup; focused tests, analyzer and all 1059 Flutter tests pass. No completion signal was implemented. |
 | WP-agent-workflow | Improve agent navigation and validation | Tooling | None | M | DONE (2026-11-28): Added navigation index, testing guidance, playback skill and locked validation script. Script tests, analyzer, architecture checks and all 1092 Flutter tests pass. |
+| WP-experimental-movie-continuity | Implement experimental movie continuity | Playback | WP-continuity-preparation | L | DONE experimentally: Default-off movie progress, Resume/Start Over and paged Continue Watching; focused tests and analyzer pass. Windows ARM64 synthetic-audio resume probe passes. Full suite: 1165 passed, four known visual-baseline failures. Natural-end attribution and representative device/stream validation remain open. |
+| WP-movie-continuity-rollout | Enable movie continuity | Playback | WP-experimental-movie-continuity | S | DONE: Enabled on all platforms with the approved 30-second threshold; production catalog binding, remote navigation and focused playback tests pass. Flutter analysis is clean; full suite: 1166 pass and four previously observed visual-baseline failures. Android/webOS validation and natural-end attribution remain open. |
+| WP-movie-progress-time-format | Align movie progress timestamps | Playback | WP-movie-continuity-rollout | XS | DONE: Details and Resume use the player time format; focused playback and widget tests pass and analysis is clean. Full suite: 1168 pass, four previously observed visual-baseline failures. |
+| WP-desktop-native-resume | Fix MediaKit movie resume | Playback | WP-movie-continuity-rollout | M | DONE: Delayed-HTTP Windows ARM64 probe reproduces the early-seek failure and confirms the native-start fix at 1:33:54. Analysis is clean; full suite: 1176 pass, four previously observed visual-baseline failures. Provider video and other devices remain unverified. |
+| WP-playback-reentrant-state | Protect playback state listeners | Playback | WP-continuity-preparation | S | DONE: Synchronous listeners can request replacement or stop without reentrant stream delivery; a superseded resume cannot seek the replacement. Windows ARM64 MediaKit probe, focused tests and analyzer passed. Full suite: 1154 passed, four known visual-baseline failures. Continuity remains incomplete. |
 | WP-continuity-preparation | Prepare gated continuity and resume | Design | WP-progress-foundation | L | DONE (2026-11-28): Default-off experimental checkpoint lifecycle and unused resume command prepared; analyzer clean, all 1092 Flutter tests pass. MediaKit attribution and native validation remain unresolved. |
 | WP-progress-foundation | Prepare inert progress checkpointing | Design | WP-playback-library-identity | M | DONE (2026-11-28): Inert sampled-playback policy, serialized sessions and atomic checkpoint store; analyzer clean and all 1079 Flutter tests pass. Player integration and natural completion remain blocked. |
 | WP-session-progress | Session-safe progress and history | Design | WP-playback-library-identity | L | BLOCKED (2026-11-27): Playback contract does not distinguish natural completion from stop; webOS plugin completion state is also set by seeking to duration. Resolve reliable completion signaling before recording under D-11. |

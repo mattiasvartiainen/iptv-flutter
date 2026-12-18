@@ -3,6 +3,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import '../../../services/catalog/catalog_query.dart';
 import '../../../state/catalog_view_state.dart';
 
 class CompactGroupStrip extends StatelessWidget {
@@ -26,17 +27,35 @@ class CompactGroupStrip extends StatelessWidget {
       child: FocusTraversalGroup(
         child: ListView.builder(
           scrollDirection: Axis.horizontal,
-          itemCount: view.browseGroups.length + 2,
+          itemCount:
+              view.browseGroups.length +
+              2 +
+              (view.browseGroupKind == CatalogGroupKind.movie &&
+                      view.canContinueWatching
+                  ? 1
+                  : 0),
           itemBuilder: (context, index) {
             final favorite = index == 0;
-            final group = index < 2 ? null : view.browseGroups[index - 2];
+            final showContinue =
+                view.browseGroupKind == CatalogGroupKind.movie &&
+                view.canContinueWatching;
+            final continuing = showContinue && index == 1;
+            final fixedCount = showContinue ? 3 : 2;
+            final group = index < fixedCount
+                ? null
+                : view.browseGroups[index - fixedCount];
             final selected = favorite
                 ? view.favoriteGroupSelected
+                : continuing
+                ? view.continueWatchingSelected
                 : !view.favoriteGroupSelected &&
+                      !view.continueWatchingSelected &&
                       !view.awaitingGroupSelection &&
                       group?.id == view.selectedGroupId;
             final label = favorite
                 ? 'Favourites'
+                : continuing
+                ? 'Continue Watching'
                 : group?.title ?? 'All groups';
             return Padding(
               padding: const EdgeInsetsDirectional.only(end: 8),
@@ -56,6 +75,8 @@ class CompactGroupStrip extends StatelessWidget {
                     onSelected: (_) {
                       if (favorite) {
                         unawaited(view.selectFavorites());
+                      } else if (continuing) {
+                        unawaited(view.selectContinueWatching());
                       } else {
                         unawaited(view.selectBrowseGroup(group?.id));
                       }

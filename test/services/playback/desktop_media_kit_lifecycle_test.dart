@@ -103,6 +103,142 @@ void main() {
   );
 
   test(
+    'resume uses the native start and waits for the actual position',
+    () async {
+      final session = PlaybackSession(adapter);
+      addTearDown(session.dispose);
+      const target = Duration(hours: 1, minutes: 33, seconds: 54);
+      var finished = false;
+      final resume = session.loadAtPosition(item, target).then((value) {
+        finished = true;
+        return value;
+      });
+      await Future<void>.delayed(Duration.zero);
+      expect((native.lastMedia as Media).start, target);
+      expect(native.calls, ['open:false', 'play']);
+      native.emitPosition(const Duration(seconds: 1));
+      await Future<void>.delayed(Duration.zero);
+      expect(finished, isFalse);
+      native.emitPosition(target);
+      expect(await resume, isTrue);
+      await Future<void>.delayed(Duration.zero);
+      expect(session.state.position, target);
+      expect(native.calls, ['open:false', 'play']);
+    },
+  );
+
+  test('stop cancels an unconfirmed native resume', () async {
+    final session = PlaybackSession(adapter);
+    addTearDown(session.dispose);
+    final resume = session.loadAtPosition(item, const Duration(minutes: 5));
+    await Future<void>.delayed(Duration.zero);
+    await session.stop();
+    expect(await resume, isFalse);
+    native.emitPosition(const Duration(minutes: 5));
+    await Future<void>.delayed(Duration.zero);
+    expect(session.state.status, PlaybackStatus.stopped);
+    expect(native.calls, ['open:false', 'play', 'stop', 'stop']);
+  });
+
+  test('unconfirmed native resume reports a timeout', () async {
+    final player = _ControlledPlatformPlayer();
+    final timed = DesktopMediaKitPlaybackAdapter.forTesting(
+      Player(platformPlayer: player),
+      resumeTimeout: const Duration(milliseconds: 20),
+    );
+    addTearDown(timed.dispose);
+    await expectLater(
+      timed.loadAtPosition(item, const Duration(minutes: 5)),
+      throwsA(
+        isA<PlaybackException>().having(
+          (error) => error.kind,
+          'kind',
+          PlaybackErrorKind.timeout,
+        ),
+      ),
+    );
+    expect(timed.state.position, Duration.zero);
+  });
+
+  test('resume timeout cancels a late open without autoplay', () async {
+    final player = _ControlledPlatformPlayer();
+    final opening = player.openGate = Completer<void>();
+    final timed = DesktopMediaKitPlaybackAdapter.forTesting(
+      Player(platformPlayer: player),
+      resumeTimeout: const Duration(milliseconds: 20),
+    );
+    addTearDown(timed.dispose);
+    await expectLater(
+      timed.loadAtPosition(item, const Duration(minutes: 5)),
+      throwsA(isA<PlaybackException>()),
+    );
+    opening.complete();
+    await Future<void>.delayed(Duration.zero);
+    expect(player.calls, ['open:false']);
+    expect(timed.state.status, PlaybackStatus.error);
+  });
+
+  test('same-item replacement cancels an unconfirmed native resume', () async {
+    final session = PlaybackSession(adapter);
+    addTearDown(session.dispose);
+    final resume = session.loadAtPosition(item, const Duration(minutes: 5));
+    await Future<void>.delayed(Duration.zero);
+    final replacement = session.load(item);
+    expect(await resume, isFalse);
+    await replacement;
+    expect((native.lastMedia as Media).start, isNull);
+    expect(native.calls, ['open:false', 'play', 'stop', 'open:false', 'play']);
+    expect(session.state.status, PlaybackStatus.playing);
+  });
+
+  test('disposal cancels an unconfirmed native resume', () async {
+    final session = PlaybackSession(adapter);
+    final resume = session.loadAtPosition(item, const Duration(minutes: 5));
+    await Future<void>.delayed(Duration.zero);
+    await session.dispose();
+    expect(await resume, isFalse);
+    expect(native.calls, ['open:false', 'play', 'stop', 'dispose']);
+  });
+
+  test('native resume errors are reported without sensitive text', () async {
+    final opening = native.openGate = Completer<void>();
+    final resume = adapter.loadAtPosition(item, const Duration(minutes: 5));
+    final failure = expectLater(
+      resume,
+      throwsA(
+        isA<PlaybackException>()
+            .having(
+              (error) => error.kind,
+              'kind',
+              PlaybackErrorKind.accessDenied,
+            )
+            .having(
+              (error) => error.toString(),
+              'message',
+              isNot(contains('token')),
+            ),
+      ),
+    );
+    native.emitError('403 https://example.com/video?token=secret');
+    await failure;
+    opening.complete();
+    await Future<void>.delayed(Duration.zero);
+    expect(native.calls, ['open:false']);
+  });
+
+  test(
+    'resume fails if the current stream is shorter than the position',
+    () async {
+      final resume = adapter.loadAtPosition(item, const Duration(minutes: 5));
+      final failure = expectLater(resume, throwsA(isA<PlaybackException>()));
+      await Future<void>.delayed(Duration.zero);
+      native.emitDuration(const Duration(minutes: 3));
+      await failure;
+      expect(adapter.state.status, PlaybackStatus.error);
+    },
+  );
+
+  test(
     'desktop native failures preserve typed classification without native text',
     () async {
       final opening = native.openGate = Completer<void>();
@@ -176,6 +312,7 @@ class _ControlledPlatformPlayer extends PlatformPlayer {
   Completer<void>? openGate;
   Completer<void>? disposalGate;
   Object? disposalError;
+  Playable? lastMedia;
 
   void emitDetachedEvents() {
     playingController.add(true);
@@ -184,9 +321,22 @@ class _ControlledPlatformPlayer extends PlatformPlayer {
 
   void emitCompletion() => completedController.add(true);
 
+  void emitError(String error) => errorController.add(error);
+
+  void emitPosition(Duration position) {
+    state = state.copyWith(position: position);
+    positionController.add(position);
+  }
+
+  void emitDuration(Duration duration) {
+    state = state.copyWith(duration: duration);
+    durationController.add(duration);
+  }
+
   @override
   Future<void> open(Playable playable, {bool play = true}) async {
     calls.add('open:$play');
+    lastMedia = playable;
     final gate = openGate;
     openGate = null;
     if (gate != null) await gate.future;
