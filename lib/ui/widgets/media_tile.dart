@@ -24,6 +24,7 @@ class MediaTile extends StatefulWidget {
     this.keepAliveWhileFocused = false,
     this.onFocusChanged,
     this.presentation = MediaTilePresentation.standard,
+    this.compactHomePreview = false,
   });
 
   final String title;
@@ -40,6 +41,7 @@ class MediaTile extends StatefulWidget {
   final bool keepAliveWhileFocused;
   final ValueChanged<bool>? onFocusChanged;
   final MediaTilePresentation presentation;
+  final bool compactHomePreview;
 
   @override
   State<MediaTile> createState() => _MediaTileState();
@@ -174,6 +176,10 @@ class _MediaTileState extends State<MediaTile>
                       widget.presentation == MediaTilePresentation.artwork &&
                               !widget.listView
                           ? AppTokens.focusRingWidth * remoteScale
+                          : widget.presentation ==
+                                    MediaTilePresentation.livePreview &&
+                                widget.compactHomePreview
+                          ? 8
                           : AppTokens.compactCardPadding,
                     ),
                     child:
@@ -234,6 +240,7 @@ class _MediaTileState extends State<MediaTile>
                             subtitle: subtitle,
                             imageUrl: imageUrl,
                             icon: widget.icon,
+                            compact: widget.compactHomePreview,
                             showInfo:
                                 !(AppEnvironment.maybeOf(
                                       context,
@@ -251,8 +258,8 @@ class _MediaTileState extends State<MediaTile>
                               Row(
                                 children: [
                                   SizedBox(
-                                    width: 48,
-                                    height: 48,
+                                    width: widget.compactHomePreview ? 24 : 48,
+                                    height: widget.compactHomePreview ? 24 : 48,
                                     child: MediaArtwork(
                                       imageUrl: imageUrl,
                                       fallbackIcon:
@@ -261,7 +268,9 @@ class _MediaTileState extends State<MediaTile>
                                       decodeHeight: 96,
                                     ),
                                   ),
-                                  const SizedBox(width: 8),
+                                  SizedBox(
+                                    width: widget.compactHomePreview ? 4 : 8,
+                                  ),
                                   Expanded(
                                     child: Text(
                                       widget.title,
@@ -434,6 +443,7 @@ class _ArtworkPreview extends StatefulWidget {
     required this.imageUrl,
     required this.icon,
     required this.showInfo,
+    required this.compact,
   });
 
   final String title;
@@ -441,6 +451,7 @@ class _ArtworkPreview extends StatefulWidget {
   final String? imageUrl;
   final IconData? icon;
   final bool showInfo;
+  final bool compact;
 
   @override
   State<_ArtworkPreview> createState() => _ArtworkPreviewState();
@@ -489,24 +500,28 @@ class _ArtworkPreviewState extends State<_ArtworkPreview> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      widget.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(
-                        context,
-                      ).textTheme.titleMedium?.copyWith(color: Colors.white),
-                    ),
-                    if (widget.subtitle != null &&
-                        widget.subtitle!.isNotEmpty) ...[
-                      const SizedBox(height: 4),
+                    _fitText(
                       Text(
-                        widget.subtitle!,
+                        widget.title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                         style: Theme.of(
                           context,
-                        ).textTheme.bodySmall?.copyWith(color: Colors.white),
+                        ).textTheme.titleMedium?.copyWith(color: Colors.white),
+                      ),
+                    ),
+                    if (widget.subtitle != null &&
+                        widget.subtitle!.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      _fitText(
+                        Text(
+                          widget.subtitle!,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: Theme.of(
+                            context,
+                          ).textTheme.bodySmall?.copyWith(color: Colors.white),
+                        ),
                       ),
                     ],
                   ],
@@ -518,4 +533,6 @@ class _ArtworkPreviewState extends State<_ArtworkPreview> {
       ),
     ),
   );
+
+  Widget _fitText(Widget text) => widget.compact ? Flexible(child: text) : text;
 }

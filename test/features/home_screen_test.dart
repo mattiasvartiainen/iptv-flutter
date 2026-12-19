@@ -14,6 +14,7 @@ import 'package:iptv_flutter/services/catalog/user_library_repository.dart';
 import 'package:iptv_flutter/services/epg/live_epg_repository.dart';
 import 'package:iptv_flutter/services/metadata/movie_metadata.dart';
 import 'package:iptv_flutter/services/metadata/series_metadata.dart';
+import 'package:iptv_flutter/ui/theme/app_tokens.dart';
 import 'package:iptv_flutter/ui/widgets/media_artwork.dart';
 import 'package:iptv_flutter/ui/widgets/media_tile.dart';
 import 'package:material_ui/material_ui.dart';
@@ -66,6 +67,110 @@ const _channels = [
 ];
 
 void main() {
+  for (final (width, scale, input) in [
+    (320.0, 1.0, PrimaryInput.touch),
+    (390.0, 1.0, PrimaryInput.touch),
+    (320.0, 2.0, PrimaryInput.touch),
+    (800.0, 1.0, PrimaryInput.touch),
+    (1440.0, 1.0, PrimaryInput.touch),
+    (390.0, 1.0, PrimaryInput.remote),
+    (390.0, 1.0, PrimaryInput.pointer),
+  ]) {
+    testWidgets('Home strip widths at $width, scale $scale, $input', (
+      tester,
+    ) async {
+      final queries = _RecentQueries(
+        const M3uParser().parse(
+          '#EXTM3U\n${List.generate(4, (index) => '''
+#EXTINF:-1 group-title="Live",Channel $index
+https://example.invalid/live/$index.m3u8
+#EXTINF:-1 group-title="Movies",Movie $index
+https://example.invalid/movie/$index.mp4
+#EXTINF:-1 group-title="Series",Show $index S01 E01
+https://example.invalid/series/$index.mkv
+''').join()}',
+        ),
+      );
+      final media = await queries.queryItems(
+        CatalogQuery(playlistId: _playlist),
+      );
+      final series = await queries.querySeries(_playlist);
+      queries.recent = [
+        RecentMediaEntry(
+          item: media.items.firstWhere(
+            (item) => item.kind == CatalogItemKind.live,
+          ),
+          watchedAt: DateTime(2026, 1, 3),
+          historyId: 1,
+        ),
+        RecentMediaEntry(
+          item: media.items.firstWhere(
+            (item) => item.kind == CatalogItemKind.movie,
+          ),
+          watchedAt: DateTime(2026, 1, 2),
+          historyId: 2,
+        ),
+        RecentSeriesEntry(
+          series: series.items.first,
+          watchedAt: DateTime(2026, 1, 1),
+          historyId: 3,
+        ),
+      ];
+      final harness = await pumpIptvApp(
+        tester,
+        catalogQueryService: queries,
+        size: Size(width, 5000),
+        textScale: scale,
+        capabilities: PlatformCapabilities(
+          primaryInput: input,
+          hasHardwareBack: input != PrimaryInput.pointer,
+          supportsHover: input == PrimaryInput.pointer,
+        ),
+      );
+      final strips = find.byWidgetPredicate(
+        (widget) =>
+            widget is ListView && widget.scrollDirection == Axis.horizontal,
+      );
+      expect(strips, findsNWidgets(4));
+      for (var index = 0; index < 4; index++) {
+        final strip = strips.at(index);
+        final tiles = find.descendant(
+          of: strip,
+          matching: find.byType(MediaTile),
+        );
+        final bounds = tester.getRect(strip);
+        final first = tester.getRect(tiles.first);
+        if (input == PrimaryInput.touch && width < 600) {
+          expect(tiles.evaluate().length, greaterThanOrEqualTo(3));
+          final third = tester.getRect(tiles.at(2));
+          expect(first.left, closeTo(bounds.left, 0.1));
+          expect(third.right, closeTo(bounds.right, 0.1));
+          expect(first.width, greaterThanOrEqualTo(48));
+        } else {
+          expect(
+            first.width,
+            closeTo(AppTokens.homeTileWidthFor(bounds.width), 0.1),
+          );
+        }
+      }
+      expect(tester.takeException(), isNull);
+      if (width == 390 && scale == 1 && input == PrimaryInput.touch) {
+        await tester.drag(strips.at(2), const Offset(-240, 0));
+        await tester.pumpAndSettle();
+        final fourthMovie = find.byWidgetPredicate(
+          (widget) => widget is MediaTile && widget.title == 'Movie 3',
+        );
+        expect(fourthMovie, findsOneWidget);
+        await tester.tap(fourthMovie);
+        await tester.pumpAndSettle();
+        expect(
+          harness.controllers.app.navigationController.currentRoute,
+          isA<DetailsRoute>(),
+        );
+      }
+    });
+  }
+
   testWidgets(
     'Home merges the newest three per type and opens a series overview',
     (tester) async {

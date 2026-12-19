@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../app/navigation/app_route.dart';
+import '../../platform/app_environment.dart';
+import '../../platform/platform_capabilities.dart';
 import '../../services/catalog/catalog_query.dart';
 import '../../services/epg/live_epg_repository.dart';
 import '../../services/playback/playback_labels.dart';
@@ -57,78 +60,92 @@ class HomeScreen extends StatelessWidget {
               preferences.showHomeSeries &&
               c.catalogView.homeSeries.isNotEmpty;
           return FocusTraversalGroup(
-            child: ListView(
-              padding: AppTokens.homePaddingFor(
-                MediaQuery.sizeOf(context).width,
-              ),
-              children: [
-                if (c.catalogView.homeRecent.isNotEmpty) ...[
-                  const _SectionHeader(title: 'Recent'),
-                  _RecentStrip(
-                    entries: c.catalogView.homeRecent,
-                    revision: c.catalogView.bindingGeneration,
-                    autofocusFirst: focusRecent,
+            child: LayoutBuilder(
+              builder: (context, constraints) {
+                final compactTouch =
+                    constraints.maxWidth < AppTokens.compactBreakpoint &&
+                    AppEnvironment.maybeOf(context)?.primaryInput ==
+                        PrimaryInput.touch;
+                return ListView(
+                  padding: AppTokens.homePaddingFor(
+                    MediaQuery.sizeOf(context).width,
                   ),
-                  const SizedBox(height: AppTokens.sectionGap),
-                ],
-                if (c.catalogView.homeRecentFailed)
-                  TextButton(
-                    onPressed: c.catalogView.refreshRecent,
-                    child: const Text('Could not load Recent. Retry'),
-                  ),
-                if (preferences.showHomeLiveTv) ...[
-                  _SectionHeader(
-                    title: 'Live TV',
-                    group: c.catalogView.homeLiveGroup?.title,
-                    actionLabel: 'See all',
-                    onAction: c.openLiveTv,
-                  ),
-                  _ContentStrip(
-                    items: c.catalogView.homeLive,
-                    revision: c.catalogView.bindingGeneration,
-                    emptyText: 'No live channels to preview.',
-                    onTap: (item) => AppScope.activateSummary(context, item),
-                    autofocusFirst: focusLive,
-                  ),
-                  const SizedBox(height: AppTokens.sectionGap),
-                ],
-                if (preferences.showHomeMovies) ...[
-                  _SectionHeader(
-                    title: 'Movies',
-                    group: c.catalogView.homeMoviesGroup?.title,
-                    actionLabel: 'See all',
-                    onAction: c.openMovies,
-                  ),
-                  _ContentStrip(
-                    items: c.catalogView.homeMovies,
-                    revision: c.catalogView.bindingGeneration,
-                    emptyText: 'No movies to preview.',
-                    onTap: (item) => AppScope.activateSummary(context, item),
-                    autofocusFirst: focusMovies,
-                  ),
-                  const SizedBox(height: AppTokens.sectionGap),
-                ],
-                if (preferences.showHomeSeries) ...[
-                  _SectionHeader(
-                    title: 'Series',
-                    group: c.catalogView.homeSeriesGroup?.title,
-                    actionLabel: 'See all',
-                    onAction: c.openSeries,
-                  ),
-                  _SeriesStrip(
-                    series: c.catalogView.homeSeries,
-                    autofocusFirst: focusSeries,
-                  ),
-                ],
-                if (!preferences.showHomeLiveTv &&
-                    !preferences.showHomeMovies &&
-                    !preferences.showHomeSeries &&
-                    c.catalogView.homeRecent.isEmpty)
-                  const _EmptyTile(
-                    text:
-                        'All Home sections are hidden by settings. Re-enable them in storage settings.',
-                  ),
-              ],
+                  children: [
+                    if (c.catalogView.homeRecent.isNotEmpty) ...[
+                      const _SectionHeader(title: 'Recent'),
+                      _RecentStrip(
+                        entries: c.catalogView.homeRecent,
+                        revision: c.catalogView.bindingGeneration,
+                        autofocusFirst: focusRecent,
+                        compactTouch: compactTouch,
+                      ),
+                      const SizedBox(height: AppTokens.sectionGap),
+                    ],
+                    if (c.catalogView.homeRecentFailed)
+                      TextButton(
+                        onPressed: c.catalogView.refreshRecent,
+                        child: const Text('Could not load Recent. Retry'),
+                      ),
+                    if (preferences.showHomeLiveTv) ...[
+                      _SectionHeader(
+                        title: 'Live TV',
+                        group: c.catalogView.homeLiveGroup?.title,
+                        actionLabel: 'See all',
+                        onAction: c.openLiveTv,
+                      ),
+                      _ContentStrip(
+                        items: c.catalogView.homeLive,
+                        revision: c.catalogView.bindingGeneration,
+                        emptyText: 'No live channels to preview.',
+                        onTap: (item) =>
+                            AppScope.activateSummary(context, item),
+                        autofocusFirst: focusLive,
+                        compactTouch: compactTouch,
+                      ),
+                      const SizedBox(height: AppTokens.sectionGap),
+                    ],
+                    if (preferences.showHomeMovies) ...[
+                      _SectionHeader(
+                        title: 'Movies',
+                        group: c.catalogView.homeMoviesGroup?.title,
+                        actionLabel: 'See all',
+                        onAction: c.openMovies,
+                      ),
+                      _ContentStrip(
+                        items: c.catalogView.homeMovies,
+                        revision: c.catalogView.bindingGeneration,
+                        emptyText: 'No movies to preview.',
+                        onTap: (item) =>
+                            AppScope.activateSummary(context, item),
+                        autofocusFirst: focusMovies,
+                        compactTouch: compactTouch,
+                      ),
+                      const SizedBox(height: AppTokens.sectionGap),
+                    ],
+                    if (preferences.showHomeSeries) ...[
+                      _SectionHeader(
+                        title: 'Series',
+                        group: c.catalogView.homeSeriesGroup?.title,
+                        actionLabel: 'See all',
+                        onAction: c.openSeries,
+                      ),
+                      _SeriesStrip(
+                        series: c.catalogView.homeSeries,
+                        autofocusFirst: focusSeries,
+                        compactTouch: compactTouch,
+                      ),
+                    ],
+                    if (!preferences.showHomeLiveTv &&
+                        !preferences.showHomeMovies &&
+                        !preferences.showHomeSeries &&
+                        c.catalogView.homeRecent.isEmpty)
+                      const _EmptyTile(
+                        text:
+                            'All Home sections are hidden by settings. Re-enable them in storage settings.',
+                      ),
+                  ],
+                );
+              },
             ),
           );
         },
@@ -184,6 +201,7 @@ class _ContentStrip extends StatefulWidget {
     required this.onTap,
     required this.autofocusFirst,
     required this.revision,
+    required this.compactTouch,
   });
 
   final List<CatalogItemSummary> items;
@@ -191,6 +209,7 @@ class _ContentStrip extends StatefulWidget {
   final ValueChanged<CatalogItemSummary> onTap;
   final bool autofocusFirst;
   final int revision;
+  final bool compactTouch;
 
   @override
   State<_ContentStrip> createState() => _ContentStripState();
@@ -330,16 +349,16 @@ class _ContentStripState extends State<_ContentStrip> {
       builder: (context, constraints) => SizedBox(
         height: items.every((item) => item.kind == CatalogItemKind.live)
             ? _liveHeight(context)
-            : _posterHeight(context, constraints.maxWidth),
+            : _posterHeight(context, constraints.maxWidth, widget.compactTouch),
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: items.length,
           separatorBuilder: (_, _) =>
-              const SizedBox(width: AppTokens.homeStripGap),
+              SizedBox(width: _homeStripGap(widget.compactTouch)),
           itemBuilder: (context, index) {
             final item = items[index];
             return SizedBox(
-              width: AppTokens.homeTileWidthFor(constraints.maxWidth),
+              width: _homeTileWidth(widget.compactTouch, constraints.maxWidth),
               child: _homeMediaTile(
                 context,
                 item,
@@ -347,6 +366,7 @@ class _ContentStripState extends State<_ContentStrip> {
                 builder: (imageUrl) => MediaTile(
                   key: ValueKey<String>(item.id),
                   autofocus: widget.autofocusFirst && index == 0,
+                  compactHomePreview: widget.compactTouch,
                   presentation: item.kind == CatalogItemKind.live
                       ? MediaTilePresentation.livePreview
                       : MediaTilePresentation.artwork,
@@ -386,10 +406,21 @@ String? _artwork(CatalogItemSummary item) => item.kind == CatalogItemKind.live
 double _liveHeight(BuildContext context) =>
     64 + MediaQuery.textScalerOf(context).scale(120);
 
-double _posterHeight(BuildContext context, double width) =>
-    AppTokens.homeTileWidthFor(width) * 1.5 +
-    AppTokens.tileFocusInset * 2 +
-    MediaQuery.textScalerOf(context).scale(24);
+double _homeStripGap(bool compactTouch) =>
+    compactTouch ? 8 : AppTokens.homeStripGap;
+
+double _homeTileWidth(bool compactTouch, double width) => compactTouch
+    ? math.max(56, (width - 2 * _homeStripGap(compactTouch)) / 3)
+    : AppTokens.homeTileWidthFor(width);
+
+double _posterHeight(BuildContext context, double width, bool compactTouch) {
+  final scaler = MediaQuery.textScalerOf(context);
+  final height =
+      _homeTileWidth(compactTouch, width) * 1.5 +
+      AppTokens.tileFocusInset * 2 +
+      scaler.scale(24);
+  return compactTouch ? math.max(height, 66 + scaler.scale(80)) : height;
+}
 
 Widget _homeMediaTile(
   BuildContext context,
@@ -433,11 +464,13 @@ class _RecentStrip extends StatelessWidget {
     required this.entries,
     required this.revision,
     required this.autofocusFirst,
+    required this.compactTouch,
   });
 
   final List<RecentEntry> entries;
   final int revision;
   final bool autofocusFirst;
+  final bool compactTouch;
 
   @override
   Widget build(BuildContext context) {
@@ -468,6 +501,7 @@ class _RecentStrip extends StatelessWidget {
           listView: listView,
           showListArtwork: true,
           autofocus: autofocusFirst && index == 0,
+          compactHomePreview: !listView && compactTouch,
           presentation: item.kind == CatalogItemKind.live
               ? MediaTilePresentation.livePreview
               : listView
@@ -489,6 +523,7 @@ class _RecentStrip extends StatelessWidget {
           listView: listView,
           showListArtwork: true,
           autofocus: autofocusFirst && index == 0,
+          compactHomePreview: !listView && compactTouch,
           presentation: listView
               ? MediaTilePresentation.standard
               : MediaTilePresentation.artwork,
@@ -518,14 +553,25 @@ class _RecentStrip extends StatelessWidget {
     }
     return LayoutBuilder(
       builder: (context, constraints) => SizedBox(
-        height: _posterHeight(context, constraints.maxWidth),
+        height:
+            compactTouch &&
+                visible.any(
+                  (entry) =>
+                      entry is RecentMediaEntry &&
+                      entry.item.kind == CatalogItemKind.live,
+                )
+            ? math.max(
+                _liveHeight(context),
+                _posterHeight(context, constraints.maxWidth, compactTouch),
+              )
+            : _posterHeight(context, constraints.maxWidth, compactTouch),
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: visible.length,
           separatorBuilder: (_, _) =>
-              const SizedBox(width: AppTokens.homeStripGap),
+              SizedBox(width: _homeStripGap(compactTouch)),
           itemBuilder: (_, index) => SizedBox(
-            width: AppTokens.homeTileWidthFor(constraints.maxWidth),
+            width: _homeTileWidth(compactTouch, constraints.maxWidth),
             child: tile(index),
           ),
         ),
@@ -535,10 +581,15 @@ class _RecentStrip extends StatelessWidget {
 }
 
 class _SeriesStrip extends StatelessWidget {
-  const _SeriesStrip({required this.series, required this.autofocusFirst});
+  const _SeriesStrip({
+    required this.series,
+    required this.autofocusFirst,
+    required this.compactTouch,
+  });
 
   final List<SeriesSummary> series;
   final bool autofocusFirst;
+  final bool compactTouch;
 
   @override
   Widget build(BuildContext context) {
@@ -579,22 +630,23 @@ class _SeriesStrip extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) => SizedBox(
-        height: _posterHeight(context, constraints.maxWidth),
+        height: _posterHeight(context, constraints.maxWidth, compactTouch),
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: series.length,
           separatorBuilder: (_, _) =>
-              const SizedBox(width: AppTokens.homeStripGap),
+              SizedBox(width: _homeStripGap(compactTouch)),
           itemBuilder: (context, index) {
             final value = series[index];
             return SizedBox(
-              width: AppTokens.homeTileWidthFor(constraints.maxWidth),
+              width: _homeTileWidth(compactTouch, constraints.maxWidth),
               child: _homeSeriesTile(
                 context,
                 value,
                 builder: (imageUrl) => MediaTile(
                   key: ValueKey<String>(value.id),
                   autofocus: autofocusFirst && index == 0,
+                  compactHomePreview: compactTouch,
                   presentation: MediaTilePresentation.artwork,
                   title: value.title,
                   subtitle:
