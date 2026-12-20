@@ -21,6 +21,8 @@ Compact touch layouts fit three Home preview cards across; desktop and TV
 layouts retain their existing sizing.
 Home section titles and **See all** open their catalogs; **Favourites** opens
 the corresponding saved favorites.
+Home Movies and Series previews follow their last selected catalog groups,
+including Favourites and other built-in collections.
 
 The display name is Bubo IPTV Player. Native executables are named
 `bubo_iptv.exe` on Windows and `bubo_iptv` on Linux and webOS. Internal package

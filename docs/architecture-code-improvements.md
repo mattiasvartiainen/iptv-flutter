@@ -38,6 +38,22 @@ Known toolchain gotchas (from repo memory, keep in mind):
 
 ## 1. Work package status
 
+WP-home-remembered-vod-groups makes Home Movies/Series previews use their saved
+catalog selections, including named groups and built-in collections. Dependencies:
+WP-home-section-shortcuts (DONE). Touches: catalog view state, Home group labels,
+existing Home tests and README. Skills: dart-add-unit-test,
+dart-run-static-analysis. Preserve Live previews, bounded paging, automatic
+content filtering, per-playlist persistence and fallback for unavailable groups.
+Refresh previews when selection changes, reject obsolete Home requests and
+verify returning Home, restored selections, built-in collections and fallback,
+then run analysis and the full suite.
+
+Evidence (2026-12-20): widget regressions verify Movies/Series previews update
+after selection and return to Home, retain selections after rebind, and fall back
+when a named group disappears. All groups, Favourites and Recent previews use
+the matching bounded queries; Live previews remain unchanged. Analysis is clean
+and all 1243 tests pass. No physical-device validation was performed for this slice.
+
 WP-bubo-startup-loader shows only the supplied owl while application startup
 loads storage, preferences, saved playlists and initial Home previews.
 Dependencies: WP-bubo-branding (DONE). Touches: app initialization composition,
@@ -854,6 +870,7 @@ rules, flutter analyze and flutter test; update completion evidence here.
 | WP-home-recent-artwork | Extend Recent and load Home posters | Home | WP-home-personalization | M | IMPLEMENTED (2026-12-18): Paged and remembered Recent groups, three-per-type chronological Home history, series-overview aggregation, episode-start history and cancellable missing-poster resolution. Live logos moved left; reviewed Home snapshots updated. Architecture and focused tests pass; analysis clean. Full suite: 1209 pass, the same four pre-existing Live/Details visual-baseline failures remain; not marked DONE while that baseline is red. Native-device validation remains pending. |
 | WP-recent-query-planning | Bound Recent-series query work | Catalog | None | S | IMPLEMENTED: History-first joins and the existing partial episode index reduce Recent-series from over 45 seconds to 3 ms on the 269,454-item catalog, verified read-only. Scaled sparse-history regression and 28 focused tests pass; analysis clean. Full suite: 1210 pass, the same four pre-existing Live/Details visual-baseline failures remain; not marked DONE while that baseline is red. Rebuilt native-app validation remains pending. |
 | WP-bubo-branding | Brand Bubo and distinguish browsing surfaces | UI | None | M | DONE (2026-12-18): Bubo display names, supplied owl header, centered/responsive desktop menu, saved Midnight/Twilight/Graphite themes and separated browsing surfaces. Analysis clean; all 1222 tests pass with reviewed rebrand snapshots. Windows ARM64 release builds; debug ANGLE dependency error and native-device verification remain separate (see validation above). |
+| WP-home-remembered-vod-groups | Follow remembered Movies and Series groups on Home | UI | WP-home-section-shortcuts | S | DONE (2026-12-20): Home uses remembered Movies/Series groups and built-in collections, refreshes on selection and rejects obsolete requests; shared named-group fallback matches browsing. Three focused regressions pass; analysis clean and all 1243 tests pass. |
 | WP-bubo-startup-loader | Hide transient Home states during startup | UI | WP-bubo-branding | S | DONE (2026-12-20): Owl-only startup gate waits for initialization and initial Home queries; safe failure/retry and true first-run setup preserved. Four focused widget regressions pass; analysis clean, all 1240 tests pass and Android APK builds. Physical phone validation awaits connection. |
 | WP-home-compact-three-cards | Fit three Home cards on compact touch layouts | UI | WP-bubo-branding | S | DONE (2026-12-19): Three across compact touch Recent, Live, Movies and Series; preserves wider/pointer/remote layouts and list preference. Focused geometry, large-text and interaction tests pass; analysis clean, all 1232 tests pass and Samsung in-place update verified. |
 | WP-home-section-shortcuts | Add Home catalog and favourites links | UI | WP-home-compact-three-cards | S | DONE (2026-12-19): Titles share See all navigation; per-section Favourites reuses paged, remembered selection. Touch/pointer/remote and large-text tests pass, five Home snapshots reviewed; analysis clean, all 1236 tests pass and Android APK builds. Physical phone update awaits reconnection. |

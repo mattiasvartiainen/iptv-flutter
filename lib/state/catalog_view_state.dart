@@ -174,6 +174,23 @@ class CatalogViewState extends ChangeNotifier {
   GroupSummary? homeLiveGroup;
   GroupSummary? homeMoviesGroup;
   GroupSummary? homeSeriesGroup;
+  int _homeGeneration = 0;
+
+  String? get homeMoviesGroupTitle =>
+      _homeGroupTitle(CatalogGroupKind.movie, homeMoviesGroup);
+  String? get homeSeriesGroupTitle =>
+      _homeGroupTitle(CatalogGroupKind.series, homeSeriesGroup);
+
+  String? _homeGroupTitle(CatalogGroupKind kind, GroupSummary? group) =>
+      switch (_rememberedGroups[kind]) {
+        'all' => 'All groups',
+        'favorites' => 'Favourites',
+        'recent' when canShowRecent => 'Recent',
+        'continue-watching'
+            when kind == CatalogGroupKind.movie && canContinueWatching =>
+          'Continue Watching',
+        _ => group?.title,
+      };
   List<SeasonSummary> seasons = const [];
   List<GroupSummary> browseGroups = const [];
   CatalogGroupKind? browseGroupKind;
@@ -416,17 +433,24 @@ class CatalogViewState extends ChangeNotifier {
     if (service == null || playlistId == null) return;
 
     final binding = _bindingGeneration;
+    final generation = ++_homeGeneration;
     final groups = await Future.wait(
       CatalogGroupKind.values.map(
         (kind) => service.queryGroups(playlistId, kind: kind),
       ),
     );
-    if (binding != _bindingGeneration || _disposed) return;
+    if (binding != _bindingGeneration ||
+        generation != _homeGeneration ||
+        _disposed) {
+      return;
+    }
     final liveGroup = _firstAutomaticGroup(groups[CatalogGroupKind.live.index]);
-    final movieGroup = _firstAutomaticGroup(
+    final movieGroup = _rememberedBrowseGroup(
+      CatalogGroupKind.movie,
       groups[CatalogGroupKind.movie.index],
     );
-    final seriesGroup = _firstAutomaticGroup(
+    final seriesGroup = _rememberedBrowseGroup(
+      CatalogGroupKind.series,
       groups[CatalogGroupKind.series.index],
     );
     final results = await (
@@ -439,7 +463,40 @@ class CatalogViewState extends ChangeNotifier {
               sort: CatalogSort.playlistOrder,
               excludeMarkedAdult: true,
             ),
-      movieGroup == null
+      _rememberedGroups[CatalogGroupKind.movie] == 'recent' &&
+              service is RecentCatalog
+          ? _recentMediaPage(
+              service as RecentCatalog,
+              playlistId,
+              CatalogGroupKind.movie,
+              0,
+              kHomePreviewCount,
+            )
+          : _rememberedGroups[CatalogGroupKind.movie] == 'favorites'
+          ? service.favoriteItemsPage(
+              playlistId,
+              kind: CatalogItemKind.movie,
+              limit: kHomePreviewCount,
+              excludeMarkedAdult: true,
+            )
+          : _rememberedGroups[CatalogGroupKind.movie] == 'continue-watching' &&
+                service is MovieContinuityCatalog
+          ? (service as MovieContinuityCatalog).continueWatchingMovies(
+              playlistId,
+              limit: kHomePreviewCount,
+              excludeMarkedAdult: true,
+            )
+          : _rememberedGroups[CatalogGroupKind.movie] == 'all'
+          ? service.queryItems(
+              CatalogQuery(
+                playlistId: playlistId,
+                kinds: const [CatalogItemKind.movie],
+                limit: kHomePreviewCount,
+                sort: CatalogSort.title,
+                excludeMarkedAdult: true,
+              ),
+            )
+          : movieGroup == null
           ? Future.value(const CatalogPage<CatalogItemSummary>.empty())
           : service.itemsInGroup(
               playlistId,
@@ -448,7 +505,27 @@ class CatalogViewState extends ChangeNotifier {
               sort: CatalogSort.title,
               excludeMarkedAdult: true,
             ),
-      seriesGroup == null
+      _rememberedGroups[CatalogGroupKind.series] == 'recent' &&
+              service is RecentCatalog
+          ? _recentSeriesPage(
+              service as RecentCatalog,
+              playlistId,
+              0,
+              kHomePreviewCount,
+            )
+          : _rememberedGroups[CatalogGroupKind.series] == 'favorites'
+          ? service.favoriteSeriesPage(
+              playlistId,
+              limit: kHomePreviewCount,
+              excludeMarkedAdult: true,
+            )
+          : _rememberedGroups[CatalogGroupKind.series] == 'all'
+          ? service.querySeries(
+              playlistId,
+              limit: kHomePreviewCount,
+              excludeMarkedAdult: true,
+            )
+          : seriesGroup == null
           ? Future.value(const CatalogPage<SeriesSummary>.empty())
           : service.seriesInGroup(
               playlistId,
@@ -460,7 +537,11 @@ class CatalogViewState extends ChangeNotifier {
       service.queryItems(CatalogQuery(playlistId: playlistId, limit: 1)),
     ).wait;
 
-    if (binding != _bindingGeneration || _disposed) return;
+    if (binding != _bindingGeneration ||
+        generation != _homeGeneration ||
+        _disposed) {
+      return;
+    }
     homeLiveGroup = liveGroup;
     homeMoviesGroup = movieGroup;
     homeSeriesGroup = seriesGroup;
@@ -1009,6 +1090,7 @@ class CatalogViewState extends ChangeNotifier {
     final playlistId = _playlistId;
     if (playlistId == null) return;
     _rememberedGroups[kind] = selection;
+    if (kind != CatalogGroupKind.live) _homeGeneration++;
     _groupsSelectedDuringBind.add(kind);
     final binding = _bindingGeneration;
     _groupSaveTail = _groupSaveTail.then((_) async {
@@ -1030,6 +1112,21 @@ class CatalogViewState extends ChangeNotifier {
         if (binding == _bindingGeneration && !_disposed) {
           _groupSaveFailures[kind] = CatalogFailure.groupSaveFailed;
           _notify();
+        }
+      }
+      if (kind != CatalogGroupKind.live &&
+          binding == _bindingGeneration &&
+          !_disposed) {
+        try {
+          await refreshHomeSections();
+        } catch (error) {
+          _logger.error(
+            'home_selection_load_failed',
+            context: {
+              'kind': kind.name,
+              'errorType': error.runtimeType.toString(),
+            },
+          );
         }
       }
     });
@@ -1082,22 +1179,13 @@ class CatalogViewState extends ChangeNotifier {
             kind == CatalogGroupKind.movie &&
             service is MovieContinuityCatalog;
         recentGroupSelected = selection == 'recent' && service is RecentCatalog;
-        final remembered = selection != null && selection.startsWith('group:')
-            ? loaded
-                  .where(
-                    (group) =>
-                        group.title == selection.substring(6) &&
-                        !AutomaticContentPolicy.excludesGroup(group.title),
-                  )
-                  .firstOrNull
-            : null;
         selectedGroupId =
             _automaticAll ||
                 favoriteGroupSelected ||
                 continueWatchingSelected ||
                 recentGroupSelected
             ? null
-            : (remembered ?? _firstAutomaticGroup(loaded))?.id;
+            : _rememberedBrowseGroup(kind, loaded)?.id;
       } else if (selectedGroupId != null &&
           !loaded.any((group) => group.id == selectedGroupId)) {
         selectedGroupId = null;
@@ -1158,6 +1246,23 @@ class CatalogViewState extends ChangeNotifier {
   GroupSummary? _firstAutomaticGroup(List<GroupSummary> groups) => groups
       .where((group) => !AutomaticContentPolicy.excludesGroup(group.title))
       .firstOrNull;
+
+  GroupSummary? _rememberedBrowseGroup(
+    CatalogGroupKind kind,
+    List<GroupSummary> groups,
+  ) {
+    final selection = _rememberedGroups[kind];
+    final remembered = selection != null && selection.startsWith('group:')
+        ? groups
+              .where(
+                (group) =>
+                    group.title == selection.substring(6) &&
+                    !AutomaticContentPolicy.excludesGroup(group.title),
+              )
+              .firstOrNull
+        : null;
+    return remembered ?? _firstAutomaticGroup(groups);
+  }
 
   Future<void> showSeasons(SeriesSummary value) async {
     final service = _service;

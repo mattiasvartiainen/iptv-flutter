@@ -67,6 +67,143 @@ const _channels = [
 ];
 
 void main() {
+  testWidgets('Home VOD previews follow selected groups and restore them', (
+    tester,
+  ) async {
+    final items = const M3uParser().parse(firstGroupsPlaylistText);
+    final queries = InMemoryCatalogQueryService(_playlist, items);
+    final harness = await pumpIptvApp(
+      tester,
+      catalogQueryService: queries,
+      size: const Size(1440, 1600),
+    );
+    final app = harness.controllers.app;
+    final view = app.catalogView;
+    app.openMovies();
+    await tester.pumpAndSettle();
+    await view.selectBrowseGroup(
+      view.browseGroups.singleWhere((g) => g.title == 'Alpha Movies').id,
+    );
+    app.goBack();
+    await tester.pumpAndSettle();
+    expect(view.homeMovies.map((item) => item.title), ['A movie']);
+    expect(view.homeMoviesGroupTitle, 'Alpha Movies');
+    expect(find.text('A movie'), findsOneWidget);
+    app.openSeries();
+    await tester.pumpAndSettle();
+    await view.selectBrowseGroup(
+      view.browseGroups.singleWhere((g) => g.title == 'Alpha Series').id,
+    );
+    app.goBack();
+    await tester.pumpAndSettle();
+    expect(view.homeSeries.map((item) => item.title), ['A Show']);
+    expect(view.homeSeriesGroupTitle, 'Alpha Series');
+    expect(view.homeLiveGroup?.title, 'Sweden');
+
+    await view.bind(service: queries, playlistId: _playlist);
+    expect(view.homeMoviesGroupTitle, 'Alpha Movies');
+    expect(view.homeSeriesGroupTitle, 'Alpha Series');
+    expect(view.homeMovies.single.title, 'A movie');
+    expect(view.homeSeries.single.title, 'A Show');
+
+    await view.bind(
+      service: InMemoryCatalogQueryService(
+        _playlist,
+        items.where((item) => !item.group.startsWith('Alpha')).toList(),
+      ),
+      playlistId: _playlist,
+    );
+    expect(view.homeMoviesGroupTitle, 'Zulu Movies');
+    expect(view.homeSeriesGroupTitle, 'Zulu Series');
+    expect(view.homeMovies.single.title, 'Z movie');
+    expect(view.homeSeries.single.title, 'Z Show');
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Home VOD previews follow All groups and Favourites', (
+    tester,
+  ) async {
+    final items = const M3uParser().parse(firstGroupsPlaylistText);
+    final harness = await pumpIptvApp(
+      tester,
+      size: const Size(390, 844),
+      catalogQueryService: InMemoryCatalogQueryService(
+        _playlist,
+        items,
+        favoriteItemIds: {
+          for (final item in items)
+            if (item.title == 'A movie' || item.title == 'A Show S01 E01')
+              item.id,
+        },
+      ),
+    );
+    final app = harness.controllers.app;
+    final view = app.catalogView;
+    app.openMovies();
+    await tester.pumpAndSettle();
+    await view.selectBrowseGroup(null);
+    expect(view.homeMoviesGroupTitle, 'All groups');
+    expect(view.homeMovies.map((item) => item.title), ['A movie', 'Z movie']);
+    await view.selectFavorites();
+    expect(view.homeMoviesGroupTitle, 'Favourites');
+    expect(view.homeMovies.map((item) => item.title), ['A movie']);
+    app.openSeries();
+    await tester.pumpAndSettle();
+    await view.selectBrowseGroup(null);
+    expect(view.homeSeriesGroupTitle, 'All groups');
+    expect(view.homeSeries.map((item) => item.title), ['A Show', 'Z Show']);
+    await view.selectFavorites();
+    expect(view.homeSeriesGroupTitle, 'Favourites');
+    expect(view.homeSeries.map((item) => item.title), ['A Show']);
+    app.goBack();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Home VOD previews follow the selected Recent collection', (
+    tester,
+  ) async {
+    final queries = _RecentQueries(
+      const M3uParser().parse(firstGroupsPlaylistText),
+    );
+    final movies = await queries.queryItems(
+      CatalogQuery(playlistId: _playlist, kinds: const [CatalogItemKind.movie]),
+    );
+    final series = await queries.querySeries(_playlist);
+    queries.recent = [
+      RecentMediaEntry(
+        item: movies.items.first,
+        watchedAt: DateTime(2026),
+        historyId: 1,
+      ),
+      RecentSeriesEntry(
+        series: series.items.first,
+        watchedAt: DateTime(2026),
+        historyId: 2,
+      ),
+    ];
+    final harness = await pumpIptvApp(
+      tester,
+      catalogQueryService: queries,
+      size: const Size(1440, 1600),
+    );
+    final app = harness.controllers.app;
+    final view = app.catalogView;
+    app.openMovies();
+    await tester.pumpAndSettle();
+    await view.selectRecent();
+    expect(view.homeMoviesGroupTitle, 'Recent');
+    expect(view.homeMovies.single.id, movies.items.first.id);
+    app.openSeries();
+    await tester.pumpAndSettle();
+    await view.selectRecent();
+    expect(view.homeSeriesGroupTitle, 'Recent');
+    expect(view.homeSeries.single.id, series.items.first.id);
+    app.goBack();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   for (final (label, size, input) in [
     ('phone', const Size(360, 5000), PrimaryInput.touch),
     ('desktop', const Size(1440, 5000), PrimaryInput.pointer),

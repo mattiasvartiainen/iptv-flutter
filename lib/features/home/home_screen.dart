@@ -109,7 +109,7 @@ class HomeScreen extends StatelessWidget {
                     if (preferences.showHomeMovies) ...[
                       _SectionHeader(
                         title: 'Movies',
-                        group: c.catalogView.homeMoviesGroup?.title,
+                        group: c.catalogView.homeMoviesGroupTitle,
                         actionLabel: 'See all',
                         onAction: c.openMovies,
                         onFavorites: () =>
@@ -129,7 +129,7 @@ class HomeScreen extends StatelessWidget {
                     if (preferences.showHomeSeries) ...[
                       _SectionHeader(
                         title: 'Series',
-                        group: c.catalogView.homeSeriesGroup?.title,
+                        group: c.catalogView.homeSeriesGroupTitle,
                         actionLabel: 'See all',
                         onAction: c.openSeries,
                         onFavorites: () =>
