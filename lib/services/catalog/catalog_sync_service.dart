@@ -1,6 +1,10 @@
 import 'package:sqflite_common/sqlite_api.dart';
 
+import '../errors/playlist_issue_mapper.dart';
+import '../logging/app_logger.dart';
+import '../security/url_redaction.dart';
 import '../storage/storage_contracts.dart';
+import 'catalog_import_worker.dart';
 import 'catalog_importer.dart';
 import 'catalog_repository.dart';
 import 'catalog_search_indexer.dart';
@@ -15,13 +19,16 @@ class CatalogSyncService implements CatalogRepository {
     required DatabaseAdapter databaseAdapter,
     required CatalogImporter importer,
     required CatalogSearchIndexer searchIndexer,
+    AppLogger logger = const DebugAppLogger(),
   }) : _databaseAdapter = databaseAdapter,
        _importer = importer,
-       _searchIndexer = searchIndexer;
+       _searchIndexer = searchIndexer,
+       _logger = logger;
 
   final DatabaseAdapter _databaseAdapter;
   final CatalogImporter _importer;
   final CatalogSearchIndexer _searchIndexer;
+  final AppLogger _logger;
 
   @override
   Future<CatalogLoadResult> load({
@@ -55,27 +62,48 @@ class CatalogSyncService implements CatalogRepository {
       }
     }
     await _ensurePlaylistRefreshSettings(db, resolvedPlaylistId);
-    final imported = await _searchIndexer.whilePaused(
-      resolvedPlaylistId,
-      () async {
-        final result = await _importer.importPlaylist(
-          playlistId: resolvedPlaylistId,
-          playlistUrl: playlistUrl,
-          onProgress: onProgress,
-        );
-        await _markRefreshSuccess(
-          db,
-          playlistId: resolvedPlaylistId,
-          completedAt: DateTime.now().toUtc(),
-        );
-        return result;
-      },
-    );
-    _searchIndexer.scheduleIndexing(resolvedPlaylistId);
-    return CatalogLoadResult(
-      playlistId: imported.playlistId,
-      itemCount: imported.itemCount,
-    );
+    try {
+      final imported = await _searchIndexer.whilePaused(
+        resolvedPlaylistId,
+        () async {
+          final result = await _importer.importPlaylist(
+            playlistId: resolvedPlaylistId,
+            playlistUrl: playlistUrl,
+            onProgress: onProgress,
+          );
+          await _markRefreshSuccess(
+            db,
+            playlistId: resolvedPlaylistId,
+            completedAt: DateTime.now().toUtc(),
+          );
+          return result;
+        },
+      );
+      _searchIndexer.scheduleIndexing(resolvedPlaylistId);
+      return CatalogLoadResult(
+        playlistId: imported.playlistId,
+        itemCount: imported.itemCount,
+      );
+    } catch (error, stackTrace) {
+      if (policy != CatalogLoadPolicy.cacheFirst || cachedItems == 0) rethrow;
+      if (error is! CatalogImportWorkerException && error is! FormatException) {
+        rethrow;
+      }
+      final issue = playlistIssueFor(error);
+      _logger.error(
+        'playlist_automatic_refresh_failed',
+        error: redactSensitiveText(error.toString()),
+        stackTrace: StackTrace.fromString(
+          redactSensitiveText(stackTrace.toString()),
+        ),
+        context: {'playlistId': resolvedPlaylistId, 'kind': issue.kind.name},
+      );
+      return CatalogLoadResult(
+        playlistId: resolvedPlaylistId,
+        itemCount: cachedItems,
+        warning: issue,
+      );
+    }
   }
 
   Future<void> cancelImport(String playlistId) => _importer.cancel(playlistId);

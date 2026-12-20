@@ -8,7 +8,9 @@ import 'package:iptv_flutter/features/player/player_controller.dart';
 import 'package:iptv_flutter/platform/platform_capabilities.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
+import 'package:iptv_flutter/services/catalog/catalog_repository.dart';
 import 'package:iptv_flutter/services/catalog/m3u_parser.dart';
+import 'package:iptv_flutter/services/errors/app_issue.dart';
 import 'package:iptv_flutter/services/playback/fake_playback.dart';
 import 'package:iptv_flutter/services/settings/app_preferences.dart';
 import 'package:iptv_flutter/state/app_controller.dart';
@@ -24,6 +26,62 @@ import '../support/catalog_fixtures.dart';
 import '../support/in_memory_settings_repository.dart';
 
 void main() {
+  for (final remote in [false, true]) {
+    testWidgets(
+      'playlist warning is visible and actionable with ${remote ? 'remote' : 'large phone text'}',
+      (tester) async {
+        final repository = _WarningRepository();
+        await pumpIptvApp(
+          tester,
+          catalogRepository: repository,
+          catalogQueryService: InMemoryCatalogQueryService(
+            'test-fixture-playlist',
+            fixtureCatalog,
+          ),
+          size: remote ? const Size(1280, 800) : const Size(320, 844),
+          textScale: remote ? 1 : 2,
+          capabilities: PlatformCapabilities(
+            primaryInput: remote ? PrimaryInput.remote : PrimaryInput.touch,
+            hasHardwareBack: true,
+            supportsHover: false,
+          ),
+        );
+        expect(
+          find.byKey(const ValueKey('active-playlist-warning')),
+          findsOneWidget,
+        );
+        expect(
+          find.textContaining('Check the playlist address'),
+          findsOneWidget,
+        );
+        final settings = find.widgetWithText(TextButton, 'Playlist settings');
+        await tester.tap(settings);
+        await tester.pumpAndSettle();
+        await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        await tester.pumpAndSettle();
+        repository.warning = null;
+        final retry = find.widgetWithText(TextButton, 'Retry playlist');
+        if (remote) {
+          Focus.of(
+            tester.element(
+              find.descendant(of: retry, matching: find.text('Retry playlist')),
+            ),
+          ).requestFocus();
+          await tester.pump();
+          await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        } else {
+          await tester.tap(retry);
+        }
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('active-playlist-warning')),
+          findsNothing,
+        );
+        expect(repository.loads, 2);
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
   for (final textScale in [1.0, 2.0]) {
     testWidgets('compact brand shows the owl before its title at $textScale', (
       tester,
@@ -337,4 +395,30 @@ void main() {
       expect(navigation.currentRoute, isA<SettingsRoute>());
     },
   );
+}
+
+class _WarningRepository implements CatalogRepository {
+  AppIssue? warning = const AppIssue(
+    kind: AppIssueKind.invalidUrl,
+    source: AppIssueSource.playlistImport,
+    title: 'Playlist address not found',
+    message: 'Check the playlist address in Settings.',
+  );
+  int loads = 0;
+
+  @override
+  Future<CatalogLoadResult> load({
+    required String playlistUrl,
+    String? playlistId,
+    String? playlistName,
+    CatalogLoadPolicy policy = CatalogLoadPolicy.cacheFirst,
+    CatalogImportProgressCallback? onProgress,
+  }) async {
+    loads++;
+    return CatalogLoadResult(
+      playlistId: playlistId,
+      itemCount: fixtureCatalog.length,
+      warning: warning,
+    );
+  }
 }

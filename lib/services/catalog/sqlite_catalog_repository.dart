@@ -47,6 +47,7 @@ class SqliteCatalogRepository
           telemetry: telemetry,
         ),
         searchIndexer: searchIndexer,
+        logger: logger,
       ),
       queries: SqliteCatalogQueryService(
         databaseAdapter: databaseAdapter,

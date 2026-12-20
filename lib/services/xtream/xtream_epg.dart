@@ -8,10 +8,15 @@ import 'bounded_xtream_json.dart';
 import 'xtream_authentication.dart';
 
 class XtreamShortEpgResult {
-  const XtreamShortEpgResult({this.programmes = const [], this.failure});
+  const XtreamShortEpgResult({
+    this.programmes = const [],
+    this.failure,
+    this.statusCode,
+  });
 
   final List<LiveEpgProgram> programmes;
   final MetadataFailure? failure;
+  final int? statusCode;
 }
 
 XtreamShortEpgResult decodeXtreamShortEpg(

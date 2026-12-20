@@ -2,6 +2,18 @@ import 'package:flutter/foundation.dart';
 
 import '../catalog/catalog_query.dart';
 
+enum LiveEpgFailure {
+  network,
+  timeout,
+  denied,
+  unavailable,
+  serverUnavailable,
+  rateLimited,
+  malformed,
+  sourceMismatch,
+  unverified,
+}
+
 @immutable
 class LiveEpgProgram {
   const LiveEpgProgram({
@@ -32,11 +44,13 @@ class LiveEpgGroupResult {
     required Map<String, LiveEpgNowNext> schedules,
     required this.isAvailable,
     this.hasFailures = false,
+    this.failure,
   }) : schedules = Map.unmodifiable(schedules);
 
   final Map<String, LiveEpgNowNext> schedules;
   final bool isAvailable;
   final bool hasFailures;
+  final LiveEpgFailure? failure;
 }
 
 abstract interface class LiveEpgRepository {

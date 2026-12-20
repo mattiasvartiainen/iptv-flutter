@@ -183,7 +183,7 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
         setState(() {
           _savedButRefreshFailed = widget.controller.playlistSaveCommitted;
           _saveError = _savedButRefreshFailed
-              ? 'The playlist was saved, but the display could not be refreshed. Close and reopen settings.'
+              ? 'The playlist was saved, but could not be updated. ${widget.controller.errorMessage ?? 'Try again from Settings.'}'
               : widget.controller.errorMessage ??
                     'Could not save the playlist. Try again.';
           _saveDiagnostics = widget.controller.errorDiagnostics;

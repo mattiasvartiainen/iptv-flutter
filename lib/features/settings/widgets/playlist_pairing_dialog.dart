@@ -36,6 +36,7 @@ class _PlaylistPairingScreenState extends State<PlaylistPairingScreen> {
   Uri? _selectedAddress;
   String? _error;
   bool _saving = false;
+  bool _savedButUpdateFailed = false;
   bool _starting = false;
 
   @override
@@ -112,7 +113,7 @@ class _PlaylistPairingScreenState extends State<PlaylistPairingScreen> {
 
   Future<void> _save() async {
     final draft = _draft;
-    if (draft == null || _saving) return;
+    if (draft == null || _saving || _savedButUpdateFailed) return;
     setState(() {
       _saving = true;
       _error = null;
@@ -124,9 +125,11 @@ class _PlaylistPairingScreenState extends State<PlaylistPairingScreen> {
         widget.onBack();
       } else {
         setState(() {
-          _error =
-              widget.controller.errorMessage ??
-              'Could not save this playlist. Try again.';
+          _savedButUpdateFailed = widget.controller.playlistSaveCommitted;
+          _error = _savedButUpdateFailed
+              ? 'The playlist was saved, but could not be updated. ${widget.controller.errorMessage ?? 'Try again from Settings.'}'
+              : widget.controller.errorMessage ??
+                    'Could not save this playlist. Try again.';
         });
       }
     } catch (_) {
@@ -265,7 +268,8 @@ class _PlaylistPairingScreenState extends State<PlaylistPairingScreen> {
                             onPressed: _saving ? null : widget.onBack,
                             child: const Text('Cancel'),
                           ),
-                          if (session == null || _error != null)
+                          if (session == null ||
+                              (_error != null && !_savedButUpdateFailed))
                             OutlinedButton(
                               onPressed: _starting ? null : _startPairing,
                               child: Text(
@@ -275,7 +279,9 @@ class _PlaylistPairingScreenState extends State<PlaylistPairingScreen> {
                           if (_draft != null)
                             FilledButton(
                               focusNode: _confirmFocusNode,
-                              onPressed: _saving ? null : _save,
+                              onPressed: _saving || _savedButUpdateFailed
+                                  ? null
+                                  : _save,
                               child: _saving
                                   ? const SizedBox(
                                       width: 18,

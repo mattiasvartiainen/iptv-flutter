@@ -56,7 +56,13 @@ class XtreamLiveEpgRepository implements LiveEpgRepository {
     final revision = playlist.connectionRevision;
     final credentials = await _resolveCredentials(playlistId, revision);
     if (credentials == null || !credentials.confirmed) {
-      return LiveEpgGroupResult(schedules: const {}, isAvailable: false);
+      return LiveEpgGroupResult(
+        schedules: const {},
+        isAvailable: false,
+        failure: playlist.verificationRecord?.apiEnabled == true
+            ? LiveEpgFailure.unverified
+            : null,
+      );
     }
 
     final schedules = <String, LiveEpgNowNext>{};
@@ -64,6 +70,7 @@ class XtreamLiveEpgRepository implements LiveEpgRepository {
     var nextIndex = 0;
     var requestsStarted = 0;
     var failures = 0;
+    LiveEpgFailure? failure;
     final now = _now().toUtc();
 
     Future<void> worker() async {
@@ -91,6 +98,7 @@ class XtreamLiveEpgRepository implements LiveEpgRepository {
         );
         if (streamId == null) {
           failures++;
+          failure ??= LiveEpgFailure.sourceMismatch;
           continue;
         }
 
@@ -98,6 +106,18 @@ class XtreamLiveEpgRepository implements LiveEpgRepository {
         final response = await _loadStream(playlistId, revision, streamId);
         if (response.failure != null) {
           failures++;
+          failure ??= response.statusCode != null && response.statusCode! >= 500
+              ? LiveEpgFailure.serverUnavailable
+              : switch (response.failure!) {
+                  MetadataFailure.timeout => LiveEpgFailure.timeout,
+                  MetadataFailure.denied => LiveEpgFailure.denied,
+                  MetadataFailure.rateLimited => LiveEpgFailure.rateLimited,
+                  MetadataFailure.unsupported => LiveEpgFailure.unavailable,
+                  MetadataFailure.malformed ||
+                  MetadataFailure.tooLarge => LiveEpgFailure.malformed,
+                  MetadataFailure.unverified => LiveEpgFailure.unverified,
+                  _ => LiveEpgFailure.network,
+                };
           continue;
         }
         final schedule = _selectNowNext(response.programmes, now);
@@ -113,6 +133,7 @@ class XtreamLiveEpgRepository implements LiveEpgRepository {
       schedules: schedules,
       isAvailable: requestsStarted > 0,
       hasFailures: failures > 0,
+      failure: failure,
     );
   }
 

@@ -4,6 +4,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/models/content_item.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
+import 'package:iptv_flutter/services/epg/live_epg_repository.dart';
 import 'package:iptv_flutter/services/settings/settings_repository.dart';
 import 'package:iptv_flutter/services/sources/source_contracts.dart';
 import 'package:iptv_flutter/services/sources/source_verification_record.dart';
@@ -151,9 +152,24 @@ void main() {
     final retried = await repository.loadNowNext([_summary(playlistId)]);
 
     expect(first.hasFailures, isTrue);
+    expect(first.failure, LiveEpgFailure.serverUnavailable);
     expect(retried.schedules['svt1']?.current?.title, 'Current show');
     expect(transport.uris, hasLength(2));
   });
+
+  for (final (status, failure) in [
+    (401, LiveEpgFailure.denied),
+    (429, LiveEpgFailure.rateLimited),
+    (404, LiveEpgFailure.unavailable),
+  ]) {
+    test('preserves EPG failure reason for HTTP $status', () async {
+      transport.statusCode = status;
+      final result = await repository.loadNowNext([_summary(playlistId)]);
+      expect(result.hasFailures, isTrue);
+      expect(result.failure, failure);
+      expect(result.schedules, isEmpty);
+    });
+  }
 
   test('falls back to short EPG when the full guide is unsupported', () async {
     transport.unsupportedTimeline = true;

@@ -1,3 +1,4 @@
+import '../errors/app_issue.dart';
 import 'catalog_import_progress.dart';
 
 export 'catalog_import_progress.dart';
@@ -24,8 +25,13 @@ abstract interface class CatalogRepository {
 }
 
 class CatalogLoadResult {
-  const CatalogLoadResult({required this.playlistId, required this.itemCount});
+  const CatalogLoadResult({
+    required this.playlistId,
+    required this.itemCount,
+    this.warning,
+  });
 
   final String? playlistId;
   final int itemCount;
+  final AppIssue? warning;
 }

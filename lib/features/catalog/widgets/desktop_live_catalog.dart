@@ -481,19 +481,48 @@ class _DesktopLiveCatalogState extends State<DesktopLiveCatalog> {
                           if (_epgLoading)
                             const LinearProgressIndicator()
                           else if (_epgLoadFailed ||
+                              _epgResult?.failure != null ||
                               (_epgResult?.hasFailures ?? false))
-                            Row(
-                              children: [
-                                const Expanded(
-                                  child: Text(
-                                    'Some programme data could not be loaded.',
+                            Semantics(
+                              liveRegion: true,
+                              child: Wrap(
+                                crossAxisAlignment: WrapCrossAlignment.center,
+                                spacing: 8,
+                                children: [
+                                  Text(switch (_epgResult?.failure) {
+                                    LiveEpgFailure.network =>
+                                      'Could not connect to the EPG server. Check your connection and playlist address.',
+                                    LiveEpgFailure.timeout =>
+                                      'The EPG server took too long to respond. Try again.',
+                                    LiveEpgFailure.denied =>
+                                      'The provider rejected the EPG request. Check your account details in Settings.',
+                                    LiveEpgFailure.unavailable =>
+                                      'EPG is unavailable from this server. Check the playlist address in Settings.',
+                                    LiveEpgFailure.serverUnavailable =>
+                                      'The EPG server is temporarily unavailable. Try again later.',
+                                    LiveEpgFailure.rateLimited =>
+                                      'Too many EPG requests. Wait a moment and retry.',
+                                    LiveEpgFailure.malformed =>
+                                      'The provider returned unreadable programme data. Try again later.',
+                                    LiveEpgFailure.sourceMismatch =>
+                                      'These channels do not match the saved account. Check the playlist address and update the playlist.',
+                                    LiveEpgFailure.unverified =>
+                                      'Verify this playlist connection in Settings to load EPG.',
+                                    null =>
+                                      'Some programme data could not be loaded.',
+                                  }),
+                                  TextButton(
+                                    onPressed: () => _retryEpg(app),
+                                    child: const Text('Retry'),
                                   ),
-                                ),
-                                TextButton(
-                                  onPressed: () => _retryEpg(app),
-                                  child: const Text('Retry'),
-                                ),
-                              ],
+                                  TextButton(
+                                    onPressed: AppScope.appControllerOf(
+                                      context,
+                                    ).openSettings,
+                                    child: const Text('Playlist settings'),
+                                  ),
+                                ],
+                              ),
                             )
                           else if (_epgResult == null ||
                               !_epgResult!.isAvailable)

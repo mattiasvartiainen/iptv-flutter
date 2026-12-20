@@ -160,12 +160,16 @@ class XtreamApiClient {
     );
     final result =
         response.value ??
-        XtreamShortEpgResult(failure: _metadataFailure(response.failure!));
+        XtreamShortEpgResult(
+          failure: _metadataFailure(response.failure!),
+          statusCode: response.status,
+        );
     _logger.info(
       'xtream_epg_completed',
       context: {
         'action': action,
         'programmeCount': result.programmes.length,
+        if (result.statusCode != null) 'statusCode': result.statusCode,
         if (result.failure != null) 'failure': result.failure!.name,
       },
     );

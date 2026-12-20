@@ -9,7 +9,9 @@ import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
 import 'package:iptv_flutter/services/catalog/catalog_repository.dart';
 import 'package:iptv_flutter/services/errors/app_issue.dart';
 import 'package:iptv_flutter/services/logging/app_logger.dart';
+import 'package:iptv_flutter/services/settings/app_preferences.dart';
 import 'package:iptv_flutter/services/settings/settings_repository.dart';
+import 'package:iptv_flutter/services/sources/playlist_connection_checker.dart';
 import 'package:iptv_flutter/state/app_controller.dart';
 import 'package:iptv_flutter/state/app_preferences_controller.dart';
 import 'package:iptv_flutter/state/catalog_view_state.dart';
@@ -19,6 +21,123 @@ import '../support/catalog_fixtures.dart';
 import '../support/in_memory_settings_repository.dart';
 
 void main() {
+  test(
+    'imports a new playlist immediately without switching an active playlist',
+    () async {
+      final fixture = await _Fixture.create();
+      addTearDown(fixture.dispose);
+      await fixture.playlists.selectPlaylist('first');
+      fixture.repository.calls.clear();
+      expect(
+        await fixture.playlists.savePlaylistConfig(
+          PlaylistSourceConfig.url(
+            name: 'New playlist',
+            url: 'https://fixture.test/new.m3u',
+          ),
+        ),
+        isTrue,
+      );
+      expect(fixture.repository.calls.single.$2, CatalogLoadPolicy.networkOnly);
+      expect(fixture.repository.calls.single.$1, isNot('first'));
+      expect(fixture.playlists.activePlaylistId, 'first');
+    },
+  );
+
+  test(
+    'failed first import keeps the saved playlist and its safe error',
+    () async {
+      final fixture = await _Fixture.create();
+      addTearDown(fixture.dispose);
+      fixture.repository.failure = const CatalogImportWorkerException(
+        errorType: 'HttpException',
+        message: 'private-pass',
+        workerStackTrace: '',
+        diagnostics: {'http.response.status_code': 404},
+      );
+      expect(
+        await fixture.playlists.savePlaylistConfig(
+          PlaylistSourceConfig.url(
+            name: 'New playlist',
+            url: 'https://fixture.test/missing.m3u',
+          ),
+        ),
+        isFalse,
+      );
+      expect(fixture.playlists.playlistSaveCommitted, isTrue);
+      expect(fixture.playlists.playlists, hasLength(3));
+      expect(
+        fixture.playlists.errorMessage,
+        contains('Check the playlist address'),
+      );
+    },
+  );
+
+  test(
+    'startup connection check does not delay cached Home and exposes a safe warning',
+    () async {
+      final checker = _ConnectionChecker();
+      final fixture = await _Fixture.create(connectionChecker: checker);
+      addTearDown(fixture.dispose);
+      await AppPreferences(
+        settingsRepository: fixture.settings,
+      ).setActivePlaylistId('first');
+      await fixture.playlists.initialize();
+      expect(fixture.playlists.activePlaylistId, 'first');
+      expect(fixture.view.hasContent, isTrue);
+      await checker.started.future;
+      expect(checker.result.isCompleted, isFalse);
+      final reported = Completer<void>();
+      fixture.playlists.addListener(() {
+        if (fixture.playlists.issueForPlaylist('first') != null &&
+            !reported.isCompleted) {
+          reported.complete();
+        }
+      });
+      checker.result.complete(
+        const AppIssue(
+          kind: AppIssueKind.networkUnavailable,
+          source: AppIssueSource.playlistImport,
+          title: 'Playlist server unreachable',
+          message: 'Could not connect to the playlist server.',
+        ),
+      );
+      await reported.future;
+      expect(fixture.view.hasContent, isTrue);
+      expect(
+        fixture.playlists.issueForPlaylist('first')?.kind,
+        AppIssueKind.networkUnavailable,
+      );
+    },
+  );
+
+  for (final disposed in [false, true]) {
+    test(
+      'ignores late startup check after ${disposed ? 'disposal' : 'playlist change'}',
+      () async {
+        final checker = _ConnectionChecker();
+        final fixture = await _Fixture.create(connectionChecker: checker);
+        await fixture.playlists.selectPlaylist('first');
+        final pending = fixture.playlists.checkActivePlaylistConnection();
+        await checker.started.future;
+        if (disposed) {
+          fixture.dispose();
+        } else {
+          addTearDown(fixture.dispose);
+          await fixture.playlists.selectPlaylist('second');
+        }
+        checker.result.complete(
+          const AppIssue(
+            kind: AppIssueKind.networkUnavailable,
+            source: AppIssueSource.playlistImport,
+            title: 'Unreachable',
+            message: 'Could not connect.',
+          ),
+        );
+        await pending;
+        expect(fixture.playlists.issueForPlaylist('first'), isNull);
+      },
+    );
+  }
   const sensitiveUrl = 'https://provider.test/live/private-user/private-pass/1';
   final suppliedIssue = AppIssueException(
     const AppIssue(
@@ -172,19 +291,19 @@ void main() {
         'HttpException',
         'HTTP 401',
         AppIssueKind.authorizationFailure,
-        'The playlist server rejected the request.',
+        'The playlist server rejected the request. Check your account details in Settings.',
       ),
       (
         'HttpException',
         'HTTP 403',
         AppIssueKind.authorizationFailure,
-        'The playlist server rejected the request.',
+        'The playlist server rejected the request. Check your account details in Settings.',
       ),
       (
         'HttpException',
         'HTTP 500',
         AppIssueKind.unknown,
-        'Could not load that playlist. Try again.',
+        'The playlist server is temporarily unavailable. Try again later.',
       ),
     ])
       (
@@ -622,6 +741,7 @@ class _Fixture {
   static Future<_Fixture> create({
     InMemorySettingsRepository? settings,
     AppLogger logger = const DebugAppLogger(),
+    PlaylistConnectionChecker? connectionChecker,
   }) async {
     settings ??= InMemorySettingsRepository();
     for (final id in ['first', 'second']) {
@@ -645,6 +765,7 @@ class _Fixture {
       navigationController: navigation,
       preferencesController: preferences,
       logger: logger,
+      connectionChecker: connectionChecker,
     );
     return _Fixture(
       settings,
@@ -661,6 +782,17 @@ class _Fixture {
     preferences.dispose();
     view.dispose();
     navigation.dispose();
+  }
+}
+
+class _ConnectionChecker implements PlaylistConnectionChecker {
+  final started = Completer<void>();
+  final result = Completer<AppIssue?>();
+
+  @override
+  Future<AppIssue?> check(PlaylistSourceConfig source) {
+    started.complete();
+    return result.future;
   }
 }
 

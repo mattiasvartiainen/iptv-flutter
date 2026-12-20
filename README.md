@@ -223,6 +223,21 @@ builds do not support hot reload. The ARM64 video-plugin target restores the
 legacy D3D9 enum expected by `media_kit_video` 2.0.1 but removed from the pinned
 ANGLE headers; this does not add D3D9 support or change D3D11-first selection.
 
+New enabled playlists are downloaded immediately after saving, including
+through phone pairing. A failed first update keeps the saved playlist and
+shows a safe error; retry from Settings rather than adding it again. Adding
+another playlist does not switch away from the currently active one.
+
+At startup, a short background HTTP check of the active playlist reports
+connection problems without delaying Home or consuming the playlist body.
+API-enabled Xtream sources use the small account-verification request; other
+sources use HEAD, falling back to response headers from GET if HEAD is unsupported.
+It checks the response, not whether every channel plays. Normal scheduled
+refreshes still apply; if an automatic update fails, cached content remains
+available with a visible warning and **Retry playlist / Playlist settings**
+actions. Live EPG failures show user-friendly connection, account, timeout
+or provider errors with Retry. Credential-bearing URLs are never displayed.
+
 If x64 compilation reports an invalid Dart kernel format after switching
 architectures, the Flutter SDK may have stale x64 artifacts. Repair those
 artifacts once, then retry:

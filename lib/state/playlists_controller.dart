@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/foundation.dart';
 
 import '../app/navigation/app_route.dart';
@@ -13,6 +15,7 @@ import '../services/logging/app_logger.dart';
 import '../services/security/url_redaction.dart';
 import '../services/settings/app_preferences.dart';
 import '../services/settings/settings_repository.dart';
+import '../services/sources/playlist_connection_checker.dart';
 import '../services/sources/source_contracts.dart';
 import '../services/sources/source_verifier.dart';
 import 'app_preferences_controller.dart';
@@ -56,6 +59,7 @@ class PlaylistsController extends ChangeNotifier {
     required AppPreferencesController preferencesController,
     AppLogger logger = const DebugAppLogger(),
     SourceVerifier? sourceVerifier,
+    PlaylistConnectionChecker? connectionChecker,
   }) : _catalogRepository = catalogRepository,
        _injectedQueryService = catalogQueryService,
        _settingsRepository = settingsRepository,
@@ -64,7 +68,8 @@ class PlaylistsController extends ChangeNotifier {
        _navigationController = navigationController,
        _preferencesController = preferencesController,
        _logger = logger,
-       _sourceVerifier = sourceVerifier {
+       _sourceVerifier = sourceVerifier,
+       _connectionChecker = connectionChecker {
     _queryService =
         _injectedQueryService ??
         (_catalogRepository is CatalogQueryService
@@ -81,6 +86,70 @@ class PlaylistsController extends ChangeNotifier {
   final AppPreferencesController _preferencesController;
   final AppLogger _logger;
   final SourceVerifier? _sourceVerifier;
+  final PlaylistConnectionChecker? _connectionChecker;
+  int _connectionCheckGeneration = 0;
+
+  @override
+  void dispose() {
+    _connectionCheckGeneration++;
+    super.dispose();
+  }
+
+  Future<void> checkActivePlaylistConnection() async {
+    final checker = _connectionChecker;
+    final id = activePlaylistId;
+    if (checker == null || id == null || issueForPlaylist(id) != null) return;
+    final generation = ++_connectionCheckGeneration;
+    try {
+      final playlist = await _settingsRepository.getPlaylist(id);
+      if (generation != _connectionCheckGeneration ||
+          playlist == null ||
+          !playlist.enabled ||
+          playlist.sourceConfig == null) {
+        return;
+      }
+      final issue = await checker.check(playlist.sourceConfig!);
+      if (generation != _connectionCheckGeneration || activePlaylistId != id) {
+        return;
+      }
+      final current = await _settingsRepository.getPlaylist(id);
+      if (generation != _connectionCheckGeneration ||
+          current == null ||
+          current.connectionRevision != playlist.connectionRevision ||
+          issueForPlaylist(id) != null) {
+        return;
+      }
+      if (issue != null) {
+        _errorDiagnostics = issue.message;
+        _applyIssue(issue, playlistId: id);
+        _logger.warning(
+          'playlist_connection_check_failed',
+          context: {'playlistId': id, 'kind': issue.kind.name},
+        );
+      }
+    } catch (error, stackTrace) {
+      _logger.error(
+        'playlist_connection_check_failed',
+        error: redactSensitiveText(error.toString()),
+        stackTrace: StackTrace.fromString(
+          redactSensitiveText(stackTrace.toString()),
+        ),
+      );
+      if (generation == _connectionCheckGeneration && activePlaylistId == id) {
+        _errorDiagnostics = formatExceptionDiagnostics(error, stackTrace);
+        _applyIssue(
+          const AppIssue(
+            kind: AppIssueKind.unknown,
+            source: AppIssueSource.playlistImport,
+            title: 'Playlist connection check failed',
+            message:
+                'Could not check the playlist connection. Retry or check Settings.',
+          ),
+          playlistId: id,
+        );
+      }
+    }
+  }
 
   SourceVerifier get sourceVerifier =>
       _sourceVerifier ?? const _UnavailableSourceVerifier();
@@ -181,7 +250,9 @@ class PlaylistsController extends ChangeNotifier {
     Map<(CatalogGroupKind, String), bool> groupVisibility = const {},
   }) async {
     playlistSaveCommitted = false;
-    return _runPlaylistOperation(
+    _connectionCheckGeneration++;
+    late ManagedPlaylist savedPlaylist;
+    final savedSuccessfully = await _runPlaylistOperation(
       'playlist_save',
       host: Uri.tryParse(config.server ?? config.url ?? '')?.host ?? '',
       body: () async {
@@ -199,6 +270,7 @@ class PlaylistsController extends ChangeNotifier {
           refreshMode: refreshMode,
           groupVisibility: groupVisibility,
         );
+        savedPlaylist = saved;
         playlistSaveCommitted = true;
         if (groupVisibility.isNotEmpty &&
             _catalogView.playlistId == saved.playlistId) {
@@ -212,6 +284,17 @@ class PlaylistsController extends ChangeNotifier {
         notifyListeners();
       },
     );
+    if (!savedSuccessfully) return false;
+    if (config.playlistId == null && savedPlaylist.enabled) {
+      return loadPlaylist(
+        savedPlaylist.playlistId,
+        intent: activePlaylistId == null
+            ? PlaylistLoadIntent.setup
+            : PlaylistLoadIntent.refreshInactive,
+        logContext: {'source': 'new_playlist'},
+      );
+    }
+    return true;
   }
 
   Future<Map<String, bool>> groupVisibility(
@@ -285,6 +368,7 @@ class PlaylistsController extends ChangeNotifier {
         initialPlaylist.playlistId,
         intent: PlaylistLoadIntent.startup,
       );
+      unawaited(checkActivePlaylistConnection());
     }
   }
 
@@ -396,6 +480,7 @@ class PlaylistsController extends ChangeNotifier {
     required PlaylistLoadIntent intent,
     Map<String, Object?>? logContext,
   }) async {
+    _connectionCheckGeneration++;
     final policy = switch (intent) {
       PlaylistLoadIntent.refreshCompleted => CatalogLoadPolicy.cacheOnly,
       PlaylistLoadIntent.startup ||
@@ -492,10 +577,23 @@ class PlaylistsController extends ChangeNotifier {
           await refreshPlaylists();
           playlistStatus = LoadStatus.ready;
           if (activateScreen) _navigationController.resetTo(const HomeRoute());
-          _logger.info(
-            'playlist_import_succeeded',
-            context: {...context, 'items': result.itemCount},
-          );
+          if (result.warning case final warning?) {
+            _errorDiagnostics = warning.message;
+            _applyIssue(warning, playlistId: playlistId);
+            _logger.warning(
+              'playlist_cached_catalog_loaded',
+              context: {
+                ...context,
+                'items': result.itemCount,
+                'kind': warning.kind.name,
+              },
+            );
+          } else {
+            _logger.info(
+              'playlist_import_succeeded',
+              context: {...context, 'items': result.itemCount},
+            );
+          }
           notifyListeners();
         },
       );
@@ -546,6 +644,7 @@ class PlaylistsController extends ChangeNotifier {
   }
 
   Future<bool> deletePlaylist(String playlistId) async {
+    _connectionCheckGeneration++;
     final deletesActivePlaylist = activePlaylistId == playlistId;
     await _settingsRepository.deletePlaylist(playlistId);
     _clearPlaylistIssue(playlistId);

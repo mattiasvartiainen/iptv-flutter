@@ -37,6 +37,49 @@ const _verified = XtreamAuthResult(
 );
 
 void main() {
+  testWidgets('adding a playlist imports it before closing the editor', (
+    tester,
+  ) async {
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    await fixture.open(tester);
+    await _enter(tester, 'Name', 'New playlist');
+    await _enter(tester, 'Playlist URL', 'https://provider.test/list.m3u');
+    await _tap(tester, find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(fixture.catalog.loads, 1);
+    expect(fixture.playlists.activePlaylistId, isNotNull);
+    expect(find.byType(PlaylistEditorScreen), findsNothing);
+  });
+
+  testWidgets(
+    'failed first update is visible without allowing a duplicate save',
+    (tester) async {
+      final fixture = _Fixture();
+      addTearDown(fixture.dispose);
+      fixture.catalog.failure = StateError('private-pass');
+      await fixture.open(tester);
+      await _enter(tester, 'Name', 'New playlist');
+      await _enter(tester, 'Playlist URL', 'https://provider.test/list.m3u');
+      await _tap(tester, find.text('Save'));
+      await tester.pumpAndSettle();
+      expect(fixture.settings.saved, hasLength(1));
+      expect(fixture.catalog.loads, 1);
+      expect(
+        find.textContaining(
+          'The playlist was saved, but could not be updated.',
+        ),
+        findsOneWidget,
+      );
+      expect(
+        tester
+            .widget<FilledButton>(find.widgetWithText(FilledButton, 'Save'))
+            .onPressed,
+        isNull,
+      );
+      _expectSafeStatus(tester);
+    },
+  );
   testWidgets(
     'a saved playlist cannot be duplicated when display refresh fails',
     (tester) async {
@@ -461,60 +504,98 @@ void main() {
     );
   });
 
-  testWidgets('phone pairing requires TV confirmation before saving', (
-    tester,
-  ) async {
-    final fixture = _Fixture();
-    final pairing = _Pairing();
-    addTearDown(fixture.dispose);
-    addTearDown(pairing.close);
-    await tester.pumpWidget(
-      MaterialApp(
-        home: Scaffold(
-          body: Builder(
-            builder: (context) => TextButton(
-              onPressed: () => showPlaylistPairing(
-                context,
-                controller: fixture.playlists,
-                pairingService: pairing,
+  for (final updateFails in [false, true]) {
+    testWidgets(
+      'phone pairing confirms before saving; update failure=$updateFails',
+      (tester) async {
+        final fixture = _Fixture();
+        if (updateFails) {
+          fixture.catalog.failure = const FormatException('private-pass');
+        }
+        final pairing = _Pairing();
+        addTearDown(fixture.dispose);
+        addTearDown(pairing.close);
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => TextButton(
+                  onPressed: () => showPlaylistPairing(
+                    context,
+                    controller: fixture.playlists,
+                    pairingService: pairing,
+                  ),
+                  child: const Text('Pair with phone'),
+                ),
               ),
-              child: const Text('Pair with phone'),
             ),
           ),
-        ),
-      ),
+        );
+        await _tap(tester, find.text('Pair with phone'));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey('playlist-pairing-qr')),
+          findsOneWidget,
+        );
+
+        pairing.pending.complete(
+          const PlaylistSourceConfig.xtream(
+            name: 'Living room',
+            server: 'https://provider.test',
+            username: 'private-user',
+            password: 'private-pass',
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.text('Add "Living room"?'), findsOneWidget);
+        expect(find.text('Source: provider.test'), findsOneWidget);
+        _expectSafeStatus(tester);
+        expect(fixture.settings.saved, isEmpty);
+        final add = find.text('Add playlist');
+        await tester.ensureVisible(add);
+        await tester.pumpAndSettle();
+        expect(add, findsOneWidget);
+        expect(Focus.of(tester.element(add)).hasFocus, isTrue);
+        await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pumpAndSettle();
+
+        expect(fixture.settings.saved.single.username, 'private-user');
+        expect(fixture.settings.saved.single.password, 'private-pass');
+        expect(fixture.catalog.loads, 1);
+        if (updateFails) {
+          expect(
+            find.textContaining(
+              'The playlist was saved, but could not be updated.',
+            ),
+            findsOneWidget,
+          );
+          await tester.scrollUntilVisible(
+            find.text('Add playlist'),
+            150,
+            scrollable: find
+                .descendant(
+                  of: find.byKey(const ValueKey('playlist-pairing-scroll')),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+          await tester.pumpAndSettle();
+          expect(
+            tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
+            isNull,
+          );
+          await tester.tap(find.text('Add playlist'));
+          await tester.pumpAndSettle();
+          expect(fixture.settings.saved, hasLength(1));
+          _expectSafeStatus(tester);
+          await _tap(tester, find.text('Cancel'));
+          await tester.pumpAndSettle();
+        }
+        expect(pairing.closed, isTrue);
+      },
     );
-    await _tap(tester, find.text('Pair with phone'));
-    await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('playlist-pairing-qr')), findsOneWidget);
-
-    pairing.pending.complete(
-      const PlaylistSourceConfig.xtream(
-        name: 'Living room',
-        server: 'https://provider.test',
-        username: 'private-user',
-        password: 'private-pass',
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(find.text('Add "Living room"?'), findsOneWidget);
-    expect(find.text('Source: provider.test'), findsOneWidget);
-    _expectSafeStatus(tester);
-    expect(fixture.settings.saved, isEmpty);
-    final add = find.text('Add playlist');
-    await tester.ensureVisible(add);
-    await tester.pumpAndSettle();
-    expect(add, findsOneWidget);
-    expect(Focus.of(tester.element(add)).hasFocus, isTrue);
-    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
-    await tester.pumpAndSettle();
-
-    expect(fixture.settings.saved.single.username, 'private-user');
-    expect(fixture.settings.saved.single.password, 'private-pass');
-    expect(fixture.catalog.loads, 0);
-    expect(pairing.closed, isTrue);
-  });
+  }
 
   testWidgets('cancelling phone pairing discards its pending submission', (
     tester,
@@ -680,7 +761,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(fixture.verifier.requests, isEmpty);
       expect(fixture.settings.saved.single.name, 'Plain');
-      expect(fixture.catalog.loads, 0);
+      expect(fixture.catalog.loads, 1);
       expect(find.byType(PlaylistEditorScreen), findsNothing);
     },
   );
@@ -727,7 +808,7 @@ void main() {
       );
       expect(saved.verificationRecord?.apiEnabled, isTrue);
       expect(fixture.verifier.requests, hasLength(1));
-      expect(fixture.catalog.loads, 0);
+      expect(fixture.catalog.loads, 1);
     },
   );
 
@@ -768,7 +849,7 @@ void main() {
         isFalse,
       );
       expect(fixture.verifier.requests, hasLength(2));
-      expect(fixture.catalog.loads, 0);
+      expect(fixture.catalog.loads, 1);
     },
   );
 
@@ -839,7 +920,7 @@ void main() {
       expect(fixture.settings.saved.single.password, ' private-pass ');
       expect(fixture.settings.saved.single.server, 'https://provider.test');
       expect(fixture.verifier.requests, isEmpty);
-      expect(fixture.catalog.loads, 0);
+      expect(fixture.catalog.loads, 1);
     },
   );
 
@@ -922,7 +1003,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(PlaylistEditorScreen), findsNothing);
       expect(fixture.verifier.requests, isEmpty);
-      expect(fixture.catalog.loads, 0);
+      expect(fixture.catalog.loads, 1);
     },
   );
 
@@ -1155,7 +1236,10 @@ class _Catalog implements CatalogRepository {
   }) async {
     loads++;
     if (failure case final error?) throw error;
-    return CatalogLoadResult(playlistId: playlistId, itemCount: 0);
+    return CatalogLoadResult(
+      playlistId: playlistId,
+      itemCount: fixtureCatalog.length,
+    );
   }
 }
 

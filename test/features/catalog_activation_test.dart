@@ -68,6 +68,55 @@ List<ContentItem> _withCatalogKeys(
 ];
 
 void main() {
+  testWidgets(
+    'desktop EPG failure explains the cause and supports remote retry',
+    (tester) async {
+      final epg = _FixtureLiveEpgRepository()..failure = LiveEpgFailure.network;
+      final harness = await pumpIptvApp(
+        tester,
+        catalogQueryService: InMemoryCatalogQueryService(
+          'test-fixture-playlist',
+          const [_live],
+        ),
+        liveEpgRepository: epg,
+        capabilities: const PlatformCapabilities(
+          primaryInput: PrimaryInput.pointer,
+          hasHardwareBack: false,
+          supportsHover: true,
+        ),
+        size: const Size(1280, 800),
+      );
+      harness.controllers.app.openLiveTv();
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Could not connect to the EPG server.'),
+        findsOneWidget,
+      );
+      expect(find.text('Playlist settings'), findsOneWidget);
+      final retry = find.widgetWithText(TextButton, 'Retry');
+      Focus.of(
+        tester.element(
+          find.descendant(of: retry, matching: find.text('Retry')),
+        ),
+      ).requestFocus();
+      await tester.pump();
+      epg.failure = null;
+      await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+      await tester.pumpAndSettle();
+      expect(
+        find.textContaining('Could not connect to the EPG server.'),
+        findsNothing,
+      );
+      expect(find.text('Fixture current programme'), findsOneWidget);
+      await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+      await tester.pumpAndSettle();
+      expect(
+        harness.controllers.app.navigationController.currentRoute,
+        isA<HomeRoute>(),
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
   testWidgets('desktop Live groups streams and defaults to the best quality', (
     tester,
   ) async {
@@ -903,6 +952,7 @@ class _FixtureLiveEpgRepository implements LiveEpgRepository {
   _FixtureLiveEpgRepository({this.longCurrent = false});
 
   final bool longCurrent;
+  LiveEpgFailure? failure;
   int calls = 0;
 
   @override
@@ -910,6 +960,14 @@ class _FixtureLiveEpgRepository implements LiveEpgRepository {
     List<CatalogItemSummary> channels,
   ) async {
     calls++;
+    if (failure != null) {
+      return LiveEpgGroupResult(
+        schedules: const {},
+        isAvailable: true,
+        hasFailures: true,
+        failure: failure,
+      );
+    }
     final now = DateTime.now().toUtc();
     final current = LiveEpgProgram(
       title: 'Fixture current programme',

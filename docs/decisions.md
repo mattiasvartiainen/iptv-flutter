@@ -78,6 +78,13 @@ their contents are excluded from browsing, Search and Favourites. Group visibili
 changes are saved immediately and are not reverted when the editor is cancelled;
 source and update-interval edits continue to use Save.
 
+Connection-feedback follow-up (2026-12-20): the user approved a bounded
+background HTTP check of the active playlist at startup, without delaying
+Home. It does not replace scheduled refreshes or prove stream playback.
+Show safe, actionable connection/EPG errors and keep cached content usable
+after failed automatic refresh. Newly added enabled playlists are imported
+immediately; adding another playlist does not replace the active selection.
+
 ### D5 — Off-main-thread parsing (historical proposal; implemented)
 Historical initial-MVP proposal, implemented as worker download/incremental
 parsing with bounded backpressure and application-owned staging/reconciliation.

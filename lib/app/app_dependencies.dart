@@ -19,6 +19,7 @@ import '../services/playback/playback_progress_foundation.dart';
 import '../services/security/url_redaction.dart';
 import '../services/settings/app_preferences.dart';
 import '../services/settings/settings_repository.dart';
+import '../services/sources/playlist_connection_checker.dart';
 import '../services/sources/playlist_pairing_server.dart';
 import '../services/storage/database_adapter.dart';
 import '../services/telemetry/app_telemetry.dart';
@@ -134,11 +135,15 @@ class AppDependencies {
     final preferencesController = AppPreferencesController(
       settingsRepository: settingsRepository,
     );
+    final sourceVerifier = XtreamSourceVerifier(
+      createClient: (resolver) =>
+          XtreamApiClient(resolveCredentials: resolver, logger: logger),
+    );
     final playlistsController = PlaylistsController(
-      sourceVerifier: XtreamSourceVerifier(
-        createClient: (resolver) =>
-            XtreamApiClient(resolveCredentials: resolver, logger: logger),
+      connectionChecker: HttpPlaylistConnectionChecker(
+        verifier: sourceVerifier,
       ),
+      sourceVerifier: sourceVerifier,
       catalogRepository: catalogRepository,
       settingsRepository: settingsRepository,
       catalogView: catalogView,

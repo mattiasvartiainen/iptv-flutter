@@ -164,6 +164,7 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
       listenable: Listenable.merge([
         navigation,
         AppScope.preferencesControllerOf(context),
+        AppScope.playlistsControllerOf(context),
       ]),
       builder: (context, _) => LayoutBuilder(
         builder: (context, constraints) {
@@ -185,6 +186,45 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
             desktop: desktop,
           );
         },
+      ),
+    );
+  }
+
+  Widget _buildPlaylistWarning(BuildContext context, AppController controller) {
+    final playlists = AppScope.playlistsControllerOf(context);
+    final id = playlists.activePlaylistId;
+    if (id == null) return const SizedBox.shrink();
+    final issue = playlists.issueForPlaylist(id);
+    if (issue == null) return const SizedBox.shrink();
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        key: const ValueKey('active-playlist-warning'),
+        width: double.infinity,
+        color: Theme.of(context).colorScheme.errorContainer,
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        child: Wrap(
+          crossAxisAlignment: WrapCrossAlignment.center,
+          spacing: 8,
+          children: [
+            Text(
+              '${issue.title}: ${issue.message}',
+              style: TextStyle(
+                color: Theme.of(context).colorScheme.onErrorContainer,
+              ),
+            ),
+            TextButton(
+              onPressed: playlists.refreshingPlaylistId != null
+                  ? null
+                  : () => unawaited(playlists.refreshPlaylist(id)),
+              child: const Text('Retry playlist'),
+            ),
+            TextButton(
+              onPressed: controller.openSettings,
+              child: const Text('Playlist settings'),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -304,6 +344,8 @@ class _AppShellScaffoldState extends State<AppShellScaffold>
                   Expanded(
                     child: Column(
                       children: [
+                        if (!widget.fullscreen)
+                          _buildPlaylistWarning(context, controller),
                         Offstage(
                           offstage:
                               widget.fullscreen ||

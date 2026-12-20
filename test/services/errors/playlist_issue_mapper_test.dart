@@ -4,6 +4,24 @@ import 'package:iptv_flutter/services/errors/app_issue.dart';
 import 'package:iptv_flutter/services/errors/playlist_issue_mapper.dart';
 
 void main() {
+  for (final (status, message) in [
+    (404, 'Check the playlist address'),
+    (429, 'Wait a moment'),
+    (503, 'temporarily unavailable'),
+  ]) {
+    test('gives an actionable safe message for HTTP $status', () {
+      final issue = playlistIssueFor(
+        CatalogImportWorkerException(
+          errorType: 'HttpException',
+          message: 'https://provider.test/private-user/private-pass',
+          workerStackTrace: '',
+          diagnostics: {'http.response.status_code': status},
+        ),
+      );
+      expect(issue.message, contains(message));
+      expect(issue.message, isNot(contains('private-')));
+    });
+  }
   for (final (status, kind) in [
     (401, AppIssueKind.authorizationFailure),
     (403, AppIssueKind.authorizationFailure),

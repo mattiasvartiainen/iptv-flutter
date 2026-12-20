@@ -47,6 +47,33 @@ void main() {
     expect(indexer.events, isEmpty);
   });
 
+  test(
+    'failed automatic refresh returns cached items with an explicit warning',
+    () async {
+      final sync = createCatalogSyncService(adapter);
+      await sync.load(
+        playlistId: 'cached-failure',
+        playlistUrl: server.url('/playlist.m3u'),
+        policy: CatalogLoadPolicy.networkOnly,
+      );
+      server.responses.remove('/playlist.m3u');
+      final result = await sync.load(
+        playlistId: 'cached-failure',
+        playlistUrl: server.url('/playlist.m3u'),
+        policy: CatalogLoadPolicy.cacheFirst,
+      );
+      expect(result.itemCount, 2);
+      expect(result.warning?.title, 'Playlist address not found');
+      expect(server.requestCount, 2);
+      final cached = await sync.load(
+        playlistId: 'cached-failure',
+        playlistUrl: server.url('/playlist.m3u'),
+        policy: CatalogLoadPolicy.cacheOnly,
+      );
+      expect(cached.itemCount, 2);
+    },
+  );
+
   test('imports while indexing is paused, then schedules indexing', () async {
     final indexer = _RecordingSearchIndexer(
       onPaused: () => 'requests=${server.requestCount}',
