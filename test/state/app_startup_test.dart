@@ -1,18 +1,122 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
+import 'package:iptv_flutter/app.dart';
+import 'package:iptv_flutter/app/app_dependencies.dart';
 import 'package:iptv_flutter/app/navigation/navigation_controller.dart';
 import 'package:iptv_flutter/services/catalog/catalog_maintenance.dart';
+import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
 import 'package:iptv_flutter/services/diagnostics/startup_preflight.dart';
+import 'package:iptv_flutter/services/playback/fake_playback.dart';
 import 'package:iptv_flutter/services/settings/settings_repository.dart';
 import 'package:iptv_flutter/state/app_preferences_controller.dart';
 import 'package:iptv_flutter/state/app_startup.dart';
 import 'package:iptv_flutter/state/catalog_view_state.dart';
 import 'package:iptv_flutter/state/playlists_controller.dart';
+import 'package:material_ui/material_ui.dart';
 
+import '../support/app_harness.dart';
 import '../support/catalog_fixtures.dart';
 import '../support/in_memory_settings_repository.dart';
 
 void main() {
+  testWidgets('startup keeps the owl until saved Home previews are ready', (
+    tester,
+  ) async {
+    final settings = InMemorySettingsRepository();
+    await settings.upsertPlaylist(
+      const PlaylistSourceConfig.url(
+        playlistId: 'saved',
+        name: 'Saved playlist',
+        url: 'https://fixture.test/saved.m3u',
+      ),
+    );
+    settings.appSettings['active_playlist_id'] = 'saved';
+    final storage = Completer<void>();
+    final previews = _DelayedHomeQueries();
+    final dependencies = _testDependencies(
+      settings,
+      storageInitializer: () => storage.future,
+      queries: previews,
+    );
+    await tester.pumpWidget(IptvApp(dependencies: dependencies));
+    expect(find.byType(Image), findsOneWidget);
+    expect(find.text('Add playlist'), findsNothing);
+    expect(find.text('Live TV'), findsNothing);
+
+    storage.complete();
+    await tester.pumpAndSettle();
+    expect(dependencies.playlistsController.playlists, hasLength(1));
+    expect(previews.requests, greaterThan(0));
+    expect(find.byType(Image), findsOneWidget);
+    expect(find.text('Live TV'), findsNothing);
+    expect(find.text('No live channels to preview.'), findsNothing);
+
+    previews.ready.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('News 24'), findsOneWidget);
+    expect(find.text('Add playlist'), findsNothing);
+    expect(dependencies.appController.catalogView.hasContent, isTrue);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('first run shows Add playlist only after startup settles', (
+    tester,
+  ) async {
+    final storage = Completer<void>();
+    final dependencies = _testDependencies(
+      InMemorySettingsRepository(),
+      storageInitializer: () => storage.future,
+    );
+    await tester.pumpWidget(IptvApp(dependencies: dependencies));
+    expect(find.byType(Image), findsOneWidget);
+    expect(find.text('Add playlist'), findsNothing);
+    storage.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Add playlist'), findsOneWidget);
+    expect(find.byType(Image), findsNothing);
+  });
+
+  testWidgets('startup failure is safe and retry can finish initialization', (
+    tester,
+  ) async {
+    var attempts = 0;
+    final dependencies = _testDependencies(
+      InMemorySettingsRepository(),
+      storageInitializer: () async {
+        if (++attempts == 1) {
+          throw StateError('https://fixture.test/private/source');
+        }
+      },
+    );
+    await tester.pumpWidget(IptvApp(dependencies: dependencies));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Could not start Bubo'), findsOneWidget);
+    expect(find.textContaining('private/source'), findsNothing);
+    expect(find.text('Add playlist'), findsNothing);
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(attempts, 2);
+    expect(find.text('Add playlist'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('startup completion after unmount does not update disposed UI', (
+    tester,
+  ) async {
+    final storage = Completer<void>();
+    final dependencies = _testDependencies(
+      InMemorySettingsRepository(),
+      storageInitializer: () => storage.future,
+    );
+    await tester.pumpWidget(IptvApp(dependencies: dependencies));
+    await tester.pumpWidget(const SizedBox());
+    storage.complete();
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
+  });
+
   test(
     'initializes storage before preferences and playlist restoration',
     () async {
@@ -35,9 +139,7 @@ void main() {
       addTearDown(catalogView.dispose);
       addTearDown(navigationController.dispose);
       final startup = AppStartup(
-        preflight: StartupPreflight(
-          checks: [_RecordingCheck(settings.calls)],
-        ),
+        preflight: StartupPreflight(checks: [_RecordingCheck(settings.calls)]),
         storageInitializer: () async => settings.calls.add('storage'),
         catalogMaintenance: _RecordingCatalogMaintenance(settings.calls),
         preferencesController: preferences,
@@ -47,7 +149,12 @@ void main() {
       await startup.initialize();
       final events = settings.calls;
 
-      expect(events.sublist(0, 4), ['preflight', 'storage', 'recover', 'resume']);
+      expect(events.sublist(0, 4), [
+        'preflight',
+        'storage',
+        'recover',
+        'resume',
+      ]);
       expect(events.indexOf('get:show_home_live_tv'), greaterThan(0));
       expect(
         events.indexOf('listPlaylists'),
@@ -129,6 +236,56 @@ void main() {
     await expectLater(startup.initialize(), throwsStateError);
     expect(settings.calls, isEmpty);
   });
+}
+
+AppDependencies _testDependencies(
+  InMemorySettingsRepository settings, {
+  required Future<void> Function() storageInitializer,
+  CatalogQueryService? queries,
+}) {
+  final controllers = createTestControllers(
+    catalogRepository: const FixtureCatalogRepository(),
+    catalogQueryService: queries,
+    settingsRepository: settings,
+    playbackAdapter: FakePlaybackAdapter(),
+  );
+  addTearDown(() => disposeTestControllers(controllers));
+  return AppDependencies.forTesting(
+    appController: controllers.app,
+    playerController: controllers.player,
+    playlistsController: controllers.playlists,
+    preferencesController: controllers.preferences,
+    startup: AppStartup(
+      storageInitializer: storageInitializer,
+      catalogMaintenance: const _NoopCatalogMaintenance(),
+      preferencesController: controllers.preferences,
+      playlistsController: controllers.playlists,
+    ),
+  );
+}
+
+class _DelayedHomeQueries extends InMemoryCatalogQueryService {
+  _DelayedHomeQueries() : super('saved', fixtureCatalog);
+
+  final ready = Completer<void>();
+  int requests = 0;
+
+  @override
+  Future<List<GroupSummary>> queryGroups(
+    String playlistId, {
+    required CatalogGroupKind kind,
+    String profileId = 'default',
+    bool includeHidden = false,
+  }) async {
+    requests++;
+    await ready.future;
+    return super.queryGroups(
+      playlistId,
+      kind: kind,
+      profileId: profileId,
+      includeHidden: includeHidden,
+    );
+  }
 }
 
 class _RecordingCheck implements PreflightCheck {

@@ -213,6 +213,7 @@ class AppDependencies {
     SeriesMetadataRepository? seriesMetadataRepository,
     LiveEpgRepository? liveEpgRepository,
     PlaylistPairingService? playlistPairingService,
+    AppStartup? startup,
     PlatformCapabilities capabilities = const PlatformCapabilities(
       primaryInput: PrimaryInput.touch,
       hasHardwareBack: true,
@@ -229,13 +230,13 @@ class AppDependencies {
     movieMetadataRepository: movieMetadataRepository,
     seriesMetadataRepository: seriesMetadataRepository,
     liveEpgRepository: liveEpgRepository,
-    startup: null,
+    startup: startup,
     capabilities: capabilities,
     extraShortcuts: extraShortcuts,
     autoRunPlaybackSpike: false,
     databaseAdapter: null,
     ownsResources: false,
-    initializeOnStart: false,
+    initializeOnStart: startup != null,
   );
 
   final AppController appController;
@@ -256,6 +257,8 @@ class AppDependencies {
   final bool _ownsResources;
   final bool _initializeOnStart;
   Future<void>? _disposeFuture;
+
+  bool get requiresInitialization => _initializeOnStart;
 
   Future<void> initialize() async {
     if (_initializeOnStart) {

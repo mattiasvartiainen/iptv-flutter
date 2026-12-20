@@ -42,6 +42,7 @@ class _IptvAppState extends State<IptvApp> with WidgetsBindingObserver {
       GlobalKey<NavigatorState>();
   AppController get controller => widget.dependencies.appController;
   bool _keyLoggerRegistered = false;
+  Future<void>? _initialization;
 
   @override
   void initState() {
@@ -50,11 +51,22 @@ class _IptvAppState extends State<IptvApp> with WidgetsBindingObserver {
     FocusManager.instance.addHighlightModeListener(_highlightModeChanged);
     widget.dependencies.preferencesController.addListener(_syncDebugKeyLogger);
     _syncDebugKeyLogger();
-    unawaited(widget.dependencies.initialize());
+    if (widget.dependencies.requiresInitialization) {
+      _initialization = _initialize();
+    }
     if (widget.dependencies.autoRunPlaybackSpike) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         widget.dependencies.playerController.openPlaybackSpike();
       });
+    }
+  }
+
+  Future<void> _initialize() async {
+    try {
+      await widget.dependencies.initialize();
+    } catch (_) {
+      widget.dependencies.logger.error('app_startup_failed');
+      rethrow;
     }
   }
 
@@ -195,7 +207,61 @@ class _IptvAppState extends State<IptvApp> with WidgetsBindingObserver {
             preferencesController: widget.dependencies.preferencesController,
             telemetryController: widget.dependencies.telemetryController,
             navigationController: controller.navigationController,
-            child: const AppShell(),
+            child: _initialization == null
+                ? const AppShell()
+                : FutureBuilder<void>(
+                    future: _initialization,
+                    builder: (context, snapshot) {
+                      if (snapshot.connectionState != ConnectionState.done) {
+                        return Scaffold(
+                          body: Center(
+                            child: Semantics(
+                              label: 'Loading Bubo IPTV Player',
+                              child: const Image(
+                                image: ResizeImage(
+                                  AssetImage('images/bubo-owl.png'),
+                                  width: 576,
+                                ),
+                                width: 192,
+                                height: 192,
+                                fit: BoxFit.contain,
+                                excludeFromSemantics: true,
+                              ),
+                            ),
+                          ),
+                        );
+                      }
+                      if (snapshot.hasError) {
+                        return Scaffold(
+                          body: SafeArea(
+                            child: Center(
+                              child: Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    const Text(
+                                      'Could not start Bubo IPTV Player. Please try again.',
+                                      textAlign: TextAlign.center,
+                                    ),
+                                    const SizedBox(height: 16),
+                                    FilledButton(
+                                      autofocus: true,
+                                      onPressed: () => setState(() {
+                                        _initialization = _initialize();
+                                      }),
+                                      child: const Text('Retry'),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      }
+                      return const AppShell();
+                    },
+                  ),
           ),
         ),
       ),

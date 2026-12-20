@@ -38,6 +38,24 @@ Known toolchain gotchas (from repo memory, keep in mind):
 
 ## 1. Work package status
 
+WP-bubo-startup-loader shows only the supplied owl while application startup
+loads storage, preferences, saved playlists and initial Home previews.
+Dependencies: WP-bubo-branding (DONE). Touches: app initialization composition,
+testing dependency factory, existing startup tests and README. Skills:
+flutter-build-responsive-layout, dart-add-unit-test, dart-run-static-analysis.
+Gate on the existing startup future, not timers or artwork/network completion.
+Do not mount empty Home before startup settles. Preserve first-run Add playlist,
+existing playlist failure reporting and background indexing; show a safe retry
+screen for uncaught startup failures. Verify delayed storage, delayed previews,
+first-run completion, failure/retry, disposal, analysis and the full suite.
+
+Evidence (2026-12-20): controlled widget tests hold storage and Home group
+queries independently, proving the owl remains visible and Add playlist/empty
+Home do not appear early. First run, safe failure/retry and completion after
+unmount pass. Analysis is clean, all 1240 tests pass and the debug ARM64 APK
+builds. The previously connected phone is unavailable, so this APK has not
+been installed or startup-validated on the physical device.
+
 WP-home-section-shortcuts makes the Live TV, Movies and Series Home titles
 open their existing catalog pages and adds a Favourites shortcut beside See all
 for each section. Dependencies: WP-home-compact-three-cards (DONE). Touches:
@@ -836,6 +854,7 @@ rules, flutter analyze and flutter test; update completion evidence here.
 | WP-home-recent-artwork | Extend Recent and load Home posters | Home | WP-home-personalization | M | IMPLEMENTED (2026-12-18): Paged and remembered Recent groups, three-per-type chronological Home history, series-overview aggregation, episode-start history and cancellable missing-poster resolution. Live logos moved left; reviewed Home snapshots updated. Architecture and focused tests pass; analysis clean. Full suite: 1209 pass, the same four pre-existing Live/Details visual-baseline failures remain; not marked DONE while that baseline is red. Native-device validation remains pending. |
 | WP-recent-query-planning | Bound Recent-series query work | Catalog | None | S | IMPLEMENTED: History-first joins and the existing partial episode index reduce Recent-series from over 45 seconds to 3 ms on the 269,454-item catalog, verified read-only. Scaled sparse-history regression and 28 focused tests pass; analysis clean. Full suite: 1210 pass, the same four pre-existing Live/Details visual-baseline failures remain; not marked DONE while that baseline is red. Rebuilt native-app validation remains pending. |
 | WP-bubo-branding | Brand Bubo and distinguish browsing surfaces | UI | None | M | DONE (2026-12-18): Bubo display names, supplied owl header, centered/responsive desktop menu, saved Midnight/Twilight/Graphite themes and separated browsing surfaces. Analysis clean; all 1222 tests pass with reviewed rebrand snapshots. Windows ARM64 release builds; debug ANGLE dependency error and native-device verification remain separate (see validation above). |
+| WP-bubo-startup-loader | Hide transient Home states during startup | UI | WP-bubo-branding | S | DONE (2026-12-20): Owl-only startup gate waits for initialization and initial Home queries; safe failure/retry and true first-run setup preserved. Four focused widget regressions pass; analysis clean, all 1240 tests pass and Android APK builds. Physical phone validation awaits connection. |
 | WP-home-compact-three-cards | Fit three Home cards on compact touch layouts | UI | WP-bubo-branding | S | DONE (2026-12-19): Three across compact touch Recent, Live, Movies and Series; preserves wider/pointer/remote layouts and list preference. Focused geometry, large-text and interaction tests pass; analysis clean, all 1232 tests pass and Samsung in-place update verified. |
 | WP-home-section-shortcuts | Add Home catalog and favourites links | UI | WP-home-compact-three-cards | S | DONE (2026-12-19): Titles share See all navigation; per-section Favourites reuses paged, remembered selection. Touch/pointer/remote and large-text tests pass, five Home snapshots reviewed; analysis clean, all 1236 tests pass and Android APK builds. Physical phone update awaits reconnection. |
 | WP-bubo-compact-brand | Show the owl before the compact app title | UI | WP-bubo-branding | S | DONE (2026-12-18): Decorative owl precedes the compact brand title; narrow/large-text layouts and Settings/Back pass. Reviewed compact Home snapshot and actual phone header. Analysis clean; all 1225 tests pass. |
