@@ -210,6 +210,19 @@ No ARM64 JDK is required: the JNI plugin is an Android path-provider dependency
 and is disabled for Windows ARM64. Native ARM64 playback still needs testing
 with representative streams.
 
+For Windows desktop development with hot reload, run:
+
+```powershell
+flutter run -d windows --debug --no-pub
+```
+
+Press `r` in the Flutter terminal to hot reload, `R` to hot restart, or `q` to
+quit. VS Code also provides the **Run Windows (Debug / Hot Reload)** task and
+the **iptv_flutter (Windows Debug)** launch configuration. Release/profile
+builds do not support hot reload. The ARM64 video-plugin target restores the
+legacy D3D9 enum expected by `media_kit_video` 2.0.1 but removed from the pinned
+ANGLE headers; this does not add D3D9 support or change D3D11-first selection.
+
 If x64 compilation reports an invalid Dart kernel format after switching
 architectures, the Flutter SDK may have stale x64 artifacts. Repair those
 artifacts once, then retry:

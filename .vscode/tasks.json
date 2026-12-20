@@ -118,6 +118,19 @@
       "problemMatcher": []
     },
     {
+      "label": "Run Windows (Debug / Hot Reload)",
+      "type": "shell",
+      "command": "flutter",
+      "args": ["run", "-d", "windows", "--debug", "--no-pub"],
+      "isBackground": true,
+      "presentation": {
+        "reveal": "always",
+        "panel": "dedicated",
+        "focus": true
+      },
+      "problemMatcher": []
+    },
+    {
       "label": "Build Windows (Release)",
       "type": "shell",
       "command": "powershell",

@@ -38,6 +38,24 @@ Known toolchain gotchas (from repo memory, keep in mind):
 
 ## 1. Work package status
 
+WP-windows-debug-hot-reload fixes the ARM64 ANGLE header compatibility error
+and validates native Windows desktop hot reload. Dependencies: none.
+Touches: Windows CMake target settings, VS Code run task and README.
+Preserve the pinned native libraries, D3D11-first playback selection, x64
+builds and installed data. Restore only the removed legacy enum required by
+the current video plugin; do not modify generated sources or the package cache.
+Verify the Windows ARM64 debug build, running app and successful hot reload,
+then run analysis and the full suite.
+
+Evidence (2026-12-20): the Windows ARM64 debug build passes and the native
+`bubo_iptv.exe` runs in the VS Code Flutter terminal with its video libraries
+registered. A temporary desktop header label was compiled and hot reloaded,
+verified in the live widget tree, then restored and reloaded without changing
+the process or main isolate. The app stays responsive and reports no runtime
+errors. Windows build-wrapper tests pass, analysis is clean and all 1258
+executed Flutter tests pass (two skipped). Representative stream playback
+is not established by this hot-reload check.
+
 WP-startup-refresh-progress shows startup and playlist-refresh progress beneath
 the owl while retaining the existing refresh-before-Home policy. Dependencies:
 WP-bubo-startup-loader (DONE). Touches: startup UI, playlist progress callback,
@@ -237,6 +255,9 @@ captures for all three themes. Windows ARM64 release builds through
 existing media_kit_video/ANGLE missing `EGL_PLATFORM_ANGLE_TYPE_D3D9_ANGLE`
 definition. No dependency or native-media workaround is added. Native
 appearance/input and other platform packages still require device validation.
+The Windows debug limitation is superseded by WP-windows-debug-hot-reload
+(2026-12-20); its target-scoped legacy enum compatibility preserves the pinned
+libraries and existing renderer selection.
 
 WP-recent-query-planning fixes the Recent-series startup regression on large
 catalogs. Dependencies: none (correctness repair). Touches:
@@ -871,6 +892,7 @@ rules, flutter analyze and flutter test; update completion evidence here.
 | WP-desktop-live-variants | Group desktop Live stream variants | Catalog | WP-desktop-navigation | S | IMPLEMENTED (2026-12-16): Desktop UI groups non-empty `tvg-id` variants over raw paged results, defaults to FHD > HD > SD, and offers a sorted stream menu. Blank IDs and touch/remote routes remain ungrouped; no schema migration or database collapsing. Focused query/UI and architecture tests pass; analysis is clean. Full suite: 1121 passed with the four known visual-baseline failures. Native-device validation remains separate. |
 | WP-desktop-live-workspace | Add desktop Live viewing workspace | Player | WP-live-channel-rows, WP-live-activation | M | IMPLEMENTED (2026-12-11): Live catalog retains its route with a groups dropdown, narrow channels and inline video/details. Final 139 focused tests pass; full suite reached 1110 passes with the four documented visual baseline failures. Analyzer has no errors/warnings and 72 SDK deprecation infos. Windows ARM64 release builds. Fullscreen retains the video surface; route exit and background stop Live. Native provider playback, EPG and phone changes remain separate. Navigation and group placement superseded by WP-desktop-navigation. |
 | WP-windows-arm64-build | Build Windows ARM64 and x64 | Tooling | None | M | VERIFIED (2026-12-07): Flutter 3.50.2 builds ARM64 and x64 releases on Windows ARM64, including a switch back to ARM64; wrapper selection and failure tests pass. Bundled executables and DLLs match their targets; ARM64 media DLLs load and libmpv initializes. Analysis reports 71 deprecation infos; full suite has 1100 passes and four existing visual failures. Representative native playback remains unverified. |
+| WP-windows-debug-hot-reload | Fix Windows ARM64 debug and verify hot reload | Tooling | None | S | DONE (2026-12-20): Target-scoped ANGLE enum compatibility; ARM64 debug build and same-process UI hot reload/restoration verified, no runtime errors. Build-wrapper tests pass; analysis clean and all 1258 executed tests pass (two skipped). |
 | WP-windows-build-sdk | Select compatible Windows build SDK | Tooling | None | XS | VERIFIED (2026-12-07): Direct .\tool\build-windows.ps1 selects cached Flutter 3.41.9 on this ARM64 host and builds build/windows/x64/runner/Release/iptv_flutter.exe. Script diagnostics clean; global PATH unchanged. CMake policy warnings remain nonfatal. Dart analysis and full tests were not rerun for this wrapper-only change; prior playback validation limitations remain. |
 | WP-playback-header-comparison | Compare working-player HTTP headers | Player | None | XS | IN PROGRESS (2026-12-07): Desktop/Android VLC-style User-Agent and no explicit Accept header match IPTV_PLAY; native-header regression passes. Flutter 3.50.2 full suite: 1100 pass, four visual golden failures; analysis reports 148 issues including vendored-controller errors. Cached 3.41.9 requires SDK-pinned lockfile updates and successfully builds the Windows x64 release via WP-windows-build-sdk. webOS custom headers remain unsupported. No app is connected for hot restart. Provider playback beyond 60 seconds and a causal trace are still required. |
 | WP-live-manual-reconnect | Reopen interrupted Live on Play | Player | WP-raw-end-session | S | IN PROGRESS (2026-11-30): Explicit Play after a session-accepted Live raw end starts a fresh generation-safe load; normal pause/resume and VOD behavior are unchanged. Analyzer clean; 115 focused session, webOS, controller and widget tests pass (2 diagnostic tests skipped), and 7 desktop adapter tests pass separately; full-suite runner crashed in native Dart/Flutter test processes. Debug IPK deployed; LG retry and underlying interruption cause remain unverified. Raw end remains unclassified and does not trigger automatic retries or progress completion. |

@@ -61,6 +61,13 @@ if(FLUTTER_TARGET_PLATFORM STREQUAL "windows-arm64")
 endif()
 include(flutter/generated_plugins.cmake)
 
+if(FLUTTER_TARGET_PLATFORM STREQUAL "windows-arm64")
+  # ANGLE 158 removed this legacy enum; media_kit_video 2.0.1 still tries it
+  # after D3D11 fails. Restore its original value, not D3D9 runtime support.
+  target_compile_definitions(media_kit_video_plugin PRIVATE
+    EGL_PLATFORM_ANGLE_TYPE_D3D9_ANGLE=0x3207)
+endif()
+
 
 # === Installation ===
 # Support files are copied into place next to the executable, so that it can
