@@ -44,10 +44,10 @@ void main() {
   });
 
   test(
-    'verification preserves URL, kind, options and produces a safe record',
+    'verification and saving trim outer URL whitespace and preserve URL contents',
     () async {
       controller.updateName(' My playlist ');
-      controller.updateUrl(_url);
+      controller.updateUrl(' \t$_url \r\n');
       final pending = controller.verify();
       expect(controller.checking, isTrue);
       expect(controller.canVerify, isFalse);
@@ -106,13 +106,13 @@ void main() {
     () async {
       controller.updateSourceKind(PlaylistSourceKind.xtream);
       controller.updateName('Account');
-      controller.updateServer('provider.example:8080/panel/');
+      controller.updateServer('  provider.example:8080/panel/  ');
       controller.updateUsername(' User ');
       controller.updatePassword(' Pass+&/% ');
       expect(controller.apiEnabled, isTrue);
       expect(controller.requiresConfirmation, isTrue);
       expect(controller.candidatePreview, 'provider.example');
-      expect(controller.server, 'provider.example:8080/panel/');
+      expect(controller.server, '  provider.example:8080/panel/  ');
       expect(() => controller.buildConfig(null), throwsStateError);
       await controller.verify();
       expect(verifier.requests, isEmpty);

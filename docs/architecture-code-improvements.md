@@ -38,6 +38,20 @@ Known toolchain gotchas (from repo memory, keep in mind):
 
 ## 1. Work package status
 
+WP-playlist-url-trimming trims leading/trailing whitespace from user-entered
+playlist URLs and Xtream server addresses before verification and saving.
+Dependencies: WP-playlist-connection-feedback (DONE). Touches: playlist editor
+controller, existing editor tests and README. Skills: dart-add-unit-test,
+dart-run-static-analysis. Reuse existing validation and pairing normalization;
+preserve URL contents, encoded query parameters and exact passwords. Verify
+normalized verifier/save inputs, editor import, analysis and the full suite.
+
+Evidence (2026-12-20): regressions fail before the fix and pass after trimming
+editor draft URLs/server addresses. Verification, saving and first import
+receive trimmed addresses; encoded query contents and exact passwords remain
+unchanged. All 79 focused tests and 1281 full-suite tests pass (two skipped);
+analysis is clean. Windows debug hot reload succeeds without runtime errors.
+
 WP-playlist-connection-feedback adds user-friendly EPG and refresh errors,
 a bounded background HTTP check of the active playlist at startup, and an
 immediate first import after adding a playlist. Dependencies: none. Touches:
@@ -49,6 +63,15 @@ playlist selection, suppress stale connection results, never reveal URLs or
 credentials, and never block Home on the connection check. Verify error/retry,
 new-playlist import/failure without duplication, startup/disposal races,
 remote controls, analysis and the full suite.
+
+Evidence (2026-12-20): safe EPG/refresh warnings and Retry/settings actions,
+cached-content fallback, immediate first import without duplicate saves, and
+nonblocking startup/stale/disposal checks pass. Analysis is clean; all 1281
+executed Flutter tests pass (two skipped). Windows ARM64 debug builds and hot
+reload succeeds without runtime errors. A subsequent cold launch loads the
+existing catalog, verifies the active account through the small Xtream API
+request and retrieves EPG without the earlier full-playlist probe timeout.
+Phone/webOS hardware and representative stream playback were not validated.
 
 WP-windows-debug-hot-reload fixes the ARM64 ANGLE header compatibility error
 and validates native Windows desktop hot reload. Dependencies: none.
@@ -905,7 +928,8 @@ rules, flutter analyze and flutter test; update completion evidence here.
 | WP-desktop-live-workspace | Add desktop Live viewing workspace | Player | WP-live-channel-rows, WP-live-activation | M | IMPLEMENTED (2026-12-11): Live catalog retains its route with a groups dropdown, narrow channels and inline video/details. Final 139 focused tests pass; full suite reached 1110 passes with the four documented visual baseline failures. Analyzer has no errors/warnings and 72 SDK deprecation infos. Windows ARM64 release builds. Fullscreen retains the video surface; route exit and background stop Live. Native provider playback, EPG and phone changes remain separate. Navigation and group placement superseded by WP-desktop-navigation. |
 | WP-windows-arm64-build | Build Windows ARM64 and x64 | Tooling | None | M | VERIFIED (2026-12-07): Flutter 3.50.2 builds ARM64 and x64 releases on Windows ARM64, including a switch back to ARM64; wrapper selection and failure tests pass. Bundled executables and DLLs match their targets; ARM64 media DLLs load and libmpv initializes. Analysis reports 71 deprecation infos; full suite has 1100 passes and four existing visual failures. Representative native playback remains unverified. |
 | WP-windows-debug-hot-reload | Fix Windows ARM64 debug and verify hot reload | Tooling | None | S | DONE (2026-12-20): Target-scoped ANGLE enum compatibility; ARM64 debug build and same-process UI hot reload/restoration verified, no runtime errors. Build-wrapper tests pass; analysis clean and all 1258 executed tests pass (two skipped). |
-| WP-playlist-connection-feedback | Report connection failures and import new playlists | Reliability | None | M | IN PROGRESS (2026-12-20): User approved a nonblocking startup HTTP check; EPG/refresh feedback and immediate first import under implementation. |
+| WP-playlist-connection-feedback | Report connection failures and import new playlists | Reliability | None | M | DONE (2026-12-20): Actionable EPG/refresh warnings, cached-content fallback, bounded nonblocking account/HEAD check and immediate first import without duplicate saves. Analysis clean; all 1281 executed tests pass (two skipped). Windows debug build, hot reload and cold-start account/EPG requests verified. |
+| WP-playlist-url-trimming | Trim user-entered URL whitespace | Reliability | WP-playlist-connection-feedback | XS | DONE (2026-12-20): Editor trims URL/server whitespace before verification/save; preserves URL contents and passwords. Regressions fail before the fix; 79 focused and all 1281 full-suite tests pass (two skipped), analysis clean, Windows hot reload verified. |
 | WP-windows-build-sdk | Select compatible Windows build SDK | Tooling | None | XS | VERIFIED (2026-12-07): Direct .\tool\build-windows.ps1 selects cached Flutter 3.41.9 on this ARM64 host and builds build/windows/x64/runner/Release/iptv_flutter.exe. Script diagnostics clean; global PATH unchanged. CMake policy warnings remain nonfatal. Dart analysis and full tests were not rerun for this wrapper-only change; prior playback validation limitations remain. |
 | WP-playback-header-comparison | Compare working-player HTTP headers | Player | None | XS | IN PROGRESS (2026-12-07): Desktop/Android VLC-style User-Agent and no explicit Accept header match IPTV_PLAY; native-header regression passes. Flutter 3.50.2 full suite: 1100 pass, four visual golden failures; analysis reports 148 issues including vendored-controller errors. Cached 3.41.9 requires SDK-pinned lockfile updates and successfully builds the Windows x64 release via WP-windows-build-sdk. webOS custom headers remain unsupported. No app is connected for hot restart. Provider playback beyond 60 seconds and a causal trace are still required. |
 | WP-live-manual-reconnect | Reopen interrupted Live on Play | Player | WP-raw-end-session | S | IN PROGRESS (2026-11-30): Explicit Play after a session-accepted Live raw end starts a fresh generation-safe load; normal pause/resume and VOD behavior are unchanged. Analyzer clean; 115 focused session, webOS, controller and widget tests pass (2 diagnostic tests skipped), and 7 desktop adapter tests pass separately; full-suite runner crashed in native Dart/Flutter test processes. Debug IPK deployed; LG retry and underlying interruption cause remain unverified. Raw end remains unclassified and does not trigger automatic retries or progress completion. |

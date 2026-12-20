@@ -223,6 +223,8 @@ builds do not support hot reload. The ARM64 video-plugin target restores the
 legacy D3D9 enum expected by `media_kit_video` 2.0.1 but removed from the pinned
 ANGLE headers; this does not add D3D9 support or change D3D11-first selection.
 
+Leading/trailing whitespace in entered playlist URLs and Xtream server addresses
+is trimmed before verification and saving; URL contents and passwords are preserved.
 New enabled playlists are downloaded immediately after saving, including
 through phone pairing. A failed first update keeps the saved playlist and
 shows a safe error; retry from Settings rather than adding it again. Adding

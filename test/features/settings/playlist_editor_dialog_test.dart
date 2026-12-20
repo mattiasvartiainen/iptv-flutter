@@ -37,17 +37,18 @@ const _verified = XtreamAuthResult(
 );
 
 void main() {
-  testWidgets('adding a playlist imports it before closing the editor', (
+  testWidgets('adding a playlist trims its URL and imports it before closing', (
     tester,
   ) async {
     final fixture = _Fixture();
     addTearDown(fixture.dispose);
     await fixture.open(tester);
     await _enter(tester, 'Name', 'New playlist');
-    await _enter(tester, 'Playlist URL', 'https://provider.test/list.m3u');
+    await _enter(tester, 'Playlist URL', '  https://provider.test/list.m3u  ');
     await _tap(tester, find.text('Save'));
     await tester.pumpAndSettle();
     expect(fixture.catalog.loads, 1);
+    expect(fixture.settings.saved.single.url, 'https://provider.test/list.m3u');
     expect(fixture.playlists.activePlaylistId, isNotNull);
     expect(find.byType(PlaylistEditorScreen), findsNothing);
   });

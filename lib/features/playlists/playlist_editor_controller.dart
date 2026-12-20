@@ -162,13 +162,13 @@ class PlaylistEditorController extends ChangeNotifier {
         PlaylistSourceKind.url => PlaylistSourceConfig.url(
           playlistId: playlistId,
           name: _name.trim(),
-          url: _url,
+          url: _url.trim(),
           enabled: _enabled,
         ),
         PlaylistSourceKind.xtream => PlaylistSourceConfig.xtream(
           playlistId: playlistId,
           name: _name.trim(),
-          server: _server,
+          server: _server.trim(),
           username: _username.trim(),
           password: _password,
           enabled: _enabled,
