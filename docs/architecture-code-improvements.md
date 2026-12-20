@@ -38,6 +38,22 @@ Known toolchain gotchas (from repo memory, keep in mind):
 
 ## 1. Work package status
 
+WP-android-play-identity applies the user-approved Android application ID and
+namespace `com.smulsoft.buboiptv`, keeping version `1.0.0+1`. Dependencies: none.
+Touches: Android app Gradle configuration, Kotlin activity package/path and
+README. Skill: dart-run-static-analysis. Keep SDK defaults, signing, other
+platform identities and existing installed data unchanged. Document that the
+new Android ID installs separately from the old test app. Verify an ARM64
+debug APK's compiled package/version/activity, analysis and the full suite.
+No Play Console, signing-key or release-track changes in this work package.
+
+Evidence (2026-12-20): ARM64 debug APK builds; Android build-tools inspection
+confirms package `com.smulsoft.buboiptv`, launcher
+`com.smulsoft.buboiptv.MainActivity`, version name `1.0.0` and version code `1`.
+Resolved compile/target SDK are 36 and minimum SDK is 24. Analysis is clean
+and all 1281 executed Flutter tests pass (two skipped). The APK was not
+installed or uploaded; release signing and Play availability remain unverified.
+
 WP-playlist-url-trimming trims leading/trailing whitespace from user-entered
 playlist URLs and Xtream server addresses before verification and saving.
 Dependencies: WP-playlist-connection-feedback (DONE). Touches: playlist editor
@@ -930,6 +946,7 @@ rules, flutter analyze and flutter test; update completion evidence here.
 | WP-windows-debug-hot-reload | Fix Windows ARM64 debug and verify hot reload | Tooling | None | S | DONE (2026-12-20): Target-scoped ANGLE enum compatibility; ARM64 debug build and same-process UI hot reload/restoration verified, no runtime errors. Build-wrapper tests pass; analysis clean and all 1258 executed tests pass (two skipped). |
 | WP-playlist-connection-feedback | Report connection failures and import new playlists | Reliability | None | M | DONE (2026-12-20): Actionable EPG/refresh warnings, cached-content fallback, bounded nonblocking account/HEAD check and immediate first import without duplicate saves. Analysis clean; all 1281 executed tests pass (two skipped). Windows debug build, hot reload and cold-start account/EPG requests verified. |
 | WP-playlist-url-trimming | Trim user-entered URL whitespace | Reliability | WP-playlist-connection-feedback | XS | DONE (2026-12-20): Editor trims URL/server whitespace before verification/save; preserves URL contents and passwords. Regressions fail before the fix; 79 focused and all 1281 full-suite tests pass (two skipped), analysis clean, Windows hot reload verified. |
+| WP-android-play-identity | Configure approved Android package identity | Tooling | None | XS | DONE (2026-12-20): com.smulsoft.buboiptv namespace/application ID and Kotlin activity aligned; ARM64 debug APK package/activity/version 1.0.0+1 verified. Compile/target SDK 36, min SDK 24; analysis clean and all 1281 executed tests pass (two skipped). Signing, installation and Play Console deferred. |
 | WP-windows-build-sdk | Select compatible Windows build SDK | Tooling | None | XS | VERIFIED (2026-12-07): Direct .\tool\build-windows.ps1 selects cached Flutter 3.41.9 on this ARM64 host and builds build/windows/x64/runner/Release/iptv_flutter.exe. Script diagnostics clean; global PATH unchanged. CMake policy warnings remain nonfatal. Dart analysis and full tests were not rerun for this wrapper-only change; prior playback validation limitations remain. |
 | WP-playback-header-comparison | Compare working-player HTTP headers | Player | None | XS | IN PROGRESS (2026-12-07): Desktop/Android VLC-style User-Agent and no explicit Accept header match IPTV_PLAY; native-header regression passes. Flutter 3.50.2 full suite: 1100 pass, four visual golden failures; analysis reports 148 issues including vendored-controller errors. Cached 3.41.9 requires SDK-pinned lockfile updates and successfully builds the Windows x64 release via WP-windows-build-sdk. webOS custom headers remain unsupported. No app is connected for hot restart. Provider playback beyond 60 seconds and a causal trace are still required. |
 | WP-live-manual-reconnect | Reopen interrupted Live on Play | Player | WP-raw-end-session | S | IN PROGRESS (2026-11-30): Explicit Play after a session-accepted Live raw end starts a fresh generation-safe load; normal pause/resume and VOD behavior are unchanged. Analyzer clean; 115 focused session, webOS, controller and widget tests pass (2 diagnostic tests skipped), and 7 desktop adapter tests pass separately; full-suite runner crashed in native Dart/Flutter test processes. Debug IPK deployed; LG retry and underlying interruption cause remain unverified. Raw end remains unclassified and does not trigger automatic retries or progress completion. |

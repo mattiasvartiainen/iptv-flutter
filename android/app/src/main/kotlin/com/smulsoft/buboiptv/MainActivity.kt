@@ -1,4 +1,4 @@
-package com.example.iptv_flutter
+package com.smulsoft.buboiptv
 
 import io.flutter.embedding.android.FlutterActivity
 

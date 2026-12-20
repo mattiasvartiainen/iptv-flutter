@@ -27,9 +27,16 @@ including Favourites and other built-in collections.
 
 The display name is Bubo IPTV Player. Native executables are named
 `bubo_iptv.exe` on Windows and `bubo_iptv` on Linux and webOS. Internal package
-IDs and storage locations remain unchanged so existing playlists and settings
-survive. Android retains Flutter's standard APK/AAB filenames; webOS retains
-its app-ID-based IPK filename.
+IDs and storage locations on Windows, Linux and webOS remain unchanged so
+existing playlists and settings survive. Android retains Flutter's standard
+APK/AAB filenames; webOS retains its app-ID-based IPK filename.
+
+Android application ID and namespace are `com.smulsoft.buboiptv`, with version
+`1.0.0+1`. This replaces the development ID `com.example.iptv_flutter` and
+installs as a separate Android app; old test installations' playlists/settings
+do not automatically transfer. Release signing still uses the debug key and
+must be configured before uploading an AAB to Google Play.
+
 The bundled owl is cropped from the supplied
 [original artwork](images/1000021379.jpg); that source image is unchanged.
 Windows embeds the same owl in its executable and native window icons, with
