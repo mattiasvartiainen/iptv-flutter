@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import '../app/navigation/app_route.dart';
 import '../app/navigation/navigation_controller.dart';
 import '../models/content_item.dart';
@@ -52,6 +54,15 @@ class AppController {
   void openSeries() {
     navigationController.resetToHomeAndPush(const SeriesRoute());
     catalogView.showSeries(selectFirstGroup: true);
+  }
+
+  void openFavorites(CatalogGroupKind kind) {
+    navigationController.resetToHomeAndPush(switch (kind) {
+      CatalogGroupKind.live => const CatalogRoute(CatalogItemKind.live),
+      CatalogGroupKind.movie => const CatalogRoute(CatalogItemKind.movie),
+      CatalogGroupKind.series => const SeriesRoute(),
+    });
+    unawaited(catalogView.selectFavorites(kind: kind));
   }
 
   void openSearch() {

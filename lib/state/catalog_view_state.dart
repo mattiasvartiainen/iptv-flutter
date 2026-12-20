@@ -861,11 +861,15 @@ class CatalogViewState extends ChangeNotifier {
     await _groupSaveTail;
   }
 
-  Future<void> selectFavorites() async {
-    final kind = browseGroupKind;
-    if (kind == null) return;
-    _rememberGroup(kind, 'favorites');
-    if (kind == CatalogGroupKind.series) {
+  Future<void> selectFavorites({CatalogGroupKind? kind}) async {
+    final selectedKind = kind ?? browseGroupKind;
+    if (selectedKind == null) return;
+    if (browseGroupKind != selectedKind) {
+      browseGroupKind = selectedKind;
+      browseGroups = const [];
+    }
+    _rememberGroup(selectedKind, 'favorites');
+    if (selectedKind == CatalogGroupKind.series) {
       series.clear();
     } else {
       items.clear();
@@ -877,7 +881,7 @@ class CatalogViewState extends ChangeNotifier {
     recentGroupSelected = false;
     selectedGroupId = null;
     _notify();
-    switch (kind) {
+    switch (selectedKind) {
       case CatalogGroupKind.live:
         await showItems(CatalogItemKind.live);
       case CatalogGroupKind.movie:

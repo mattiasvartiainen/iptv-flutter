@@ -81,7 +81,12 @@ void main() {
         (tester.getRect(home).left + tester.getRect(settings).right) / 2,
         closeTo(720, 1),
       );
-      await tester.tap(find.widgetWithText(TextButton, 'Movies'));
+      await tester.tap(
+        find.descendant(
+          of: find.byKey(const ValueKey('desktop-top-menu')),
+          matching: find.widgetWithText(TextButton, 'Movies'),
+        ),
+      );
       await tester.pumpAndSettle();
       final view = harness.controllers.app.catalogView;
       final ids = view.items.items.map((item) => item.id).toList();
@@ -157,7 +162,13 @@ void main() {
         'Search',
         'Settings',
       ]) {
-        expect(find.widgetWithText(TextButton, label), findsOneWidget);
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('desktop-top-menu')),
+            matching: find.widgetWithText(TextButton, label),
+          ),
+          findsOneWidget,
+        );
       }
       expect(find.byType(NavigationRail), findsNothing);
       Focus.of(tester.element(find.text('Live'))).requestFocus();

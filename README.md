@@ -17,6 +17,8 @@ On phones, the Home header places the owl to the left of **Bubo IPTV Player**.
 Page-specific titles and Back controls remain unchanged.
 Compact touch layouts fit three Home preview cards across; desktop and TV
 layouts retain their existing sizing.
+Home section titles and **See all** open their catalogs; **Favourites** opens
+the corresponding saved favorites.
 
 The display name is Bubo IPTV Player. Native executables are named
 `bubo_iptv.exe` on Windows and `bubo_iptv` on Linux and webOS. Internal package

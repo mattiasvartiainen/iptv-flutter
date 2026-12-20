@@ -92,6 +92,8 @@ class HomeScreen extends StatelessWidget {
                         group: c.catalogView.homeLiveGroup?.title,
                         actionLabel: 'See all',
                         onAction: c.openLiveTv,
+                        onFavorites: () =>
+                            c.openFavorites(CatalogGroupKind.live),
                       ),
                       _ContentStrip(
                         items: c.catalogView.homeLive,
@@ -110,6 +112,8 @@ class HomeScreen extends StatelessWidget {
                         group: c.catalogView.homeMoviesGroup?.title,
                         actionLabel: 'See all',
                         onAction: c.openMovies,
+                        onFavorites: () =>
+                            c.openFavorites(CatalogGroupKind.movie),
                       ),
                       _ContentStrip(
                         items: c.catalogView.homeMovies,
@@ -128,6 +132,8 @@ class HomeScreen extends StatelessWidget {
                         group: c.catalogView.homeSeriesGroup?.title,
                         actionLabel: 'See all',
                         onAction: c.openSeries,
+                        onFavorites: () =>
+                            c.openFavorites(CatalogGroupKind.series),
                       ),
                       _SeriesStrip(
                         series: c.catalogView.homeSeries,
@@ -160,36 +166,94 @@ class _SectionHeader extends StatelessWidget {
     this.group,
     this.actionLabel = 'See all',
     this.onAction,
+    this.onFavorites,
   });
 
   final String title;
   final String? group;
   final String actionLabel;
   final VoidCallback? onAction;
+  final VoidCallback? onFavorites;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    return Row(
+    final titleStyle = theme.textTheme.headlineSmall?.copyWith(
+      fontWeight: FontWeight.w700,
+    );
+    final heading = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                title,
-                style: theme.textTheme.headlineSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-              if (group case final group?)
-                Text(group, maxLines: 1, overflow: TextOverflow.ellipsis),
-            ],
+        if (onAction == null)
+          Text(title, style: titleStyle)
+        else
+          TextButton(
+            key: ValueKey('home-title-$title'),
+            onPressed: onAction,
+            style: TextButton.styleFrom(
+              padding: EdgeInsets.zero,
+              alignment: Alignment.centerLeft,
+              foregroundColor: theme.colorScheme.onSurface,
+            ),
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: titleStyle,
+            ),
+          ),
+        if (group case final group?)
+          Text(group, maxLines: 1, overflow: TextOverflow.ellipsis),
+      ],
+    );
+    if (onAction == null) return heading;
+    final actions = Wrap(
+      children: [
+        if (onFavorites != null)
+          TextButton(
+            key: ValueKey('home-favourites-$title'),
+            onPressed: onFavorites,
+            style: TextButton.styleFrom(
+              padding: const EdgeInsets.symmetric(horizontal: 8),
+            ),
+            child: Text(
+              'Favourites',
+              semanticsLabel: '$title Favourites',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        TextButton(
+          key: ValueKey('home-see-all-$title'),
+          onPressed: onAction,
+          style: TextButton.styleFrom(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+          ),
+          child: Text(
+            actionLabel,
+            semanticsLabel: '$title $actionLabel',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ),
-        if (onAction != null)
-          TextButton(onPressed: onAction, child: Text(actionLabel)),
       ],
+    );
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth <
+            MediaQuery.textScalerOf(context).scale(500)) {
+          return Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [heading, actions],
+          );
+        }
+        return Row(
+          children: [
+            Expanded(child: heading),
+            actions,
+          ],
+        );
+      },
     );
   }
 }

@@ -573,22 +573,24 @@ void main() {
       await tester.pumpAndSettle();
       await tester.sendKeyEvent(LogicalKeyboardKey.enter);
       await tester.pumpAndSettle();
-      repository.streams.single.add(
-        SeriesMetadataResult(
-          metadata: ContentMetadata(
-            fields: {
-              ContentMetadataField.plot: List.filled(
-                100,
-                'A long show description.',
-              ).join(' '),
-              ContentMetadataField.cast: List.filled(
-                100,
-                'A cast member',
-              ).join(', '),
-            },
-          ),
-        ),
-      );
+      repository
+          .streams[repository.tokens.indexWhere((token) => !token.isCancelled)]
+          .add(
+            SeriesMetadataResult(
+              metadata: ContentMetadata(
+                fields: {
+                  ContentMetadataField.plot: List.filled(
+                    100,
+                    'A long show description.',
+                  ).join(' '),
+                  ContentMetadataField.cast: List.filled(
+                    100,
+                    'A cast member',
+                  ).join(', '),
+                },
+              ),
+            ),
+          );
       await tester.pumpAndSettle();
       expect(Focus.of(tester.element(find.text('Season 1'))).hasFocus, isTrue);
       expect(tester.getRect(find.text('Season 1')).bottom, lessThan(800));

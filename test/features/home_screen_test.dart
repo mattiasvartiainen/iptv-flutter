@@ -67,6 +67,129 @@ const _channels = [
 ];
 
 void main() {
+  for (final (label, size, input) in [
+    ('phone', const Size(360, 5000), PrimaryInput.touch),
+    ('desktop', const Size(1440, 5000), PrimaryInput.pointer),
+  ]) {
+    testWidgets('Home section links open the right catalog on $label', (
+      tester,
+    ) async {
+      final items = const M3uParser().parse(firstGroupsPlaylistText);
+      final service = InMemoryCatalogQueryService(
+        _playlist,
+        items,
+        favoriteItemIds: {
+          for (final item in items)
+            if (['A channel', 'A movie', 'A Show S01 E01'].contains(item.title))
+              item.id,
+        },
+      );
+      final harness = await pumpIptvApp(
+        tester,
+        size: size,
+        catalogQueryService: service,
+        capabilities: PlatformCapabilities(
+          primaryInput: input,
+          hasHardwareBack: input != PrimaryInput.pointer,
+          supportsHover: input == PrimaryInput.pointer,
+        ),
+      );
+      final app = harness.controllers.app;
+      final view = app.catalogView;
+      for (final (title, kind, expected) in [
+        ('Live TV', CatalogGroupKind.live, 'A channel'),
+        ('Movies', CatalogGroupKind.movie, 'A movie'),
+        ('Series', CatalogGroupKind.series, 'A Show'),
+      ]) {
+        await tester.tap(find.byKey(ValueKey('home-title-$title')));
+        await tester.pumpAndSettle();
+        expect(view.browseGroupKind, kind);
+        expect(view.favoriteGroupSelected, isFalse);
+        expect(
+          app.navigationController.currentRoute,
+          kind == CatalogGroupKind.series
+              ? isA<SeriesRoute>()
+              : isA<CatalogRoute>(),
+        );
+        app.goBack();
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(ValueKey('home-favourites-$title')));
+        await tester.pumpAndSettle();
+        expect(view.browseGroupKind, kind);
+        expect(view.favoriteGroupSelected, isTrue);
+        expect(
+          kind == CatalogGroupKind.series
+              ? view.series.items.map((item) => item.title)
+              : view.items.items.map((item) => item.title),
+          [expected],
+        );
+        app.goBack();
+        await tester.pumpAndSettle();
+
+        await tester.tap(find.byKey(ValueKey('home-see-all-$title')));
+        await tester.pumpAndSettle();
+        expect(view.browseGroupKind, kind);
+        expect(view.favoriteGroupSelected, isTrue);
+        app.goBack();
+        await tester.pumpAndSettle();
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
+
+  testWidgets('Home section shortcuts support remote focus, OK and Back', (
+    tester,
+  ) async {
+    final harness = await pumpIptvApp(
+      tester,
+      size: const Size(1280, 1400),
+      capabilities: const PlatformCapabilities(
+        primaryInput: PrimaryInput.remote,
+        hasHardwareBack: true,
+        supportsHover: false,
+        remoteUiScale: 1.35,
+      ),
+    );
+    final title = find.descendant(
+      of: find.byKey(const ValueKey('home-title-Live TV')),
+      matching: find.text('Live TV'),
+    );
+    final favorites = find.descendant(
+      of: find.byKey(const ValueKey('home-favourites-Live TV')),
+      matching: find.text('Favourites'),
+    );
+    Focus.of(tester.element(title)).requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
+    await tester.pumpAndSettle();
+    expect(Focus.of(tester.element(favorites)).hasFocus, isTrue);
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+    expect(harness.controllers.app.catalogView.favoriteGroupSelected, isTrue);
+    expect(find.text('No favourites in this section yet.'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(
+      harness.controllers.app.navigationController.currentRoute,
+      isA<HomeRoute>(),
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('Home shortcuts fit narrow screens with large text', (
+    tester,
+  ) async {
+    await pumpIptvApp(tester, size: const Size(320, 800), textScale: 2);
+    expect(find.byKey(const ValueKey('home-title-Live TV')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('home-favourites-Live TV')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('home-see-all-Live TV')), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
+
   for (final (width, scale, input) in [
     (320.0, 1.0, PrimaryInput.touch),
     (390.0, 1.0, PrimaryInput.touch),

@@ -38,6 +38,26 @@ Known toolchain gotchas (from repo memory, keep in mind):
 
 ## 1. Work package status
 
+WP-home-section-shortcuts makes the Live TV, Movies and Series Home titles
+open their existing catalog pages and adds a Favourites shortcut beside See all
+for each section. Dependencies: WP-home-compact-three-cards (DONE). Touches:
+Home section headers, app navigation/controller, catalog group selection,
+existing Home tests, directly affected visual baselines and documentation.
+Skills: flutter-build-responsive-layout, dart-add-unit-test,
+dart-run-static-analysis. Reuse paged Favourites and remembered selections,
+preserve See all and Back, support touch, pointer and remote focus, and avoid
+overflow at compact widths or large text. Verify all kinds and empty favourites,
+keyboard/remote activation and Back, affected visual baselines, analysis and
+the full suite.
+
+Evidence (2026-12-19): phone and desktop widget tests exercise all three
+title/Favourites/See all journeys, paged favorite results and remembered
+selection. Remote arrow/OK/Back and empty favorites pass; compact large-text
+headers wrap without overflow. Reviewed the five affected Home snapshots.
+Analysis is clean; all 1236 tests pass and the debug ARM64 APK builds.
+The previously connected phone disconnected during validation, so this
+follow-up APK has not yet been installed or checked on the physical phone.
+
 WP-home-compact-three-cards fits three Home preview cards across compact
 touch layouts, including Recent, Live TV, Movies and Series. Dependencies:
 WP-bubo-branding (DONE). Touches: Home strips, compact Live preview tile
@@ -817,6 +837,7 @@ rules, flutter analyze and flutter test; update completion evidence here.
 | WP-recent-query-planning | Bound Recent-series query work | Catalog | None | S | IMPLEMENTED: History-first joins and the existing partial episode index reduce Recent-series from over 45 seconds to 3 ms on the 269,454-item catalog, verified read-only. Scaled sparse-history regression and 28 focused tests pass; analysis clean. Full suite: 1210 pass, the same four pre-existing Live/Details visual-baseline failures remain; not marked DONE while that baseline is red. Rebuilt native-app validation remains pending. |
 | WP-bubo-branding | Brand Bubo and distinguish browsing surfaces | UI | None | M | DONE (2026-12-18): Bubo display names, supplied owl header, centered/responsive desktop menu, saved Midnight/Twilight/Graphite themes and separated browsing surfaces. Analysis clean; all 1222 tests pass with reviewed rebrand snapshots. Windows ARM64 release builds; debug ANGLE dependency error and native-device verification remain separate (see validation above). |
 | WP-home-compact-three-cards | Fit three Home cards on compact touch layouts | UI | WP-bubo-branding | S | DONE (2026-12-19): Three across compact touch Recent, Live, Movies and Series; preserves wider/pointer/remote layouts and list preference. Focused geometry, large-text and interaction tests pass; analysis clean, all 1232 tests pass and Samsung in-place update verified. |
+| WP-home-section-shortcuts | Add Home catalog and favourites links | UI | WP-home-compact-three-cards | S | DONE (2026-12-19): Titles share See all navigation; per-section Favourites reuses paged, remembered selection. Touch/pointer/remote and large-text tests pass, five Home snapshots reviewed; analysis clean, all 1236 tests pass and Android APK builds. Physical phone update awaits reconnection. |
 | WP-bubo-compact-brand | Show the owl before the compact app title | UI | WP-bubo-branding | S | DONE (2026-12-18): Decorative owl precedes the compact brand title; narrow/large-text layouts and Settings/Back pass. Reviewed compact Home snapshot and actual phone header. Analysis clean; all 1225 tests pass. |
 | WP-bubo-android-icon | Use the Bubo owl as the Android launcher icon | Build | WP-bubo-branding | S | DONE (2026-12-18): Five legacy densities and mask-safe adaptive owl packaged and installed in place. Verified compiled resource references and actual Android app icon; user data preserved. Shares clean analysis and all 1225 tests with the compact-header follow-up. |
 | WP-bubo-ambient-background | Refine near-black Bubo backgrounds | UI | WP-bubo-branding | S | DONE (2026-12-18): Almost-black neutral canvas, darker layered panels and static accent/complementary gradients in browsing/header only. Luminance and contrast checks pass; 57 focused tests and all 1222 suite tests pass; analysis clean. Reviewed all 23 affected snapshots. Native rebuild/device review remains pending. |
