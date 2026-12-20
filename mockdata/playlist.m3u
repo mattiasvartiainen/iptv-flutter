@@ -1,0 +1,169 @@
+#EXTM3U
+#EXTINF:-1 tvg-id="live-01" tvg-name="Demo News 24" tvg-logo="http://127.0.0.1:8766/images/live-01.png?v=2f69806d7781" group-title="Demo News",Demo News 24
+http://127.0.0.1:8766/live/channel.m3u8?demo=live-01
+#EXTINF:-1 tvg-id="live-02" tvg-name="Demo World News" tvg-logo="http://127.0.0.1:8766/images/live-02.png?v=68780ae71449" group-title="Demo News",Demo World News
+http://127.0.0.1:8766/live/channel.m3u8?demo=live-02
+#EXTINF:-1 tvg-id="live-03" tvg-name="Demo City News" tvg-logo="http://127.0.0.1:8766/images/live-03.png?v=846d51fe7283" group-title="Demo News",Demo City News
+http://127.0.0.1:8766/live/channel.m3u8?demo=live-03
+#EXTINF:-1 tvg-id="live-04" tvg-name="Demo Evening News" tvg-logo="http://127.0.0.1:8766/images/live-04.png?v=cdefe3230c7d" group-title="Demo News",Demo Evening News
+http://127.0.0.1:8766/live/channel.m3u8?demo=live-04
+#EXTINF:-1 tvg-id="live-05" tvg-name="Demo Wild Horizons" tvg-logo="http://127.0.0.1:8766/images/live-05.png?v=ec1a808fe7b1" group-title="Demo Discovery",Demo Wild Horizons
+http://127.0.0.1:8766/live/channel.m3u8?demo=live-05
+#EXTINF:-1 tvg-id="live-06" tvg-name="Demo Ocean Life" tvg-logo="http://127.0.0.1:8766/images/live-06.png?v=fa2d58315f6e" group-title="Demo Discovery",Demo Ocean Life
+http://127.0.0.1:8766/live/channel.m3u8?demo=live-06
+#EXTINF:-1 tvg-id="live-07" tvg-name="Demo Mountain Trails" tvg-logo="http://127.0.0.1:8766/images/live-07.png?v=36e7d16aa1e6" group-title="Demo Discovery",Demo Mountain Trails
+http://127.0.0.1:8766/live/channel.m3u8?demo=live-07
+#EXTINF:-1 tvg-id="live-08" tvg-name="Demo Starwatch" tvg-logo="http://127.0.0.1:8766/images/live-08.png?v=2c7203897412" group-title="Demo Discovery",Demo Starwatch
+http://127.0.0.1:8766/live/channel.m3u8?demo=live-08
+#EXTINF:-1 tvg-id="live-09" tvg-name="Demo Arena" tvg-logo="http://127.0.0.1:8766/images/live-09.png?v=bfec9b998d94" group-title="Demo Sports",Demo Arena
+http://127.0.0.1:8766/live/channel.m3u8?demo=live-09
+#EXTINF:-1 tvg-id="live-10" tvg-name="Demo Matchday" tvg-logo="http://127.0.0.1:8766/images/live-10.png?v=431d76c3e5ee" group-title="Demo Sports",Demo Matchday
+http://127.0.0.1:8766/live/channel.m3u8?demo=live-10
+#EXTINF:-1 tvg-id="live-11" tvg-name="Demo Victory" tvg-logo="http://127.0.0.1:8766/images/live-11.png?v=03b2be4f533d" group-title="Demo Sports",Demo Victory
+http://127.0.0.1:8766/live/channel.m3u8?demo=live-11
+#EXTINF:-1 tvg-id="live-12" tvg-name="Demo Courtside" tvg-logo="http://127.0.0.1:8766/images/live-12.png?v=5b10968e985a" group-title="Demo Sports",Demo Courtside
+http://127.0.0.1:8766/live/channel.m3u8?demo=live-12
+#EXTINF:-1 tvg-id="movie-01" tvg-name="Beyond the Copper Sky" tvg-logo="http://127.0.0.1:8766/images/movie-01.png?v=e3d841e3a31e" group-title="Demo Adventure Movies",Beyond the Copper Sky
+http://127.0.0.1:8766/movie/movie.mp4?demo=movie-01
+#EXTINF:-1 tvg-id="movie-02" tvg-name="Summit of the Blue Dawn" tvg-logo="http://127.0.0.1:8766/images/movie-02.png?v=c0191a1b2e0e" group-title="Demo Adventure Movies",Summit of the Blue Dawn
+http://127.0.0.1:8766/movie/movie.mp4?demo=movie-02
+#EXTINF:-1 tvg-id="movie-03" tvg-name="The Forgotten Compass" tvg-logo="http://127.0.0.1:8766/images/movie-03.png?v=000e8f69b5ee" group-title="Demo Adventure Movies",The Forgotten Compass
+http://127.0.0.1:8766/movie/movie.mp4?demo=movie-03
+#EXTINF:-1 tvg-id="movie-04" tvg-name="Across the Alpine Sky" tvg-logo="http://127.0.0.1:8766/images/movie-04.png?v=ec3aceeffdac" group-title="Demo Adventure Movies",Across the Alpine Sky
+http://127.0.0.1:8766/movie/movie.mp4?demo=movie-04
+#EXTINF:-1 tvg-id="movie-05" tvg-name="The Northern Passage" tvg-logo="http://127.0.0.1:8766/images/movie-05.png?v=f2afe4821361" group-title="Demo Adventure Movies",The Northern Passage
+http://127.0.0.1:8766/movie/movie.mp4?demo=movie-05
+#EXTINF:-1 tvg-id="movie-06" tvg-name="A Map of Distant Stars" tvg-logo="http://127.0.0.1:8766/images/movie-06.png?v=113826248d55" group-title="Demo Adventure Movies",A Map of Distant Stars
+http://127.0.0.1:8766/movie/movie.mp4?demo=movie-06
+#EXTINF:-1 tvg-id="movie-07" tvg-name="Signals from the Rain" tvg-logo="http://127.0.0.1:8766/images/movie-07.png?v=83fbb8d22fec" group-title="Demo Mystery Movies",Signals from the Rain
+http://127.0.0.1:8766/movie/movie.mp4?demo=movie-07
+#EXTINF:-1 tvg-id="movie-08" tvg-name="The Glass Observatory" tvg-logo="http://127.0.0.1:8766/images/movie-08.png?v=449929c99338" group-title="Demo Mystery Movies",The Glass Observatory
+http://127.0.0.1:8766/movie/movie.mp4?demo=movie-08
+#EXTINF:-1 tvg-id="movie-09" tvg-name="Secrets of Hollow Pines" tvg-logo="http://127.0.0.1:8766/images/movie-09.png?v=ae4969f23cb8" group-title="Demo Mystery Movies",Secrets of Hollow Pines
+http://127.0.0.1:8766/movie/movie.mp4?demo=movie-09
+#EXTINF:-1 tvg-id="movie-10" tvg-name="The Midnight Archive" tvg-logo="http://127.0.0.1:8766/images/movie-10.png?v=1360d702f92b" group-title="Demo Mystery Movies",The Midnight Archive
+http://127.0.0.1:8766/movie/movie.mp4?demo=movie-10
+#EXTINF:-1 tvg-id="movie-11" tvg-name="When the Forest Listens" tvg-logo="http://127.0.0.1:8766/images/movie-11.png?v=bd4c1ad38184" group-title="Demo Mystery Movies",When the Forest Listens
+http://127.0.0.1:8766/movie/movie.mp4?demo=movie-11
+#EXTINF:-1 tvg-id="movie-12" tvg-name="The Last Lantern" tvg-logo="http://127.0.0.1:8766/images/movie-12.png?v=dde4ca516732" group-title="Demo Mystery Movies",The Last Lantern
+http://127.0.0.1:8766/movie/movie.mp4?demo=movie-12
+#EXTINF:-1 tvg-id="movie-13" tvg-name="Letters from Juniper Bay" tvg-logo="http://127.0.0.1:8766/images/movie-13.png?v=3f81071ab599" group-title="Demo Drama Movies",Letters from Juniper Bay
+http://127.0.0.1:8766/movie/movie.mp4?demo=movie-13
+#EXTINF:-1 tvg-id="movie-14" tvg-name="A Summer in Willow Lane" tvg-logo="http://127.0.0.1:8766/images/movie-14.png?v=e8f2ff111a6b" group-title="Demo Drama Movies",A Summer in Willow Lane
+http://127.0.0.1:8766/movie/movie.mp4?demo=movie-14
+#EXTINF:-1 tvg-id="movie-15" tvg-name="The Harbour Between Us" tvg-logo="http://127.0.0.1:8766/images/movie-15.png?v=5766aa657878" group-title="Demo Drama Movies",The Harbour Between Us
+http://127.0.0.1:8766/movie/movie.mp4?demo=movie-15
+#EXTINF:-1 tvg-id="movie-16" tvg-name="Three Days of Sunshine" tvg-logo="http://127.0.0.1:8766/images/movie-16.png?v=ecaa87359207" group-title="Demo Drama Movies",Three Days of Sunshine
+http://127.0.0.1:8766/movie/movie.mp4?demo=movie-16
+#EXTINF:-1 tvg-id="movie-17" tvg-name="The Quiet Atlas" tvg-logo="http://127.0.0.1:8766/images/movie-17.png?v=86ddd7298489" group-title="Demo Drama Movies",The Quiet Atlas
+http://127.0.0.1:8766/movie/movie.mp4?demo=movie-17
+#EXTINF:-1 tvg-id="movie-18" tvg-name="A Table for Tomorrow" tvg-logo="http://127.0.0.1:8766/images/movie-18.png?v=d80526d19ca5" group-title="Demo Drama Movies",A Table for Tomorrow
+http://127.0.0.1:8766/movie/movie.mp4?demo=movie-18
+#EXTINF:-1 tvg-id="series-01-s01e01" tvg-name="The Copper Horizon S01E01" tvg-logo="http://127.0.0.1:8766/images/series-01.png?v=c1dd23207052" group-title="Demo Adventure Series",The Copper Horizon S01E01
+http://127.0.0.1:8766/series/episode.mp4?demo=series-01-s01e01
+#EXTINF:-1 tvg-id="series-01-s01e02" tvg-name="The Copper Horizon S01E02" tvg-logo="http://127.0.0.1:8766/images/series-01.png?v=c1dd23207052" group-title="Demo Adventure Series",The Copper Horizon S01E02
+http://127.0.0.1:8766/series/episode.mp4?demo=series-01-s01e02
+#EXTINF:-1 tvg-id="series-01-s01e03" tvg-name="The Copper Horizon S01E03" tvg-logo="http://127.0.0.1:8766/images/series-01.png?v=c1dd23207052" group-title="Demo Adventure Series",The Copper Horizon S01E03
+http://127.0.0.1:8766/series/episode.mp4?demo=series-01-s01e03
+#EXTINF:-1 tvg-id="series-01-s02e01" tvg-name="The Copper Horizon S02E01" tvg-logo="http://127.0.0.1:8766/images/series-01.png?v=c1dd23207052" group-title="Demo Adventure Series",The Copper Horizon S02E01
+http://127.0.0.1:8766/series/episode.mp4?demo=series-01-s02e01
+#EXTINF:-1 tvg-id="series-01-s02e02" tvg-name="The Copper Horizon S02E02" tvg-logo="http://127.0.0.1:8766/images/series-01.png?v=c1dd23207052" group-title="Demo Adventure Series",The Copper Horizon S02E02
+http://127.0.0.1:8766/series/episode.mp4?demo=series-01-s02e02
+#EXTINF:-1 tvg-id="series-01-s02e03" tvg-name="The Copper Horizon S02E03" tvg-logo="http://127.0.0.1:8766/images/series-01.png?v=c1dd23207052" group-title="Demo Adventure Series",The Copper Horizon S02E03
+http://127.0.0.1:8766/series/episode.mp4?demo=series-01-s02e03
+#EXTINF:-1 tvg-id="series-02-s01e01" tvg-name="Trails of the North S01E01" tvg-logo="http://127.0.0.1:8766/images/series-02.png?v=87ed1c5da32f" group-title="Demo Adventure Series",Trails of the North S01E01
+http://127.0.0.1:8766/series/episode.mp4?demo=series-02-s01e01
+#EXTINF:-1 tvg-id="series-02-s01e02" tvg-name="Trails of the North S01E02" tvg-logo="http://127.0.0.1:8766/images/series-02.png?v=87ed1c5da32f" group-title="Demo Adventure Series",Trails of the North S01E02
+http://127.0.0.1:8766/series/episode.mp4?demo=series-02-s01e02
+#EXTINF:-1 tvg-id="series-02-s01e03" tvg-name="Trails of the North S01E03" tvg-logo="http://127.0.0.1:8766/images/series-02.png?v=87ed1c5da32f" group-title="Demo Adventure Series",Trails of the North S01E03
+http://127.0.0.1:8766/series/episode.mp4?demo=series-02-s01e03
+#EXTINF:-1 tvg-id="series-02-s02e01" tvg-name="Trails of the North S02E01" tvg-logo="http://127.0.0.1:8766/images/series-02.png?v=87ed1c5da32f" group-title="Demo Adventure Series",Trails of the North S02E01
+http://127.0.0.1:8766/series/episode.mp4?demo=series-02-s02e01
+#EXTINF:-1 tvg-id="series-02-s02e02" tvg-name="Trails of the North S02E02" tvg-logo="http://127.0.0.1:8766/images/series-02.png?v=87ed1c5da32f" group-title="Demo Adventure Series",Trails of the North S02E02
+http://127.0.0.1:8766/series/episode.mp4?demo=series-02-s02e02
+#EXTINF:-1 tvg-id="series-02-s02e03" tvg-name="Trails of the North S02E03" tvg-logo="http://127.0.0.1:8766/images/series-02.png?v=87ed1c5da32f" group-title="Demo Adventure Series",Trails of the North S02E03
+http://127.0.0.1:8766/series/episode.mp4?demo=series-02-s02e03
+#EXTINF:-1 tvg-id="series-03-s01e01" tvg-name="Beyond Meridian S01E01" tvg-logo="http://127.0.0.1:8766/images/series-03.png?v=887bd9e683ca" group-title="Demo Adventure Series",Beyond Meridian S01E01
+http://127.0.0.1:8766/series/episode.mp4?demo=series-03-s01e01
+#EXTINF:-1 tvg-id="series-03-s01e02" tvg-name="Beyond Meridian S01E02" tvg-logo="http://127.0.0.1:8766/images/series-03.png?v=887bd9e683ca" group-title="Demo Adventure Series",Beyond Meridian S01E02
+http://127.0.0.1:8766/series/episode.mp4?demo=series-03-s01e02
+#EXTINF:-1 tvg-id="series-03-s01e03" tvg-name="Beyond Meridian S01E03" tvg-logo="http://127.0.0.1:8766/images/series-03.png?v=887bd9e683ca" group-title="Demo Adventure Series",Beyond Meridian S01E03
+http://127.0.0.1:8766/series/episode.mp4?demo=series-03-s01e03
+#EXTINF:-1 tvg-id="series-03-s02e01" tvg-name="Beyond Meridian S02E01" tvg-logo="http://127.0.0.1:8766/images/series-03.png?v=887bd9e683ca" group-title="Demo Adventure Series",Beyond Meridian S02E01
+http://127.0.0.1:8766/series/episode.mp4?demo=series-03-s02e01
+#EXTINF:-1 tvg-id="series-03-s02e02" tvg-name="Beyond Meridian S02E02" tvg-logo="http://127.0.0.1:8766/images/series-03.png?v=887bd9e683ca" group-title="Demo Adventure Series",Beyond Meridian S02E02
+http://127.0.0.1:8766/series/episode.mp4?demo=series-03-s02e02
+#EXTINF:-1 tvg-id="series-03-s02e03" tvg-name="Beyond Meridian S02E03" tvg-logo="http://127.0.0.1:8766/images/series-03.png?v=887bd9e683ca" group-title="Demo Adventure Series",Beyond Meridian S02E03
+http://127.0.0.1:8766/series/episode.mp4?demo=series-03-s02e03
+#EXTINF:-1 tvg-id="series-04-s01e01" tvg-name="The Rain District S01E01" tvg-logo="http://127.0.0.1:8766/images/series-04.png?v=fb410fbda815" group-title="Demo Mystery Series",The Rain District S01E01
+http://127.0.0.1:8766/series/episode.mp4?demo=series-04-s01e01
+#EXTINF:-1 tvg-id="series-04-s01e02" tvg-name="The Rain District S01E02" tvg-logo="http://127.0.0.1:8766/images/series-04.png?v=fb410fbda815" group-title="Demo Mystery Series",The Rain District S01E02
+http://127.0.0.1:8766/series/episode.mp4?demo=series-04-s01e02
+#EXTINF:-1 tvg-id="series-04-s01e03" tvg-name="The Rain District S01E03" tvg-logo="http://127.0.0.1:8766/images/series-04.png?v=fb410fbda815" group-title="Demo Mystery Series",The Rain District S01E03
+http://127.0.0.1:8766/series/episode.mp4?demo=series-04-s01e03
+#EXTINF:-1 tvg-id="series-04-s02e01" tvg-name="The Rain District S02E01" tvg-logo="http://127.0.0.1:8766/images/series-04.png?v=fb410fbda815" group-title="Demo Mystery Series",The Rain District S02E01
+http://127.0.0.1:8766/series/episode.mp4?demo=series-04-s02e01
+#EXTINF:-1 tvg-id="series-04-s02e02" tvg-name="The Rain District S02E02" tvg-logo="http://127.0.0.1:8766/images/series-04.png?v=fb410fbda815" group-title="Demo Mystery Series",The Rain District S02E02
+http://127.0.0.1:8766/series/episode.mp4?demo=series-04-s02e02
+#EXTINF:-1 tvg-id="series-04-s02e03" tvg-name="The Rain District S02E03" tvg-logo="http://127.0.0.1:8766/images/series-04.png?v=fb410fbda815" group-title="Demo Mystery Series",The Rain District S02E03
+http://127.0.0.1:8766/series/episode.mp4?demo=series-04-s02e03
+#EXTINF:-1 tvg-id="series-05-s01e01" tvg-name="Hollow Pine Files S01E01" tvg-logo="http://127.0.0.1:8766/images/series-05.png?v=4987a61c5673" group-title="Demo Mystery Series",Hollow Pine Files S01E01
+http://127.0.0.1:8766/series/episode.mp4?demo=series-05-s01e01
+#EXTINF:-1 tvg-id="series-05-s01e02" tvg-name="Hollow Pine Files S01E02" tvg-logo="http://127.0.0.1:8766/images/series-05.png?v=4987a61c5673" group-title="Demo Mystery Series",Hollow Pine Files S01E02
+http://127.0.0.1:8766/series/episode.mp4?demo=series-05-s01e02
+#EXTINF:-1 tvg-id="series-05-s01e03" tvg-name="Hollow Pine Files S01E03" tvg-logo="http://127.0.0.1:8766/images/series-05.png?v=4987a61c5673" group-title="Demo Mystery Series",Hollow Pine Files S01E03
+http://127.0.0.1:8766/series/episode.mp4?demo=series-05-s01e03
+#EXTINF:-1 tvg-id="series-05-s02e01" tvg-name="Hollow Pine Files S02E01" tvg-logo="http://127.0.0.1:8766/images/series-05.png?v=4987a61c5673" group-title="Demo Mystery Series",Hollow Pine Files S02E01
+http://127.0.0.1:8766/series/episode.mp4?demo=series-05-s02e01
+#EXTINF:-1 tvg-id="series-05-s02e02" tvg-name="Hollow Pine Files S02E02" tvg-logo="http://127.0.0.1:8766/images/series-05.png?v=4987a61c5673" group-title="Demo Mystery Series",Hollow Pine Files S02E02
+http://127.0.0.1:8766/series/episode.mp4?demo=series-05-s02e02
+#EXTINF:-1 tvg-id="series-05-s02e03" tvg-name="Hollow Pine Files S02E03" tvg-logo="http://127.0.0.1:8766/images/series-05.png?v=4987a61c5673" group-title="Demo Mystery Series",Hollow Pine Files S02E03
+http://127.0.0.1:8766/series/episode.mp4?demo=series-05-s02e03
+#EXTINF:-1 tvg-id="series-06-s01e01" tvg-name="The Observatory Papers S01E01" tvg-logo="http://127.0.0.1:8766/images/series-06.png?v=9370efc5560f" group-title="Demo Mystery Series",The Observatory Papers S01E01
+http://127.0.0.1:8766/series/episode.mp4?demo=series-06-s01e01
+#EXTINF:-1 tvg-id="series-06-s01e02" tvg-name="The Observatory Papers S01E02" tvg-logo="http://127.0.0.1:8766/images/series-06.png?v=9370efc5560f" group-title="Demo Mystery Series",The Observatory Papers S01E02
+http://127.0.0.1:8766/series/episode.mp4?demo=series-06-s01e02
+#EXTINF:-1 tvg-id="series-06-s01e03" tvg-name="The Observatory Papers S01E03" tvg-logo="http://127.0.0.1:8766/images/series-06.png?v=9370efc5560f" group-title="Demo Mystery Series",The Observatory Papers S01E03
+http://127.0.0.1:8766/series/episode.mp4?demo=series-06-s01e03
+#EXTINF:-1 tvg-id="series-06-s02e01" tvg-name="The Observatory Papers S02E01" tvg-logo="http://127.0.0.1:8766/images/series-06.png?v=9370efc5560f" group-title="Demo Mystery Series",The Observatory Papers S02E01
+http://127.0.0.1:8766/series/episode.mp4?demo=series-06-s02e01
+#EXTINF:-1 tvg-id="series-06-s02e02" tvg-name="The Observatory Papers S02E02" tvg-logo="http://127.0.0.1:8766/images/series-06.png?v=9370efc5560f" group-title="Demo Mystery Series",The Observatory Papers S02E02
+http://127.0.0.1:8766/series/episode.mp4?demo=series-06-s02e02
+#EXTINF:-1 tvg-id="series-06-s02e03" tvg-name="The Observatory Papers S02E03" tvg-logo="http://127.0.0.1:8766/images/series-06.png?v=9370efc5560f" group-title="Demo Mystery Series",The Observatory Papers S02E03
+http://127.0.0.1:8766/series/episode.mp4?demo=series-06-s02e03
+#EXTINF:-1 tvg-id="series-07-s01e01" tvg-name="Life in Juniper Bay S01E01" tvg-logo="http://127.0.0.1:8766/images/series-07.png?v=3a0ce0ff9e52" group-title="Demo Drama Series",Life in Juniper Bay S01E01
+http://127.0.0.1:8766/series/episode.mp4?demo=series-07-s01e01
+#EXTINF:-1 tvg-id="series-07-s01e02" tvg-name="Life in Juniper Bay S01E02" tvg-logo="http://127.0.0.1:8766/images/series-07.png?v=3a0ce0ff9e52" group-title="Demo Drama Series",Life in Juniper Bay S01E02
+http://127.0.0.1:8766/series/episode.mp4?demo=series-07-s01e02
+#EXTINF:-1 tvg-id="series-07-s01e03" tvg-name="Life in Juniper Bay S01E03" tvg-logo="http://127.0.0.1:8766/images/series-07.png?v=3a0ce0ff9e52" group-title="Demo Drama Series",Life in Juniper Bay S01E03
+http://127.0.0.1:8766/series/episode.mp4?demo=series-07-s01e03
+#EXTINF:-1 tvg-id="series-07-s02e01" tvg-name="Life in Juniper Bay S02E01" tvg-logo="http://127.0.0.1:8766/images/series-07.png?v=3a0ce0ff9e52" group-title="Demo Drama Series",Life in Juniper Bay S02E01
+http://127.0.0.1:8766/series/episode.mp4?demo=series-07-s02e01
+#EXTINF:-1 tvg-id="series-07-s02e02" tvg-name="Life in Juniper Bay S02E02" tvg-logo="http://127.0.0.1:8766/images/series-07.png?v=3a0ce0ff9e52" group-title="Demo Drama Series",Life in Juniper Bay S02E02
+http://127.0.0.1:8766/series/episode.mp4?demo=series-07-s02e02
+#EXTINF:-1 tvg-id="series-07-s02e03" tvg-name="Life in Juniper Bay S02E03" tvg-logo="http://127.0.0.1:8766/images/series-07.png?v=3a0ce0ff9e52" group-title="Demo Drama Series",Life in Juniper Bay S02E03
+http://127.0.0.1:8766/series/episode.mp4?demo=series-07-s02e03
+#EXTINF:-1 tvg-id="series-08-s01e01" tvg-name="Willow Lane Stories S01E01" tvg-logo="http://127.0.0.1:8766/images/series-08.png?v=df9f0afc1945" group-title="Demo Drama Series",Willow Lane Stories S01E01
+http://127.0.0.1:8766/series/episode.mp4?demo=series-08-s01e01
+#EXTINF:-1 tvg-id="series-08-s01e02" tvg-name="Willow Lane Stories S01E02" tvg-logo="http://127.0.0.1:8766/images/series-08.png?v=df9f0afc1945" group-title="Demo Drama Series",Willow Lane Stories S01E02
+http://127.0.0.1:8766/series/episode.mp4?demo=series-08-s01e02
+#EXTINF:-1 tvg-id="series-08-s01e03" tvg-name="Willow Lane Stories S01E03" tvg-logo="http://127.0.0.1:8766/images/series-08.png?v=df9f0afc1945" group-title="Demo Drama Series",Willow Lane Stories S01E03
+http://127.0.0.1:8766/series/episode.mp4?demo=series-08-s01e03
+#EXTINF:-1 tvg-id="series-08-s02e01" tvg-name="Willow Lane Stories S02E01" tvg-logo="http://127.0.0.1:8766/images/series-08.png?v=df9f0afc1945" group-title="Demo Drama Series",Willow Lane Stories S02E01
+http://127.0.0.1:8766/series/episode.mp4?demo=series-08-s02e01
+#EXTINF:-1 tvg-id="series-08-s02e02" tvg-name="Willow Lane Stories S02E02" tvg-logo="http://127.0.0.1:8766/images/series-08.png?v=df9f0afc1945" group-title="Demo Drama Series",Willow Lane Stories S02E02
+http://127.0.0.1:8766/series/episode.mp4?demo=series-08-s02e02
+#EXTINF:-1 tvg-id="series-08-s02e03" tvg-name="Willow Lane Stories S02E03" tvg-logo="http://127.0.0.1:8766/images/series-08.png?v=df9f0afc1945" group-title="Demo Drama Series",Willow Lane Stories S02E03
+http://127.0.0.1:8766/series/episode.mp4?demo=series-08-s02e03
+#EXTINF:-1 tvg-id="series-09-s01e01" tvg-name="The Harbour Letters S01E01" tvg-logo="http://127.0.0.1:8766/images/series-09.png?v=9288fff8b0bb" group-title="Demo Drama Series",The Harbour Letters S01E01
+http://127.0.0.1:8766/series/episode.mp4?demo=series-09-s01e01
+#EXTINF:-1 tvg-id="series-09-s01e02" tvg-name="The Harbour Letters S01E02" tvg-logo="http://127.0.0.1:8766/images/series-09.png?v=9288fff8b0bb" group-title="Demo Drama Series",The Harbour Letters S01E02
+http://127.0.0.1:8766/series/episode.mp4?demo=series-09-s01e02
+#EXTINF:-1 tvg-id="series-09-s01e03" tvg-name="The Harbour Letters S01E03" tvg-logo="http://127.0.0.1:8766/images/series-09.png?v=9288fff8b0bb" group-title="Demo Drama Series",The Harbour Letters S01E03
+http://127.0.0.1:8766/series/episode.mp4?demo=series-09-s01e03
+#EXTINF:-1 tvg-id="series-09-s02e01" tvg-name="The Harbour Letters S02E01" tvg-logo="http://127.0.0.1:8766/images/series-09.png?v=9288fff8b0bb" group-title="Demo Drama Series",The Harbour Letters S02E01
+http://127.0.0.1:8766/series/episode.mp4?demo=series-09-s02e01
+#EXTINF:-1 tvg-id="series-09-s02e02" tvg-name="The Harbour Letters S02E02" tvg-logo="http://127.0.0.1:8766/images/series-09.png?v=9288fff8b0bb" group-title="Demo Drama Series",The Harbour Letters S02E02
+http://127.0.0.1:8766/series/episode.mp4?demo=series-09-s02e02
+#EXTINF:-1 tvg-id="series-09-s02e03" tvg-name="The Harbour Letters S02E03" tvg-logo="http://127.0.0.1:8766/images/series-09.png?v=9288fff8b0bb" group-title="Demo Drama Series",The Harbour Letters S02E03
+http://127.0.0.1:8766/series/episode.mp4?demo=series-09-s02e03

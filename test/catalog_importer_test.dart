@@ -13,6 +13,7 @@ import 'package:iptv_flutter/services/catalog/sqlite_catalog_repository.dart';
 import 'package:iptv_flutter/services/settings/settings_repository.dart';
 import 'package:iptv_flutter/services/storage/database_adapter.dart';
 import 'package:iptv_flutter/services/storage/secure_storage_service.dart';
+import 'package:path/path.dart' as p;
 
 import 'support/catalog_services.dart';
 import 'support/database_adapter.dart';
@@ -39,6 +40,57 @@ void main() {
   });
 
   tearDown(() => adapter.close());
+
+  test(
+    'mock playlist imports the expanded catalog while reusing media files',
+    () async {
+      final playlist = await File(
+        p.join('mockdata', 'playlist.m3u'),
+      ).readAsString();
+      final server = await _serve(playlist);
+      addTearDown(() => server.close(force: true));
+      final result = await CatalogImporter(databaseAdapter: adapter).importCold(
+        playlistId: 'mock-playlist',
+        playlistUrl: 'http://127.0.0.1:${server.port}/playlist.m3u',
+      );
+      final db = await adapter.database;
+      final items = await db.query('items', orderBy: 'ord');
+      final series = await db.query('series_v8');
+
+      expect(result.itemCount, 84);
+      expect(result.groupCount, 9);
+      expect(result.rejectedCount, 0);
+      expect(items.where((row) => row['kind'] == 1), hasLength(12));
+      expect(items.where((row) => row['kind'] == 2), hasLength(18));
+      expect(items.where((row) => row['kind'] == 3), hasLength(54));
+      expect(items.first['title'], 'Demo News 24');
+      expect(items[12]['title'], 'Beyond the Copper Sky');
+      expect(items.last['title'], 'The Harbour Letters S02E03');
+      expect(items.every((row) => row['logo_url'] != null), isTrue);
+      expect(items.map((row) => row['logo_url']).toSet(), hasLength(39));
+      expect(items.map((row) => row['stream_url']).toSet(), hasLength(84));
+      expect(
+        items
+            .map((row) => Uri.parse(row['stream_url']! as String).path)
+            .toSet(),
+        {'/live/channel.m3u8', '/movie/movie.mp4', '/series/episode.mp4'},
+      );
+      expect(series, hasLength(9));
+      for (final show in series) {
+        expect(show['season_count'], 2);
+        expect(show['episode_count'], 6);
+        final episodes = items.where(
+          (row) =>
+              row['kind'] == 3 &&
+              (row['title']! as String).startsWith('${show['title']} S'),
+        );
+        expect(
+          episodes.map((row) => (row['season_number'], row['episode_number'])),
+          [(1, 1), (1, 2), (1, 3), (2, 1), (2, 2), (2, 3)],
+        );
+      }
+    },
+  );
 
   test('cold import persists catalog and queues searchable rows', () async {
     final server = await _serve(_playlist);

@@ -43,6 +43,99 @@ Windows embeds the same owl in its executable and native window icons, with
 multiple resolutions for Explorer and display scaling.
 Android uses the owl for its launcher icon, including adaptive launcher masks.
 
+## Google Play phone listing artwork
+
+Prepared assets, visually approved:
+
+| Asset | Export |
+|---|---|
+| [App icon](images/google-play/app-icon.png) | 512x512, 32-bit sRGB PNG, under 1024 KB |
+| [Feature graphic](images/google-play/feature-graphic.png) | 1024x500, opaque 24-bit sRGB PNG |
+
+Feature graphic alt text: "Bubo IPTV Player: your playlists, your player, with
+Live TV, Movies and Series on a blue-purple background."
+
+Four private drafts of Home, Live TV, Movies and Series were captured on an
+actual Android phone from the current playlist, as requested, and accepted
+for private layout review. They are retained in session storage, not this
+repository, and are not approved for public use.
+The app-only crops are 1080x2124 opaque 24-bit PNGs, without stretching,
+credential-bearing URLs or system notification/navigation bars.
+
+Before upload, replace or obtain permission for third-party titles, logos and
+posters, and recapture using a release build without its debug banner.
+Do not substitute desktop captures or widget-test goldens.
+Google requires 2-8 phone screenshots. These drafts meet its basic dimension,
+aspect and file-size limits; they do not meet the recommended 9:16 portrait
+format. Aim for four 1080x1920 final captures for recommendation eligibility.
+
+Suggested screenshot alt text:
+- Home: "Home with recent items and Live TV previews."
+- Live TV: "Live TV browser with group selection and channel logos."
+- Movies: "Movies browser with group selection and poster cards."
+- Series: "Series browser with show cards and season and episode counts."
+
+See [Google Play preview asset requirements](https://support.google.com/googleplay/android-developer/answer/9866151).
+These assets have not been uploaded to Play Console.
+
+## Android screen behavior
+
+Bubo keeps the screen awake while its Android activity is visible, including
+Home, browsing and paused playback. Normal device screen timeout applies again
+when the app is backgrounded. This does not bypass screen locking or keep the
+CPU running in the background, and does not require a wake-lock permission.
+Leaving the app open can increase battery use.
+
+## Local mock playlist
+
+[mockdata/](mockdata/) contains 12 fictional Live channels, 18 movies and
+9 series. Each series has 2 seasons with 3 episodes per season: 84 playlist
+entries in total. Each section has three groups for testing group navigation.
+
+Movie and series posters combine six original AI-generated cinematic scenes
+with fictional titles, taglines and demo credits. The scenes cover space,
+mountains, a neon city, a coastal village, a mysterious forest and a sunny
+street; no existing film posters, characters or commercial logos were used.
+The source sheet is retained in [mockdata/artwork/](mockdata/artwork/) so the
+portrait posters can be regenerated without another image-generation request.
+
+All entries reuse three 15-second silent H.264/AAC test clips. Distinct query
+parameters give the entries independent stream URLs while serving the same
+files. Playback shows the original test cards, not a separate film for each
+poster. The Live stream is finite HLS, not a continuous broadcast. These files
+are for local testing/screenshots and are not bundled with the app.
+
+From the repository root, start the HTTP server:
+
+```powershell
+python -m http.server 8766 --bind 127.0.0.1 --directory mockdata
+```
+
+Add a new playlist named **Bubo Demo (local)** using:
+`http://127.0.0.1:8766/playlist.m3u`. Do not replace your real playlist.
+If **Bubo Demo (local)** is already saved, refresh that playlist to load the
+expanded catalog, then select it and choose the new groups.
+Artwork URLs include a content revision so regenerated posters do not reuse
+outdated cached images.
+
+For a USB-connected Android phone, forward the local server first:
+
+```powershell
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" reverse tcp:8766 tcp:8766
+```
+
+Keep the server running and the phone connected while browsing or playing
+the fixture. The playlist and its image/media URLs use the fixed port 8766.
+Stop the server with Ctrl+C; remove the USB forwarding with
+`adb reverse --remove tcp:8766`.
+
+To regenerate the playlist, channel logos, portrait posters and clips on
+Windows, with FFmpeg in PATH:
+
+```powershell
+.\mockdata\generate.ps1
+```
+
 ## Project layout
 
 Platform detection and backend selection stay in `lib/platform/`.

@@ -38,6 +38,56 @@ Known toolchain gotchas (from repo memory, keep in mind):
 
 ## 1. Work package status
 
+WP-android-foreground-screen keeps the Android screen awake while Bubo's
+activity is visible, including browsing and paused playback. Dependencies:
+none. Touches: Android MainActivity, README and this status table. Use Android's
+native window flag so backgrounding restores normal timeout without adding
+packages, wake-lock permissions or platform checks to shared Flutter code.
+Verify Android compilation and the actual foreground window flag on the phone;
+keep normal background behavior and never bypass device locking.
+
+WP-local-mock-playlist adds a repository-owned M3U fixture with original
+artwork and short generated media. The user-approved expanded catalog has
+12 Live channels, 18 movies and 9 series, each with 2 seasons and 3 episodes
+per season, grouped into three categories per section. Six original generated
+cinematic scenes become portrait posters with fictional titles and credits.
+All 84 entries reuse the same three media files with distinct query parameters.
+Dependencies: none. Touches: mockdata,
+the existing catalog importer test and README. Skills: dart-add-unit-test,
+dart-run-static-analysis, dart-use-path-package, playback-engineering.
+Use the unchanged production importer/browser/player and a loopback-only
+standard HTTP server with Android USB forwarding. Preserve real playlists,
+keep fixtures out of production assets, and label the finite HLS clip as demo
+media. Verify the exact imported kinds/counts/season/episode, local image/media
+responses, generated codecs/durations, real app import/browsing/playback,
+analysis and the full suite. No signing or Play Console changes.
+
+WP-google-play-phone-artwork prepares phone-first Play listing artwork from
+the existing Bubo branding. Dependencies: WP-android-play-identity (DONE).
+Touches: images/google-play, README and this status table. No application-code,
+signing or Play Console changes. Follow current Google Play asset requirements:
+512x512 32-bit sRGB PNG icon under 1024 KB, 1024x500 opaque feature graphic,
+and genuine app screenshots without credentials or unlicensed third-party
+artwork. Verify exported dimensions/color formats and visually inspect assets.
+Phone screenshots require a connected Android device and safe public content;
+do not substitute desktop screenshots or test goldens as phone captures.
+The user subsequently requested current-playlist private drafts, with public
+content replacement deferred. Those drafts must remain outside the repository
+and must not be presented as ready for upload.
+
+Evidence (2026-12-20): exported and visually inspected the Bubo icon and
+feature graphic. PNG header/CRC validation confirms required dimensions,
+8-bit RGBA/RGB formats, sRGB metadata and icon size below 1024 KB. The user
+approved both assets. Four genuine phone drafts were then captured from the
+current playlist without showing connection fields. Opaque 1080x2124 PNGs pass
+dimension/aspect/file-size/CRC checks and were visually inspected; system bars
+were cropped without stretching. Original rotation settings were restored and
+verified. Previous Live group restoration was requested; its final verification
+could not complete once the Bubo interface was no longer accessible. Public
+content clearance/replacement and release-build recapture remain outstanding.
+The user accepted the four screenshots as private drafts with final content
+replacement deferred. No application code or Play Console settings changed.
+
 WP-android-play-identity applies the user-approved Android application ID and
 namespace `com.smulsoft.buboiptv`, keeping version `1.0.0+1`. Dependencies: none.
 Touches: Android app Gradle configuration, Kotlin activity package/path and
@@ -947,6 +997,9 @@ rules, flutter analyze and flutter test; update completion evidence here.
 | WP-playlist-connection-feedback | Report connection failures and import new playlists | Reliability | None | M | DONE (2026-12-20): Actionable EPG/refresh warnings, cached-content fallback, bounded nonblocking account/HEAD check and immediate first import without duplicate saves. Analysis clean; all 1281 executed tests pass (two skipped). Windows debug build, hot reload and cold-start account/EPG requests verified. |
 | WP-playlist-url-trimming | Trim user-entered URL whitespace | Reliability | WP-playlist-connection-feedback | XS | DONE (2026-12-20): Editor trims URL/server whitespace before verification/save; preserves URL contents and passwords. Regressions fail before the fix; 79 focused and all 1281 full-suite tests pass (two skipped), analysis clean, Windows hot reload verified. |
 | WP-android-play-identity | Configure approved Android package identity | Tooling | None | XS | DONE (2026-12-20): com.smulsoft.buboiptv namespace/application ID and Kotlin activity aligned; ARM64 debug APK package/activity/version 1.0.0+1 verified. Compile/target SDK 36, min SDK 24; analysis clean and all 1281 executed tests pass (two skipped). Signing, installation and Play Console deferred. |
+| WP-google-play-phone-artwork | Prepare phone-first Play listing artwork | Branding | WP-android-play-identity | S | IN PROGRESS (2026-12-20): Icon and feature graphic verified and user-approved; four genuine 1080x2124 phone drafts verified and accepted for private review. Drafts retained outside repository; phone rotation restoration verified. Public content replacement/clearance and release-build recapture remain pending; no Play Console changes. |
+| WP-local-mock-playlist | Add locally served original demo content | Testing | None | S | DONE (2026-12-20): Expanded 84-entry import, exact series seasons/episodes, 39 images and all media/HLS HTTP responses verified; original portrait posters and cache-safe artwork URLs generated. Final demo refreshed/selected on the phone while preserving the real playlist; movie/series posters, season-two browsing and actual HLS/movie/S02E03 video verified. Movie progress advanced to 00:03/00:15; each playback stopped with Back. All 18 importer and 1282 full-suite tests pass (two skipped); analysis clean. Loopback server and USB forwarding retained for local testing; no Play Console changes. |
+| WP-android-foreground-screen | Keep Android screen awake in foreground | Android | None | XS | DONE (2026-12-20): Native activity window flag implemented without new packages or permissions; ARM64 APK built/updated without deleting app data. Phone Home stayed awake for 130 seconds with unchanged user-activity time, beyond its 120-second timeout. Backgrounding released the OS screen-on request; foreground restoration reacquired it. Analysis clean and all 1282 full-suite tests pass (two skipped). |
 | WP-windows-build-sdk | Select compatible Windows build SDK | Tooling | None | XS | VERIFIED (2026-12-07): Direct .\tool\build-windows.ps1 selects cached Flutter 3.41.9 on this ARM64 host and builds build/windows/x64/runner/Release/iptv_flutter.exe. Script diagnostics clean; global PATH unchanged. CMake policy warnings remain nonfatal. Dart analysis and full tests were not rerun for this wrapper-only change; prior playback validation limitations remain. |
 | WP-playback-header-comparison | Compare working-player HTTP headers | Player | None | XS | IN PROGRESS (2026-12-07): Desktop/Android VLC-style User-Agent and no explicit Accept header match IPTV_PLAY; native-header regression passes. Flutter 3.50.2 full suite: 1100 pass, four visual golden failures; analysis reports 148 issues including vendored-controller errors. Cached 3.41.9 requires SDK-pinned lockfile updates and successfully builds the Windows x64 release via WP-windows-build-sdk. webOS custom headers remain unsupported. No app is connected for hot restart. Provider playback beyond 60 seconds and a causal trace are still required. |
 | WP-live-manual-reconnect | Reopen interrupted Live on Play | Player | WP-raw-end-session | S | IN PROGRESS (2026-11-30): Explicit Play after a session-accepted Live raw end starts a fresh generation-safe load; normal pause/resume and VOD behavior are unchanged. Analyzer clean; 115 focused session, webOS, controller and widget tests pass (2 diagnostic tests skipped), and 7 desktop adapter tests pass separately; full-suite runner crashed in native Dart/Flutter test processes. Debug IPK deployed; LG retry and underlying interruption cause remain unverified. Raw end remains unclassified and does not trigger automatic retries or progress completion. |
