@@ -73,6 +73,7 @@ class CatalogImportWorker {
     String? sourceUrl,
     required CatalogImportRowSelector selectRows,
     required CatalogImportRowsCallback onRows,
+    bool sendAllRows = false,
     void Function(CatalogImportHeaders headers)? onHeaders,
     CatalogImportProgressCallback? onProgress,
     AppTelemetry telemetry = const NoopAppTelemetry(),
@@ -94,6 +95,7 @@ class CatalogImportWorker {
         sourceUrl: sourceUrl,
         selectRows: selectRows,
         onRows: onRows,
+        sendAllRows: sendAllRows,
         onHeaders: onHeaders,
         onProgress: onProgress,
         telemetry: telemetry,
@@ -111,6 +113,7 @@ class CatalogImportWorker {
     required String? sourceUrl,
     required CatalogImportRowSelector selectRows,
     required CatalogImportRowsCallback onRows,
+    required bool sendAllRows,
     required void Function(CatalogImportHeaders headers)? onHeaders,
     required CatalogImportProgressCallback? onProgress,
     required AppTelemetry telemetry,
@@ -125,6 +128,7 @@ class CatalogImportWorker {
           'playlistId': playlistId,
           'sourceUrl': sourceUrl ?? playlistUrl,
           'batchSize': batchSize,
+          'sendAllRows': sendAllRows,
           'connectionTimeoutMs': connectionTimeout.inMilliseconds,
           'requestTimeoutMs': requestTimeout.inMilliseconds,
           'diagnostics': telemetry.enabled,
@@ -229,10 +233,9 @@ class CatalogImportWorker {
             final batch = _decodeKeys(message);
             final selected = await Future.any<List<int>>([
               telemetry.measure(
-                'db.import.diff',
+                'playlist.import.select_rows',
                 () => selectRows(batch),
                 attributes: {
-                  'db.system': 'sqlite',
                   'batchNumber': batch.batchNumber,
                   'batchRows': batch.itemKeys.length,
                 },
@@ -257,7 +260,7 @@ class CatalogImportWorker {
             final batchNumber = message['batchNumber']! as int;
             final rowMessages = message['rows']! as List<Object?>;
             await telemetry.measure(
-              'db.import.write',
+              'playlist.import.collect_rows',
               () => onRows(
                 batchNumber,
                 rowMessages
@@ -269,7 +272,6 @@ class CatalogImportWorker {
                     .toList(growable: false),
               ),
               attributes: {
-                'db.system': 'sqlite',
                 'batchNumber': batchNumber,
                 'batchRows': rowMessages.length,
               },
@@ -437,6 +439,19 @@ void _catalogImportWorkerEntry(Map<String, Object?> request) async {
         : limit;
     final sending = batch.sublist(0, sendCount);
     final currentBatchNumber = batchNumber++;
+    if (request['sendAllRows'] == true) {
+      replyTo.send({
+        'type': 'rows',
+        'batchNumber': currentBatchNumber,
+        'rows': [for (final row in sending) row.toMessage()],
+      });
+      if (diagnostics) acknowledgementWait.start();
+      await waitForAck(currentBatchNumber);
+      acknowledgementWait.stop();
+      reportDiagnostics();
+      batch = batch.sublist(sendCount);
+      return;
+    }
     final keys = Int64List(sending.length);
     final hashes = Int64List(sending.length);
     final ordinals = Int32List(sending.length);

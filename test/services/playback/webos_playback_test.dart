@@ -228,6 +228,31 @@ void main() {
     expect(events, [item, item, item]);
   });
 
+  test('LG Play recreates a Live player after a raw end', () async {
+    final session = PlaybackSession(adapter);
+    addTearDown(session.dispose);
+    final created = platform.created.stream.first;
+    final loading = session.load(item);
+    final firstId = await created;
+    platform.initialize(firstId, duration: const Duration(milliseconds: -1));
+    await loading;
+
+    platform.events[firstId]!.add(
+      lg.VideoEvent(eventType: lg.VideoEventType.completed),
+    );
+    await Future<void>.delayed(Duration.zero);
+    final nextCreated = platform.created.stream.first;
+    final retry = session.play();
+    final nextId = await nextCreated;
+    platform.initialize(nextId, duration: const Duration(milliseconds: -1));
+    await retry;
+
+    expect(nextId, isNot(firstId));
+    expect(platform.calls, contains('dispose:$firstId'));
+    expect(platform.calls, contains('play:$nextId'));
+    expect(session.state.status, PlaybackStatus.playing);
+  });
+
   test(
     'opt-in end trace records seek and late end without credentials',
     () async {
@@ -268,6 +293,27 @@ void main() {
       expect(lines.join('\n'), isNot(contains('pass')));
     },
   );
+
+  test('diagnostic display retains only the latest twelve safe records', () {
+    final lines = <String>[];
+    final diagnostics = PlaybackEndDiagnostics.forTesting(lines.add);
+    final owner = diagnostics.newOwner();
+    for (var index = 0; index < 15; index++) {
+      diagnostics.record(
+        PlaybackEndTraceEvent.stateChanged,
+        owner: owner,
+        generation: index,
+        position: Duration(seconds: index),
+        status: PlaybackStatus.playing,
+      );
+    }
+
+    expect(diagnostics.records.value, hasLength(12));
+    expect(diagnostics.records.value.first, contains('generation=3'));
+    expect(diagnostics.records.value.last, contains('generation=14'));
+    expect(diagnostics.records.value.join('\n'), isNot(contains('https://')));
+    expect(lines, hasLength(15));
+  });
 
   test('LG zero duration can set the completion flag at startup', () async {
     final created = platform.created.stream.first;

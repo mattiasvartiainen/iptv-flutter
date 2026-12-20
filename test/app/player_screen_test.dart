@@ -16,6 +16,7 @@ import 'package:iptv_flutter/platform/platform_capabilities.dart';
 import 'package:iptv_flutter/services/catalog/favorite_repository.dart';
 import 'package:iptv_flutter/services/playback/fake_playback.dart';
 import 'package:iptv_flutter/services/playback/playback_adapter.dart';
+import 'package:iptv_flutter/services/playback/playback_end_diagnostics.dart';
 import 'package:iptv_flutter/services/settings/app_preferences.dart';
 import 'package:iptv_flutter/state/app_controller.dart';
 import 'package:iptv_flutter/state/app_preferences_controller.dart';
@@ -133,6 +134,40 @@ bool _controlsAreIgnoringInput(WidgetTester tester) => tester
     .ignoring;
 
 void main() {
+  testWidgets('debug playback trace displays play control activation', (
+    tester,
+  ) async {
+    await _pumpPlayerApp(tester);
+    expect(find.textContaining('event=stateChanged'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('player-central-play')));
+    await tester.pump();
+
+    expect(find.textContaining('event=toggleActivated'), findsOneWidget);
+  }, skip: !const bool.fromEnvironment('IPTV_PLAYBACK_END_TRACE'));
+
+  testWidgets('debug playback trace retains twelve visible records', (
+    tester,
+  ) async {
+    await _pumpPlayerApp(tester, size: const Size(640, 360));
+    final diagnostics = PlaybackEndDiagnostics.instance!;
+    final owner = diagnostics.newOwner();
+    for (var index = 0; index < 12; index++) {
+      diagnostics.record(
+        PlaybackEndTraceEvent.stateChanged,
+        owner: owner,
+        generation: 1000 + index,
+      );
+    }
+    await tester.pump();
+
+    final trace = tester.widget<Text>(find.textContaining('generation=1011'));
+    expect(trace.data, contains('generation=1000'));
+    expect(trace.data, contains('generation=1011'));
+    expect(trace.style?.fontSize, 14);
+    expect(tester.takeException(), isNull);
+  }, skip: !const bool.fromEnvironment('IPTV_PLAYBACK_END_TRACE'));
+
   testWidgets(
     'desktop Live toggles fullscreen by video, hover icon and Escape without reloading',
     (tester) async {
@@ -697,6 +732,41 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.space);
     await tester.pumpAndSettle();
     expect(harness.player.playbackState.value.status, PlaybackStatus.playing);
+  });
+
+  testWidgets('remote Play reconnects an interrupted live stream', (
+    tester,
+  ) async {
+    const channel = ContentItem(
+      id: 'interrupted-live',
+      title: 'Live channel',
+      type: ContentType.live,
+      streamUrl: 'https://example.com/live',
+      group: 'Tests',
+    );
+    final backend = ControlledPlayback();
+    final harness = await _pumpPlayerApp(
+      tester,
+      playbackAdapter: backend,
+      item: channel,
+      capabilities: const PlatformCapabilities(
+        primaryInput: PrimaryInput.remote,
+        hasHardwareBack: true,
+        supportsHover: false,
+      ),
+    );
+    backend.emitRawEnd(channel);
+    backend.emit(backend.state.copyWith(status: PlaybackStatus.paused));
+    await tester.pump();
+    final playButton = find.byKey(const ValueKey('player-central-play'));
+    tester.widget<IconButton>(playButton).focusNode!.requestFocus();
+    await tester.pump();
+    await tester.sendKeyEvent(LogicalKeyboardKey.select);
+    await tester.pumpAndSettle();
+
+    expect(backend.calls, ['load:interrupted-live', 'load:interrupted-live']);
+    expect(harness.player.playbackState.value.status, PlaybackStatus.playing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets(

@@ -12,6 +12,7 @@ import '../../services/catalog/favorite_repository.dart';
 import '../../services/catalog/user_library_repository.dart';
 import '../../services/logging/app_logger.dart';
 import '../../services/playback/playback_contract.dart';
+import '../../services/playback/playback_end_diagnostics.dart';
 import '../../services/playback/playback_labels.dart';
 import '../../services/playback/playback_progress_foundation.dart';
 import '../../services/playback/playback_session.dart';
@@ -70,6 +71,8 @@ class PlayerController extends ChangeNotifier {
   final PlaybackSession playbackAdapter;
   final NavigationController navigationController;
   final AppLogger _logger;
+  final PlaybackEndDiagnostics? _diagnostics = PlaybackEndDiagnostics.instance;
+  late final int? _diagnosticOwner = _diagnostics?.newOwner();
   final FavoriteRepository? favorites;
   final UserLibraryRepository? userLibrary;
   final PlaybackProgressCoordinator? progressCoordinator;
@@ -301,6 +304,18 @@ class PlayerController extends ChangeNotifier {
   }
 
   Future<void> togglePlayPause() async {
+    final diagnostics = _diagnostics;
+    final owner = _diagnosticOwner;
+    if (diagnostics != null && owner != null) {
+      diagnostics.record(
+        PlaybackEndTraceEvent.toggleActivated,
+        owner: owner,
+        generation: _playbackLoadGeneration,
+        status: _playbackState.value.status,
+        position: _playbackState.value.position,
+        duration: _playbackState.value.duration,
+      );
+    }
     if (!capabilities.supportsPause) return;
     if (_playbackState.value.status == PlaybackStatus.playing) {
       await pause();
@@ -840,6 +855,24 @@ class PlayerController extends ChangeNotifier {
   }
 
   void _handleLifecycleStateChanged(AppLifecycleState state) {
+    final diagnostics = _diagnostics;
+    final owner = _diagnosticOwner;
+    if (diagnostics != null && owner != null) {
+      diagnostics.record(
+        switch (state) {
+          AppLifecycleState.resumed => PlaybackEndTraceEvent.lifecycleResumed,
+          AppLifecycleState.inactive => PlaybackEndTraceEvent.lifecycleInactive,
+          AppLifecycleState.hidden => PlaybackEndTraceEvent.lifecycleHidden,
+          AppLifecycleState.paused => PlaybackEndTraceEvent.lifecyclePaused,
+          AppLifecycleState.detached => PlaybackEndTraceEvent.lifecycleDetached,
+        },
+        owner: owner,
+        generation: _playbackLoadGeneration,
+        status: _playbackState.value.status,
+        position: _playbackState.value.position,
+        duration: _playbackState.value.duration,
+      );
+    }
     if (state == AppLifecycleState.hidden ||
         state == AppLifecycleState.paused) {
       if (_isBackgrounded) return;

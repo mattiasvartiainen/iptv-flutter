@@ -15,8 +15,9 @@ animate or overlay video.
 
 On phones, the Home header places the owl to the left of **Bubo IPTV Player**.
 Page-specific titles and Back controls remain unchanged.
-Startup shows the owl until saved playlists and initial Home previews are ready,
-instead of briefly showing an empty Home or Add playlist prompt.
+Startup shows the owl and loading status until saved playlists and initial Home
+previews are ready, instead of briefly showing an empty Home or Add playlist
+prompt. When a refresh is due, startup also shows its progress.
 Compact touch layouts fit three Home preview cards across; desktop and TV
 layouts retain their existing sizing.
 Home section titles and **See all** open their catalogs; **Favourites** opens

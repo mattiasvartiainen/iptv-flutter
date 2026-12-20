@@ -1,11 +1,11 @@
 # Playlist Import Performance Implementation Plan
 
-**Status:** the user has selected the buffered-body, in-memory-diff and bulk
-load approach below as the first solution to try. It is not implemented or
-validated yet. The later alternatives and steps remain reference material;
-where they disagree, the selected solution and its acceptance gates take
-precedence. Follow the repository work-package and human-decision rules before
-implementation.
+**Status:** the selected in-memory parsed-row, in-memory-diff and bulk-load
+approach is implemented as a Linux-tested first experiment. LG/Android memory,
+responsiveness and durability acceptance remain pending. The later alternatives
+remain reference material; where they disagree, the selected solution and its
+acceptance gates take precedence. Follow the repository work-package and
+human-decision rules before further implementation.
 
 This plan follows [Playlist Import, Parsing and Storage](playlist-import-and-storage.md), which is the code-correlated reference for current behavior. It proposes alternatives for moving import speed from minutes toward seconds while preserving the previous catalog on cancellation/interruption.
 
@@ -26,12 +26,79 @@ Success means:
 
 ## Summary
 
-Selected first solution: retain the complete downloaded body as bounded bytes,
-use a compact in-memory key/hash/position index for warm diffs, and use a
-dedicated bulk-load path for cold imports. Try HTTP/body-digest shortcuts and
-measure on real hardware. See [Selected first solution](#selected-first-solution-buffered-body--in-memory-diff--bulk-load)
-for the implementation sequence and gates. A full snapshot rebuild and direct
-Xtream section import remain alternatives, not prerequisites.
+Selected first solution: retain the complete parsed playlist as rows in memory,
+load a compact existing key/hash/ordinal index for warm diffs, and use a single
+bulk-load transaction for cold imports. The raw network body is streamed
+through the worker parser and is not retained as a second full representation.
+HTTP validators/body-hash shortcuts remain follow-up work. See
+[Selected first solution](#selected-first-solution-in-memory-parsed-rows-in-memory-diff-and-bulk-load)
+for the implementation and gates. A full snapshot rebuild and direct Xtream
+section import remain alternatives, not prerequisites.
+
+## Selected first solution: in-memory parsed rows, in-memory diff, and bulk load
+
+### Current implementation
+
+- The worker downloads and incrementally parses the response off the UI
+  isolate. It sends parsed row batches to the importer; raw response bytes are
+  not accumulated or retained after parsing.
+- **Cold import:** all accepted `CatalogImportRow` values are collected in
+  memory. Groups, item rows, the FTS queue, derived series and the completed
+  session are inserted/finalized in one SQLite transaction. Item rows use
+  multi-row inserts of 50 (900 bind values for 18 columns). Cancellation is
+  checked between SQL chunks; throwing rolls the transaction back.
+- **Warm import:** one query loads existing `(item_key, content_hash, ord)`
+  values into an in-memory map. The complete parsed row list is retained, and
+  new/changed/moved counts plus the changed-row subset are computed in memory.
+  One transaction stages seen keys and changed rows, reconciles the catalog,
+  updates FTS work, and marks the session complete. Cancellation during staging
+  rolls the transaction back, leaving the prior live catalog unchanged.
+- Progress reports collection, in-memory diff/staging, and bulk writing. The
+  worker remains isolated; SQLite stays on the application isolate.
+
+This is the first measured experiment, not yet proof that the memory profile is
+safe on webOS. It does not yet send ETag/Last-Modified validators, short-circuit
+on HTTP 304, or skip parsing via a body-hash match. The existing body hash is
+not a cryptographic digest and must not be used as a collision-resistant
+integrity guarantee.
+
+### Linux first-trial measurements
+
+Measured on 2026-11-29 with the synthetic loopback/SQLite-FFI benchmark after
+the memory-first implementation. Times are wall-clock per import. RSS is the
+test process high-water mark, includes the synthetic source/HTTP fixture, and
+is not an app-only or device memory measurement.
+
+The 20k and 100k rows below were captured before the final direct-row worker
+protocol; the 500k rows are the post-protocol trial. Treat these as directional
+observations rather than a controlled comparison.
+
+| Items | Cold | Identical refresh | 5% churn refresh | Reorder refresh | Process peak RSS |
+|---:|---:|---:|---:|---:|---:|
+| 20,000 | 2.192 s | 1.083 s | 1.335 s | 1.371 s | 241.7 MB |
+| 100,000 | 9.139 s | 5.216 s | 6.702 s | 7.718 s | 428.5 MB |
+| 500,000 | 49.567-50.099 s | 26.183 s | 34.972 s | Not run | 1,058.8 MB |
+
+At 500k, cold import improved from the earlier Linux 125.009 s baseline to
+about 50 s (about 2.5x faster). The 500k churn refresh reported 24,891 changed
+rows. A warm 500k run peaked just above 1 GB in the synthetic test process;
+this is a material TV memory risk and requires LG resource-monitor validation
+before enabling this policy generally. The Linux benchmark's event-loop delay
+probe is known to accumulate missed timer periods and is not a reliable
+dropped-frame measurement.
+
+Machine-readable post-change reports are in `build/`:
+
+- `import-memory-first-linux-20k.json`
+- `import-memory-first-linux-100k.json`
+- `import-memory-first-linux-500k-cold.json`
+- `import-memory-first-linux-500k-identical.json`
+- `import-memory-first-linux-500k-churn5.json`
+- `import-memory-first-linux-500k-identical-v2.json`
+- `import-memory-first-linux-500k-churn5-v2.json`
+
+The focused importer, worker, concurrency and telemetry tests pass, including
+cancel-during-cold-write and cancel-during-warm-staging rollback coverage.
 
 ## LG observation
 
@@ -174,7 +241,11 @@ The original machine-readable outputs are in `build/` as
 `import-baseline-windows-500k-reorder.json`. `build/` is gitignored and can be
 removed by cleaning the build; the table above preserves the key results.
 
-## Selected first solution: buffered body + in-memory diff + bulk load
+## Earlier proposal: buffered body + in-memory diff + bulk load
+
+This upstream proposal is retained for its safety and measurement guidance.
+It describes a different, unimplemented design; the parsed-row experiment
+above is the current implementation.
 
 ### Intent and scope
 
@@ -419,24 +490,26 @@ progress are documented in [Playlist Import, Parsing and Storage](playlist-impor
 ## Proposed architecture
 
 The following diagram and alternatives capture the earlier proposal. They are
-not the selected first implementation: use the buffered/in-memory design
+not the selected first implementation: use the parsed-row implementation
 above when details differ.
 
 ```text
 Source
-  -> conditional HTTP or source-section manifest
-  -> streaming parser/decoder worker
-  -> compact key/hash/ordinal batches
-  -> backpressured SQLite staging generation
-  -> set-based diff and reconciliation
-  -> atomic publication of live catalog generation
+  -> streaming HTTP and parser worker
+  -> complete parsed rows retained in application memory
+  -> warm-only compact SQLite key/hash/ordinal snapshot in memory
+  -> in-memory diff to new/changed/moved/unchanged/removed sets
+  -> one SQLite transaction with bulk writes and set-based reconciliation
+  -> commit complete catalog, or roll back without exposing partial changes
   -> resumable background FTS and metadata indexing
 ```
 
 The current platform-channel SQLite path is managed on the main isolate. The
-worker owns download, decode, parse, normalize and hashing. Moving DB work off
+worker owns download, decode, parse, normalize and hashing. The application
+isolate retains parsed rows and the warm comparison index. Moving DB work off
 the UI isolate is a platform-specific experiment, not an assumed capability.
-The UI consumes phase/count progress from the coordinator.
+Keep cancellation checks between SQL chunks and yield during large in-memory
+diff passes. The UI consumes phase/count progress from the coordinator.
 
 ## Strategy alternatives
 
@@ -647,7 +720,10 @@ This policy requires consistent refresh timing in `CatalogSyncService` and tests
 - mismatch/proxy behavior falls back safely to the normal pipeline;
 - cancellation leaves the previous warm catalog intact.
 
-## Step 3: bulk staging
+## Alternative: SQL staging instead of the selected in-memory diff
+
+This is not the selected first approach. Revisit only if the in-memory snapshot
+or changed-row collection exceeds the measured device memory budget.
 
 ### Scope
 
@@ -683,7 +759,12 @@ Tune against:
 - cancellation during staging is durable;
 - 5% churn remains faster than a cold import.
 
-## Step 4: staged cold import and atomic publication
+## Alternative: generation-based cold publication
+
+This is not required for the selected first approach: the cold import's one
+transaction keeps partial rows invisible and rolls back on cancellation/error.
+Consider generation tables/views only if one transaction proves too slow or
+blocks other database work unacceptably on target devices.
 
 ### Scope
 
@@ -861,9 +942,9 @@ bash tool/build-webos.sh
 
 ## Implementation work packages
 
-Proposed performance-plan work packages (not yet implemented). These do not
-replace the authoritative status table in the architecture plan; establish
-and track any implementation package there before editing:
+Performance-plan work packages do not replace the authoritative status table in
+the architecture plan; establish and track any implementation package there
+before editing:
 
 | Package | Status | Scope | Dependencies | Gate |
 |---|---|---|---|---|
@@ -873,6 +954,17 @@ and track any implementation package there before editing:
 | WP-import-cold-bulk | TODO | Dedicated cold bulk loader, index and publication evaluation | WP-import-measurement | Cold benchmark and recovery proof |
 | WP-import-xtream-sections | LATER | Evaluate direct live/movie/series API import | Selected solution measurement | Provider-compatible section proof |
 | WP-import-hardware-acceptance | TODO | LG/Android real-world validation | Selected solution implementation | Device acceptance |
+
+The implemented experiment and additional follow-ups are tracked separately:
+
+| Package | Scope | Status | Gate |
+|---|---|---|---|
+| WP-import-memory-first | Retain parsed rows, one warm key/hash/ordinal snapshot, in-memory diff, atomic bulk writes | Implemented; synthetic Linux-tested | LG/Android RSS, responsiveness, and cancellation/recovery evidence |
+| WP-import-http-shortcuts | ETag, Last-Modified, 304, strong body digest, optional cooldown | Not started | Identical imports avoid parsing/reconciliation |
+| WP-import-memory-tuning | Tune retention and SQL chunk sizes from device measurements | Not started | Target memory budget and import time |
+| WP-import-warm-reconcile | Narrow series/group/FTS work for small diffs | Follow-up | Change-specific SQL measurement |
+| WP-import-xtream-sections | Direct live/movie/series API import | Alternative | Provider compatibility and atomic section behavior |
+| WP-import-device-acceptance | LG/Android real-world validation | Pending | Device evidence |
 
 Digest metadata or other schema work may require a new append-only migration;
 use the next available version only when the exact schema is decided. Do not
@@ -894,5 +986,8 @@ Before approval, decide:
    measurements? Which real interruption tests are required for acceptance?
 7. Later, which Xtream APIs are sufficiently reliable and what offline/search
    implications would lazy episodes have?
+8. How long should FTS continue before it is considered incomplete?
 
-The first implementation step should remain instrumentation and baseline measurement. The code and benchmark should prove the dominant stage before bulk staging or schema changes begin.
+The memory-first path is implemented as an experiment; it is not release-ready
+until device memory, progress responsiveness, cancellation and restart recovery
+are measured on LG. Use source and migrations as the correctness authority.

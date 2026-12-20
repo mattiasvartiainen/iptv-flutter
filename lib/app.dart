@@ -16,11 +16,13 @@ import 'features/player/player_screen.dart';
 import 'features/player/player_track_screen.dart';
 import 'features/search/search_screen.dart';
 import 'features/settings/settings_screen.dart';
+import 'features/settings/widgets/import_progress_indicator.dart';
 import 'features/settings/widgets/playlist_editor_dialog.dart';
 import 'features/settings/widgets/playlist_pairing_dialog.dart';
 import 'platform/app_environment.dart';
 import 'services/playback/playback_contract.dart';
 import 'state/app_controller.dart';
+import 'state/playlists_controller.dart';
 import 'ui/theme/app_theme.dart';
 import 'ui/widgets/app_scope.dart';
 
@@ -214,18 +216,60 @@ class _IptvAppState extends State<IptvApp> with WidgetsBindingObserver {
                     builder: (context, snapshot) {
                       if (snapshot.connectionState != ConnectionState.done) {
                         return Scaffold(
-                          body: Center(
-                            child: Semantics(
-                              label: 'Loading Bubo IPTV Player',
-                              child: const Image(
-                                image: ResizeImage(
-                                  AssetImage('images/bubo-owl.png'),
-                                  width: 576,
+                          body: SafeArea(
+                            child: Center(
+                              child: SingleChildScrollView(
+                                padding: const EdgeInsets.all(24),
+                                child: ConstrainedBox(
+                                  constraints: const BoxConstraints(
+                                    maxWidth: 320,
+                                  ),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Semantics(
+                                        label: 'Loading Bubo IPTV Player',
+                                        child: const Image(
+                                          image: ResizeImage(
+                                            AssetImage('images/bubo-owl.png'),
+                                            width: 576,
+                                          ),
+                                          width: 192,
+                                          height: 192,
+                                          fit: BoxFit.contain,
+                                          excludeFromSemantics: true,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 24),
+                                      ListenableBuilder(
+                                        listenable: widget
+                                            .dependencies
+                                            .playlistsController,
+                                        builder: (context, _) {
+                                          final playlists = widget
+                                              .dependencies
+                                              .playlistsController;
+                                          final progress =
+                                              playlists.importProgress;
+                                          if (progress != null) {
+                                            return ImportProgressIndicator(
+                                              progress: progress.copyWith(
+                                                message: '',
+                                              ),
+                                            );
+                                          }
+                                          return Text(
+                                            playlists.playlistStatus ==
+                                                    LoadStatus.loading
+                                                ? 'Loading playlist…'
+                                                : 'Starting Bubo IPTV Player…',
+                                            textAlign: TextAlign.center,
+                                          );
+                                        },
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                                width: 192,
-                                height: 192,
-                                fit: BoxFit.contain,
-                                excludeFromSemantics: true,
                               ),
                             ),
                           ),

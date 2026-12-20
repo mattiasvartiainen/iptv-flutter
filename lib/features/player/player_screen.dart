@@ -8,6 +8,7 @@ import '../../app/navigation/app_route.dart';
 import '../../models/content_item.dart';
 import '../../platform/app_environment.dart';
 import '../../services/playback/playback_contract.dart';
+import '../../services/playback/playback_end_diagnostics.dart';
 import '../../ui/theme/player_theme.dart';
 import '../../ui/widgets/app_scope.dart';
 import '../../ui/widgets/selected_value_builder.dart';
@@ -324,6 +325,45 @@ class _PlayerScreenState extends State<PlayerScreen> {
                               profileId:
                                   player.libraryIdentity?.profileId ??
                                   'default',
+                            ),
+                          ),
+                        ),
+                      if (PlaybackEndDiagnostics.instance
+                          case final diagnostics?)
+                        Positioned(
+                          top: 80,
+                          left: 12,
+                          right: 12,
+                          child: IgnorePointer(
+                            child: Align(
+                              alignment: Alignment.topRight,
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: 1100,
+                                  maxHeight:
+                                      MediaQuery.sizeOf(context).height * 0.55,
+                                ),
+                                child: ColoredBox(
+                                  color: Colors.black87,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(8),
+                                    child: ValueListenableBuilder<List<String>>(
+                                      valueListenable: diagnostics.records,
+                                      builder: (context, records, _) =>
+                                          SingleChildScrollView(
+                                            reverse: true,
+                                            child: Text(
+                                              records.join('\n'),
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 14,
+                                              ),
+                                            ),
+                                          ),
+                                    ),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),

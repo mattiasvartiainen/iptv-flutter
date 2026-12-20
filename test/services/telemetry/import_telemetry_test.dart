@@ -144,8 +144,10 @@ void main() {
           'playlist.import.cold',
           'playlist.import.warm',
           'http.playlist.headers',
-          'db.import.diff',
-          'db.import.write',
+          'db.import.snapshot',
+          'playlist.import.diff.memory',
+          'db.import.stage',
+          'playlist.import.collect_rows',
           'db.import.finalize',
           'db.index.recovery',
           'db.index.status',
@@ -155,7 +157,7 @@ void main() {
       );
       expect(
         telemetry.parents
-            .where((entry) => entry.$1 == 'db.import.write')
+            .where((entry) => entry.$1 == 'playlist.import.collect_rows')
             .every(
               (entry) =>
                   entry.$2 == 'playlist.import.cold' ||
@@ -250,7 +252,11 @@ void main() {
       await expectLater(worker.done, throwsA(same(error)));
       expect(
         telemetry.failed,
-        contains(failSelection ? 'db.import.diff' : 'db.import.write'),
+        contains(
+          failSelection
+              ? 'playlist.import.select_rows'
+              : 'playlist.import.collect_rows',
+        ),
       );
       expect(telemetry.active, isEmpty);
     }

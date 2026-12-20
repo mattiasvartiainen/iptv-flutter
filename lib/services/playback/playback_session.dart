@@ -60,6 +60,7 @@ class PlaybackSession
   bool _loading = false;
   bool _disposed = false;
   bool _acceptRawEnds = false;
+  bool _liveRawEndObserved = false;
 
   @override
   PlaybackCapabilities get capabilities => _backend.capabilities;
@@ -94,6 +95,7 @@ class PlaybackSession
         item == _state.item;
     _trace(PlaybackEndTraceEvent.sessionRawEnd, accepted: accepted);
     if (accepted) {
+      if (item.type == ContentType.live) _liveRawEndObserved = true;
       _rawEnds.add(item);
     }
   }
@@ -110,6 +112,14 @@ class PlaybackSession
     if (_disposed) return;
     if (_state.status != state.status) {
       _trace(PlaybackEndTraceEvent.stateChanged, state: state);
+    }
+    if (_state.isBuffering != state.isBuffering) {
+      _trace(
+        state.isBuffering
+            ? PlaybackEndTraceEvent.bufferingStarted
+            : PlaybackEndTraceEvent.bufferingEnded,
+        state: state,
+      );
     }
     _state = state;
     // Listeners may synchronously issue commands that publish another state.
@@ -188,6 +198,7 @@ class PlaybackSession
     final generation = ++_generation;
     _trace(PlaybackEndTraceEvent.loadRequested);
     _acceptRawEnds = false;
+    _liveRawEndObserved = false;
     _interruptLoad();
     _publish(
       PlaybackState(
@@ -294,6 +305,9 @@ class PlaybackSession
   Future<void> play() {
     _trace(PlaybackEndTraceEvent.playRequested);
     final item = _state.item;
+    if (!_disposed && _liveRawEndObserved && item?.type == ContentType.live) {
+      return load(item!);
+    }
     if (!_disposed &&
         _state.status == PlaybackStatus.stopped &&
         item != null &&
@@ -303,7 +317,9 @@ class PlaybackSession
     return _command(() async {
       _acceptRawEnds = true;
       try {
+        _trace(PlaybackEndTraceEvent.playStarted);
         await _backend.play();
+        _trace(PlaybackEndTraceEvent.playFinished);
       } catch (_) {
         _acceptRawEnds = false;
         rethrow;
@@ -360,6 +376,7 @@ class PlaybackSession
     final generation = ++_generation;
     _trace(PlaybackEndTraceEvent.stopRequested);
     _acceptRawEnds = false;
+    _liveRawEndObserved = false;
     _interruptLoad();
     _publish(
       _state.copyWith(

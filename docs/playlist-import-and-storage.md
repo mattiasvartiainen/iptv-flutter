@@ -15,23 +15,25 @@ Related documents:
 
 ## 1. Executive summary
 
-The current pipeline is already isolate-based and streaming:
+The current pipeline is isolate-based for download/parse and memory-forward for
+the complete parsed playlist:
 
 ```text
 Configured M3U/Xtream source
   -> PlaylistsController resolves credentials/URL
   -> CatalogSyncService decides cache-first versus network refresh
-  -> CatalogImportWorker downloads and parses in a separate Dart isolate
-  -> CatalogImporter receives bounded key batches and full-row batches
-  -> SQLite writes scratch rows and reconciles the catalog
+  -> CatalogImportWorker downloads/parses in a separate Dart isolate
+  -> CatalogImporter retains all parsed rows in memory
+  -> Warm refresh compares against one in-memory key/hash/ordinal snapshot
+  -> One SQLite transaction bulk-loads or reconciles the catalog
   -> CatalogSearchIndexer builds FTS in bounded background batches
   -> CatalogQueryService pages results for UI features
 ```
 
 There are two main import modes:
 
-- **Cold:** no `items` exist for the playlist. The worker streams every accepted row directly into live `items`, `groups`, and FTS queue rows in short transactions.
-- **Warm:** an existing catalog exists. Each batch is compared with existing `item_key`, `content_hash`, and `ord` values. Only new/changed rows are staged as full rows. All seen keys are staged as seen. A final set-based transaction reconciles groups, items, removals, moved ordinals and derived series.
+- **Cold:** no `items` exist for the playlist. All accepted parsed rows are collected in memory, then inserted with groups and FTS queue rows in one transaction that also derives series and marks the session complete.
+- **Warm:** one query loads existing `item_key`, `content_hash`, and `ord` values into memory. All incoming parsed rows are retained and compared in memory. Seen keys and changed rows are staged inside the same transaction that reconciles groups, items, removals, moved ordinals and derived series.
 
 The previous warm catalog remains available while a warm import is running. Scratch `import_rows` and `import_seen` rows are cleaned on success or cancellation. Recovery marks abandoned sessions and cleans cold/warm scratch state at startup.
 
@@ -120,9 +122,9 @@ Worker responsibilities:
 - incrementally hash the received text;
 - feed text slices to `M3uStreamingParser`;
 - classify and normalize rows;
-- send key batches to the main isolate;
-- wait for selected row indices;
-- send only selected full rows;
+- send bounded full-row batches directly when `sendAllRows` is enabled by the cold/warm importers;
+- retain each received row batch in the importer until its atomic bulk transaction;
+- retain the generic key-selection protocol for callers that need row filtering;
 - wait for acknowledgement before advancing;
 - cancel immediately by killing the isolate and closing ports.
 
@@ -184,21 +186,22 @@ A cold import is selected when `items` contains no rows for the playlist ID.
 1. Verifies that existing item count is still zero.
 2. Inserts an `import_sessions` row with tier `cold_import` and state `running`.
 3. Starts the worker with every batch index selected.
-4. For each row batch, runs a short SQL transaction through `_insertBatch()`.
-5. In each batch transaction:
-   - inserts missing groups;
-   - fetches their IDs;
-   - inserts up to 40 rows per multi-row SQL statement;
-   - queues FTS upsert entries for item IDs.
-6. Updates accepted/parsed/session progress at a bounded rate.
-7. Finalizes group counts and derives `series_v8` rows in one transaction.
-8. Marks the session `done` and notifies indexing.
+4. Collects all accepted rows in `parsedRows` while the worker runs; no catalog rows are written yet.
+5. After successful parsing, opens one bulk-load transaction.
+6. Inserts missing groups, resolves group IDs, and inserts up to 50 item rows per multi-row SQL statement.
+7. Queues FTS upserts with one set-based `INSERT ... SELECT`.
+8. Recounts groups, derives `series_v8`, marks the session `done`, and commits.
+9. Notifies the background indexer.
 
-Cold import writes catalog rows while download/parsing continues. This is visible browsing state: during a new import, the partial catalog is not independently publishable from a previous catalog because there was no previous catalog for this playlist.
+Cold import does not expose a partial catalog: rows become visible when the
+single bulk-load transaction commits. The session row exists during download
+and collection so progress and cancellation remain observable.
 
 ### 4.2 Failure or cancellation
 
-If a cold import fails or is cancelled, `_cleanupFailedColdImport()` deletes:
+If a cold import fails or is cancelled, the bulk transaction rolls back. The
+cleanup path `_cleanupFailedColdImport()` also deletes any rows for the playlist
+and marks the session:
 
 - FTS queue rows for the playlist;
 - live `items`;
@@ -209,31 +212,41 @@ It then marks the import session `cancelled` or `failed` and records redacted by
 
 Startup recovery also deletes the cold catalog and import scratch rows for abandoned sessions.
 
-This protection is reliable for playlists with no previous catalog, but it is not staged as a separate cold generation. A process can leave partially inserted rows until recovery; recovery removes them rather than publishing them.
+Because all cold catalog rows and finalization share one transaction, a failed
+or cancelled bulk write does not expose a partial catalog. A process kill during
+the transaction rolls it back; startup recovery marks the still-running
+session aborted and cleans residual session data.
 
 ## 5. Warm import behavior
 
 A warm import is selected when `items` contains at least one row for the playlist ID.
 
-### 5.1 Per-batch diff
+### 5.1 In-memory diff
 
-For every 1,000-row key batch:
+At warm-import start, `_loadWarmItemIndex()` reads the existing
+`item_key`, `content_hash`, and `ord` columns once into an in-memory map. The
+worker then parses the incoming playlist and the importer retains every parsed
+row in memory. After parsing, a Dart pass compares each row against the map:
 
-1. The worker sends `itemKey`, `contentHash`, and `ord` arrays.
-2. The main isolate queries existing rows in chunks of 400 keys.
-3. It compares:
-   - missing key -> new;
-   - existing hash differs -> changed;
-   - existing ordinal differs -> moved;
-   - equal hash and ordinal -> unchanged.
-4. It inserts every seen key into `import_seen` with an optional new ordinal.
-5. It asks the worker to send full rows only for new or changed items.
+- missing key -> new;
+- existing hash differs -> changed;
+- existing hash matches but ordinal differs -> moved;
+- equal hash and ordinal -> unchanged.
 
-This avoids sending unchanged full row payloads, but it still has database round trips for every parsed batch.
+The current strategy deliberately keeps the full parsed incoming row list and
+the existing key/hash/ordinal map in memory. It avoids per-batch database probes
+and retains only a changed-row subset for item upserts. Raw HTTP response bytes
+are still decoded and parsed incrementally in the worker; a second full raw-body
+copy is not retained.
 
-### 5.2 Staging
+### 5.2 Atomic staging and reconciliation
 
-Changed/full rows are inserted into `import_rows` in transactions. `import_seen` remains the set of keys that appeared in the incoming source. Staging and reconciliation are isolated by `import_id`.
+After the in-memory diff, seen keys and changed/full rows are inserted into
+`import_seen` and `import_rows` inside the same transaction that performs final
+reconciliation. Item insertion is chunked at 50 rows per multi-row statement;
+seen keys are chunked at 300 per statement. The scratch tables remain isolated
+by `import_id`; cancellation or an SQL error rolls the transaction back before
+the old live catalog changes.
 
 The scratch schema is:
 
@@ -300,7 +313,8 @@ Database configuration:
 - `PRAGMA synchronous = NORMAL`;
 - `PRAGMA cache_size = -8000` (8 MiB); 
 - WAL deliberately disabled because the import benchmark showed a severe regression;
-- SQLite transactions are scoped to short batches or final reconciliation.
+- Cold and warm import publication use one transaction per import; row SQL is
+  chunked inside the transaction, not committed per chunk.
 
 ## 7. Xtream behavior
 
@@ -328,8 +342,11 @@ Existing import events/spans include:
 - `http.playlist.headers`;
 - `http.playlist.status`;
 - `playlist.import.worker` parsing/selection/acknowledgement diagnostics;
-- `db.import.diff`;
-- `db.import.write`;
+- `db.import.snapshot`;
+- `playlist.import.select_rows` and `playlist.import.collect_rows`;
+- `playlist.import.diff.memory`;
+- `db.import.stage`;
+- `db.import.bulk_load`;
 - `db.import.finalize`;
 - `db.import.cleanup`;
 - `db.index.*`;
@@ -382,19 +399,21 @@ Use 20k, 100k and 500k sizes only after the process and native assets are stable
 - Database changes must be append-only migrations.
 - Credential-bearing URLs and stream URLs must not be logged or exported.
 
-## 11. Current bottlenecks
+## 11. Current risks and follow-up bottlenecks
 
-The code's largest likely bottlenecks, not yet proven on LG hardware, are:
+The first Linux trial improved 500k cold import from about 125 seconds to about
+50 seconds, but synthetic-process peak RSS is about 1.06 GB. These timings do
+not establish LG performance. Current risks and follow-up bottlenecks are:
 
 1. HTTP repeat: no conditional request or unchanged-body short-circuit.
-2. Batch handshake: key and selected-row acknowledgements repeatedly alternate isolate and SQLite work.
-3. Warm diff SQL: key probes are chunked and repeated for every 1,000-row batch.
-4. Scratch writes: `import_seen` and `import_rows` insert every warm batch and are cleaned during finalization.
-5. Cold import: live catalog receives one batch transaction at a time rather than one staged publication.
-6. Final warm reconciliation: set-based SQL remains one transaction and rewrites several tables/series even for smaller changes.
-7. FTS: queueing is part of reconciliation, while draining remains background work.
-8. EMMC/page-cache behavior: every separate transaction and b-tree update incurs platform-specific cost.
-9. Direct Xtream M3U: provider may return one combined 500k-item document instead of category API data.
+2. Memory: the application retains every parsed row; warm refresh also holds the existing key/hash/ordinal map and a changed-row list. Validate peak RSS on actual TVs and low-memory Android devices.
+3. Bulk transaction duration: one large atomic transaction avoids hundreds of commits but can hold the SQLite writer for a long time and delay unrelated database writes.
+4. Warm staging SQL: all seen keys and changed rows are inserted inside that transaction; measure these writes separately.
+5. In-memory diff: it yields every 10,000 rows, but real remote responsiveness must still be measured.
+6. Final warm reconciliation: set-based SQL updates groups, FTS queue and derived series; narrow it only if stage telemetry shows it dominates.
+7. FTS: queueing is part of publication, while draining remains background work.
+8. EMMC/page-cache behavior and transaction size need LG-specific measurements.
+9. Direct Xtream M3U may return a combined very large document instead of category API data.
 
 ## 12. Source map
 

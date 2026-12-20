@@ -14,6 +14,16 @@ enum PlaybackEndTraceEvent {
   stopRequested,
   disposeRequested,
   stateChanged,
+  bufferingStarted,
+  bufferingEnded,
+  toggleActivated,
+  playStarted,
+  playFinished,
+  lifecycleResumed,
+  lifecycleInactive,
+  lifecycleHidden,
+  lifecyclePaused,
+  lifecycleDetached,
   webosRawEnd,
   mediaKitCompletion,
   sessionRawEnd,
@@ -40,6 +50,7 @@ class PlaybackEndDiagnostics {
 
   final void Function(String) _sink;
   final Stopwatch _clock;
+  final ValueNotifier<List<String>> records = ValueNotifier(const []);
   int _sequence = 0;
   int _nextOwner = 0;
 
@@ -71,6 +82,12 @@ class PlaybackEndDiagnostics {
       if (completed != null) 'completed=$completed',
       if (status != null) 'status=${status.name}',
     ];
-    _sink('[playback-end-trace] ${fields.join(' ')}');
+    final record = fields.join(' ');
+    final previous = records.value;
+    records.value = [
+      ...previous.skip(previous.length >= 12 ? previous.length - 11 : 0),
+      record,
+    ];
+    _sink('[playback-end-trace] $record');
   }
 }

@@ -30,6 +30,13 @@ const third = ContentItem(
   streamUrl: 'https://example.com/third',
   group: 'Tests',
 );
+const live = ContentItem(
+  id: 'live',
+  title: 'Live',
+  type: ContentType.live,
+  streamUrl: 'https://example.com/live',
+  group: 'Tests',
+);
 
 Future<void> flushCommands() => Future<void>.delayed(Duration.zero);
 
@@ -313,6 +320,67 @@ void main() {
     backend.emitRawEnd(second);
     await disposing;
     expect(events, [first, first, second, second]);
+  });
+
+  test('Play reopens an interrupted live stream', () async {
+    await session.load(live);
+    backend.emitRawEnd(live);
+    backend.emit(backend.state.copyWith(status: PlaybackStatus.paused));
+    expect(backend.calls, ['load:live']);
+
+    await session.play();
+
+    expect(backend.calls, ['load:live', 'load:live']);
+    expect(session.state.status, PlaybackStatus.playing);
+  });
+
+  test(
+    'Play resumes a manually paused live stream without reloading',
+    () async {
+      await session.load(live);
+      await session.pause();
+      await session.play();
+
+      expect(backend.calls, ['load:live', 'pause', 'play']);
+      expect(session.state.status, PlaybackStatus.playing);
+    },
+  );
+
+  test('a movie raw end does not turn Play into a Live reconnect', () async {
+    await session.load(first);
+    backend.emitRawEnd(first);
+    backend.emit(backend.state.copyWith(status: PlaybackStatus.paused));
+    await session.play();
+
+    expect(backend.calls, ['load:first', 'play']);
+  });
+
+  test('stop cancels an in-flight Live reconnect', () async {
+    await session.load(live);
+    backend.emitRawEnd(live);
+    backend.emit(backend.state.copyWith(status: PlaybackStatus.paused));
+    final gate = backend.loadGate = Completer<void>();
+    final reconnecting = session.play();
+    await flushCommands();
+    final stopping = session.stop();
+    await Future.wait([reconnecting, stopping]);
+
+    expect(gate.isCompleted, isFalse);
+    expect(backend.calls, ['load:live', 'load:live', 'stop', 'stop']);
+    expect(session.state.status, PlaybackStatus.stopped);
+  });
+
+  test('an obsolete Live end does not reload the replacement item', () async {
+    await session.load(live);
+    final replacement = session.load(second);
+    backend.emitRawEnd(live);
+    await replacement;
+    backend.emitRawEnd(live);
+    await session.pause();
+    await session.play();
+
+    expect(backend.calls, ['load:live', 'load:second', 'pause', 'play']);
+    expect(session.state.item, second);
   });
 
   test(

@@ -38,6 +38,14 @@ Known toolchain gotchas (from repo memory, keep in mind):
 
 ## 1. Work package status
 
+WP-startup-refresh-progress shows startup and playlist-refresh progress beneath
+the owl while retaining the existing refresh-before-Home policy. Dependencies:
+WP-bubo-startup-loader (DONE). Touches: startup UI, playlist progress callback,
+startup tests and README. Skills: flutter-build-responsive-layout,
+dart-add-unit-test, dart-run-static-analysis. Show progress independently of the
+verbose-refresh setting, avoid displaying source URLs, retain failure/retry and
+first-run behavior, and verify compact and large-text layouts.
+
 WP-home-remembered-vod-groups makes Home Movies/Series previews use their saved
 catalog selections, including named groups and built-in collections. Dependencies:
 WP-home-section-shortcuts (DONE). Touches: catalog view state, Home group labels,
@@ -352,6 +360,15 @@ the explicit HLS Accept header. Preserve lifecycle, backend selection, import
 headers, stream URLs and webOS behavior; LG custom headers are unsupported.
 The reported 30-60-second interruption remains unconfirmed until the same
 provider stream is tested beyond that interval with credential-free tracing.
+
+WP-import-memory-first implements the selected full-parsed-row in-memory
+pipeline: bulk cold insert, one warm key/hash/ordinal snapshot, in-memory diff,
+and one atomic transaction for staging/reconciliation. Dependency: none. Touches:
+catalog worker/importer, focused import/worker/telemetry tests, code-correlated
+import reference and performance plan. Skills: dart-add-unit-test,
+dart-run-static-analysis. Preserve old warm data until commit, check cancellation
+before commit, keep raw response bytes streaming rather than retaining a second
+full copy, and do not claim device memory safety from synthetic RSS.
 
 WP-agent-workflow adds a compact navigation index, project-specific testing
 guidance, an on-demand playback skill, and a validation script. Dependency:
@@ -846,6 +863,7 @@ rules, flutter analyze and flutter test; update completion evidence here.
 
 | WP | Title | Batch | Depends on | Size | Status |
 |----|-------|-------|-----------|------|--------|
+| WP-startup-refresh-progress | Show startup refresh progress | UI | WP-bubo-startup-loader | S | IMPLEMENTED (2026-12-20): Startup shows refresh progress without enabling verbose settings and retains the existing refresh-before-Home policy. Focused tests cover known and unknown totals, safe messages, compact large text and completion; analysis is clean. Full suite: 1249 pass, two skipped and one existing Linux visual-suite setup failure due to SDK font filename case. Linux startup reached Home; a fresh due refresh remains unverified with this UI. |
 | WP-playlist-visibility | Playlist refresh and group visibility | Settings | WP-3.1 | L | IMPLEMENTED: Playlist editing supports refresh intervals and Live/Movies/Series group visibility, with existing intervals preserved and new playlists defaulting to three days. Due playlists refresh before loading; hidden content is excluded from browsing, Search and Favourites. Visibility switches save immediately, independently of source and interval edits, without a migration. Switches have eye icons and state labels, tested with keyboard and large text. Analyzer clean; full suite has 1150 passes and four known visual-baseline failures. Physical-device validation remains separate. |
 | WP-desktop-xtream-epg | Desktop Live group programme timeline | Catalog | WP-desktop-navigation, WP-desktop-live-variants | M | IN PROGRESS: Desktop displays a scrollable time grid aligned with paged channels, delayed programme details and on-air channel activation, with enlarged inline video and bottom controls. Verified account-bound stream IDs use bounded per-stream EPG with short-EPG fallback and in-memory caching. Live seeking awaits stream-level seekability; no schema change or full XMLTV ingestion. Analyzer and focused tests pass; full suite has 1136 passes and the same four documented visual-baseline failures. Provider validation remains outstanding. |
 | WP-desktop-epg-persistent-cache | Persist and refresh desktop EPG | Catalog | WP-desktop-xtream-epg | M | DEFERRED: Consider persistent, bounded caching and background refresh; freshness and invalidation policy require validation. |
@@ -855,6 +873,9 @@ rules, flutter analyze and flutter test; update completion evidence here.
 | WP-windows-arm64-build | Build Windows ARM64 and x64 | Tooling | None | M | VERIFIED (2026-12-07): Flutter 3.50.2 builds ARM64 and x64 releases on Windows ARM64, including a switch back to ARM64; wrapper selection and failure tests pass. Bundled executables and DLLs match their targets; ARM64 media DLLs load and libmpv initializes. Analysis reports 71 deprecation infos; full suite has 1100 passes and four existing visual failures. Representative native playback remains unverified. |
 | WP-windows-build-sdk | Select compatible Windows build SDK | Tooling | None | XS | VERIFIED (2026-12-07): Direct .\tool\build-windows.ps1 selects cached Flutter 3.41.9 on this ARM64 host and builds build/windows/x64/runner/Release/iptv_flutter.exe. Script diagnostics clean; global PATH unchanged. CMake policy warnings remain nonfatal. Dart analysis and full tests were not rerun for this wrapper-only change; prior playback validation limitations remain. |
 | WP-playback-header-comparison | Compare working-player HTTP headers | Player | None | XS | IN PROGRESS (2026-12-07): Desktop/Android VLC-style User-Agent and no explicit Accept header match IPTV_PLAY; native-header regression passes. Flutter 3.50.2 full suite: 1100 pass, four visual golden failures; analysis reports 148 issues including vendored-controller errors. Cached 3.41.9 requires SDK-pinned lockfile updates and successfully builds the Windows x64 release via WP-windows-build-sdk. webOS custom headers remain unsupported. No app is connected for hot restart. Provider playback beyond 60 seconds and a causal trace are still required. |
+| WP-live-manual-reconnect | Reopen interrupted Live on Play | Player | WP-raw-end-session | S | IN PROGRESS (2026-11-30): Explicit Play after a session-accepted Live raw end starts a fresh generation-safe load; normal pause/resume and VOD behavior are unchanged. Analyzer clean; 115 focused session, webOS, controller and widget tests pass (2 diagnostic tests skipped), and 7 desktop adapter tests pass separately; full-suite runner crashed in native Dart/Flutter test processes. Debug IPK deployed; LG retry and underlying interruption cause remain unverified. Raw end remains unclassified and does not trigger automatic retries or progress completion. |
+| WP-webos-playback-stall-trace | Diagnose LG playback stalls | Player | WP-raw-end-session | S | IMPLEMENTED (2026-11-30): Opt-in debug player overlay displays a bounded credential-free playback trace including lifecycle, buffering, raw-end and play command events; debug IPK deployed to LG. Native screensaver cause is not directly exposed; on-device reproduction and event interpretation remain pending. |
+| WP-import-memory-first | In-memory diff and atomic bulk load | Catalog | None | M | IMPLEMENTED (2026-11-29): Cold/warm parsed rows are retained in memory; cold bulk load and warm diff/reconcile are atomic; direct-row worker protocol avoids key-selection round trips. Focused importer, worker, concurrency and telemetry tests pass; analyzer clean; webOS ARM release build passes. 500k Linux cold ~50 s, identical refresh 26.2 s, 5% churn 35.0 s; synthetic process peak ~1.06 GB. LG/Android memory, responsiveness and interruption acceptance remain pending. |
 | WP-completion-device-trace | Prepare completion device validation | Design | WP-raw-end-session | M | BLOCKED (2026-11-28): Opt-in traces and test cases are prepared; the installed-IPK Dart log capture workflow still needs verification on a TV. Analyzer clean; all 1069 Flutter tests and native logging patch test pass. |
 | WP-raw-end-session | Carry raw end notifications through session | Design | WP-standard-raw-completion, WP-webos-raw-completion | M | DONE (2026-11-28): Standard and webOS raw notifications are session-guarded; MediaKit reports unsupported. Analyzer clean; all 1067 Flutter tests pass. Natural completion remains unresolved. |
 | WP-webos-raw-completion | Expose webOS raw completion events | Design | WP-standard-raw-completion | M | DONE (2026-11-28): Local controller facade preserves pinned native plugin and logging verification; focused tests, analyzer and all 1063 Flutter tests pass. Native device behavior remains unverified. |

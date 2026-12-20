@@ -25,6 +25,7 @@ extension _CatalogImporterWarm on CatalogImporter {
   }) async {
     final db = await _databaseAdapter.database;
     final totalStopwatch = Stopwatch()..start();
+    final existingItems = await _loadWarmItemIndex(db, playlistId);
     final sessionId = await db.insert('import_sessions', {
       'playlist_id': playlistId,
       'started_at': DateTime.now().toUtc().millisecondsSinceEpoch,
@@ -39,6 +40,7 @@ extension _CatalogImporterWarm on CatalogImporter {
     var newCount = 0;
     var changedCount = 0;
     var movedCount = 0;
+    final parsedRows = <CatalogImportRow>[];
     CatalogImportWorkerHandle? worker;
 
     try {
@@ -46,69 +48,12 @@ extension _CatalogImporterWarm on CatalogImporter {
         telemetry: _telemetry,
         playlistId: playlistId,
         playlistUrl: playlistUrl,
-        selectRows: (batch) async {
-          final previous = <int, (int, int)>{};
-          for (final keyChunk in _warmChunks(
-            batch.itemKeys.toList(growable: false),
-            400,
-          )) {
-            final found = await db.rawQuery(
-              'SELECT item_key, content_hash, ord FROM items '
-              'WHERE playlist_id = ? AND item_key IN '
-              '(${List.filled(keyChunk.length, '?').join(', ')})',
-              [playlistId, ...keyChunk],
-            );
-            for (final row in found) {
-              previous[row['item_key']! as int] = (
-                row['content_hash']! as int,
-                row['ord']! as int,
-              );
-            }
-          }
-
-          final requested = <int>[];
-          final seenValues = <(int, int?)>[];
-          for (var index = 0; index < batch.itemKeys.length; index++) {
-            final key = batch.itemKeys[index];
-            final old = previous[key];
-            if (old == null) {
-              newCount++;
-              requested.add(index);
-              seenValues.add((key, null));
-            } else if (old.$1 != batch.contentHashes[index]) {
-              changedCount++;
-              requested.add(index);
-              seenValues.add((key, null));
-            } else if (old.$2 != batch.ordinals[index]) {
-              movedCount++;
-              seenValues.add((key, batch.ordinals[index]));
-            } else {
-              seenValues.add((key, null));
-            }
-          }
-
-          await _databaseAdapter.transaction((txn) async {
-            for (final valueChunk in _warmChunks(seenValues, 300)) {
-              final placeholders = List.filled(valueChunk.length, '(?, ?, ?)');
-              final values = <Object?>[];
-              for (final value in valueChunk) {
-                values
-                  ..add(sessionId)
-                  ..add(value.$1)
-                  ..add(value.$2);
-              }
-              await txn.rawInsert(
-                'INSERT INTO import_seen(import_id, item_key, new_ord) '
-                'VALUES ${placeholders.join(', ')}',
-                values,
-              );
-            }
-          });
-          return requested;
-        },
+        sendAllRows: true,
+        selectRows: (batch) async =>
+            List<int>.generate(batch.itemKeys.length, (index) => index),
         onRows: (_, rows) async {
           if (rows.isEmpty) return;
-          await _stageWarmRows(db, importId: sessionId, rows: rows);
+          parsedRows.addAll(rows);
         },
         onHeaders: (headers) {
           bytesTotal = headers.contentLength;
@@ -148,6 +93,43 @@ extension _CatalogImporterWarm on CatalogImporter {
         throw FormatException('Playlist contains no valid entries.');
       }
 
+      final changedRows = <CatalogImportRow>[];
+      await _telemetry.measure('playlist.import.diff.memory', () async {
+        for (var index = 0; index < parsedRows.length; index++) {
+          if (index > 0 && index % 10000 == 0) {
+            reporter.emit(
+              CatalogImportProgress(
+                phase: CatalogImportPhase.importing,
+                startedAt: reporter.startedAt,
+                current: index,
+                total: parsedRows.length,
+                parsedItems: parsedItems,
+                stagedItems: changedRows.length,
+                currentOperation: 'diffing_rows',
+              ),
+            );
+            if (reporter.isCancelled) {
+              throw const CatalogImportCancelledException();
+            }
+            await Future<void>.delayed(Duration.zero);
+            if (reporter.isCancelled) {
+              throw const CatalogImportCancelledException();
+            }
+          }
+          final row = parsedRows[index];
+          final previous = existingItems[row.itemKey];
+          if (previous == null) {
+            newCount++;
+            changedRows.add(row);
+          } else if (previous.$1 != row.contentHash) {
+            changedCount++;
+            changedRows.add(row);
+          } else if (previous.$2 != row.ordinal) {
+            movedCount++;
+          }
+        }
+      }, attributes: const {'import.path': 'warm'});
+
       reporter.emit(
         CatalogImportProgress(
           phase: CatalogImportPhase.importing,
@@ -155,26 +137,67 @@ extension _CatalogImporterWarm on CatalogImporter {
           current: parsedItems,
           total: parsedItems,
           parsedItems: parsedItems,
-          stagedItems: newCount + changedCount,
+          stagedItems: changedRows.length,
           acceptedItems: parsedItems - result.itemsRejected,
           rejectedItems: result.itemsRejected,
           currentOperation: 'finalizing_diff',
         ),
       );
-      final reconciliation = await _telemetry.measure(
-        'db.import.finalize',
-        () => _finalizeWarmImport(
-          db,
-          playlistId: playlistId,
-          sessionId: sessionId,
-          result: result,
-          newCount: newCount,
-          changedCount: changedCount,
-          movedCount: movedCount,
-          totalStopwatch: totalStopwatch,
-        ),
-        attributes: const {'db.system': 'sqlite', 'import.path': 'warm'},
-      );
+      if (reporter.isCancelled) throw const CatalogImportCancelledException();
+      final reconciliation = await _databaseAdapter.transaction((txn) async {
+        await _telemetry.measure(
+          'db.import.stage',
+          () => _stageWarmImport(
+            txn,
+            importId: sessionId,
+            rows: parsedRows,
+            changedRows: changedRows,
+            existingItems: existingItems,
+            isCancelled: () => reporter.isCancelled,
+            onProgress: (stagedSeenRows) {
+              if (stagedSeenRows % 1500 != 0 &&
+                  stagedSeenRows != parsedRows.length) {
+                return;
+              }
+              reporter.emit(
+                CatalogImportProgress(
+                  phase: CatalogImportPhase.importing,
+                  startedAt: reporter.startedAt,
+                  current: stagedSeenRows,
+                  total: parsedRows.length,
+                  parsedItems: parsedItems,
+                  stagedItems: changedRows.length,
+                  acceptedItems: parsedRows.length - result.itemsRejected,
+                  rejectedItems: result.itemsRejected,
+                  currentOperation: 'staging_rows',
+                ),
+              );
+            },
+          ),
+          attributes: const {'db.system': 'sqlite', 'import.path': 'warm'},
+        );
+        if (reporter.isCancelled) {
+          throw const CatalogImportCancelledException();
+        }
+        final reconciliation = await _telemetry.measure(
+          'db.import.finalize',
+          () => _finalizeWarmImport(
+            txn,
+            playlistId: playlistId,
+            sessionId: sessionId,
+            result: result,
+            newCount: newCount,
+            changedCount: changedCount,
+            movedCount: movedCount,
+            totalStopwatch: totalStopwatch,
+          ),
+          attributes: const {'db.system': 'sqlite', 'import.path': 'warm'},
+        );
+        if (reporter.isCancelled) {
+          throw const CatalogImportCancelledException();
+        }
+        return reconciliation;
+      });
       _telemetry.event(
         'playlist.import.counts',
         attributes: {
@@ -237,13 +260,62 @@ extension _CatalogImporterWarm on CatalogImporter {
     }
   }
 
-  Future<void> _stageWarmRows(
-    DatabaseExecutor db, {
+  Future<Map<int, (int, int)>> _loadWarmItemIndex(
+    DatabaseExecutor db,
+    String playlistId,
+  ) => _telemetry.measure('db.import.snapshot', () async {
+    final rows = await db.rawQuery(
+      'SELECT item_key, content_hash, ord FROM items WHERE playlist_id = ?',
+      [playlistId],
+    );
+    return {
+      for (final row in rows)
+        row['item_key']! as int: (
+          row['content_hash']! as int,
+          row['ord']! as int,
+        ),
+    };
+  }, attributes: const {'db.system': 'sqlite', 'import.path': 'warm'});
+
+  Future<void> _stageWarmImport(
+    DatabaseExecutor txn, {
     required int importId,
     required List<CatalogImportRow> rows,
-  }) => _databaseAdapter.transaction((txn) async {
+    required List<CatalogImportRow> changedRows,
+    required Map<int, (int, int)> existingItems,
+    required bool Function() isCancelled,
+    required void Function(int stagedSeenRows) onProgress,
+  }) async {
+    var stagedSeenRows = 0;
+    for (final chunk in _warmChunks(rows, 300)) {
+      if (isCancelled()) throw const CatalogImportCancelledException();
+      final values = <Object?>[];
+      final placeholders = List.filled(chunk.length, '(?, ?, ?)');
+      for (final row in chunk) {
+        final previous = existingItems[row.itemKey];
+        final movedOrdinal =
+            previous != null &&
+                previous.$1 == row.contentHash &&
+                previous.$2 != row.ordinal
+            ? row.ordinal
+            : null;
+        values
+          ..add(importId)
+          ..add(row.itemKey)
+          ..add(movedOrdinal);
+      }
+      await txn.rawInsert(
+        'INSERT INTO import_seen(import_id, item_key, new_ord) '
+        'VALUES ${placeholders.join(', ')}',
+        values,
+      );
+      stagedSeenRows += chunk.length;
+      onProgress(stagedSeenRows);
+    }
+
     const columns = 19;
-    for (final chunk in _warmChunks(rows, 40)) {
+    for (final chunk in _warmChunks(changedRows, 50)) {
+      if (isCancelled()) throw const CatalogImportCancelledException();
       final placeholders = List.filled(
         chunk.length,
         '(${List.filled(columns, '?').join(', ')})',
@@ -280,11 +352,11 @@ extension _CatalogImporterWarm on CatalogImporter {
         values,
       );
     }
-  });
+  }
 
   Future<({int itemCount, int groupCount, int removedCount})>
   _finalizeWarmImport(
-    DatabaseExecutor db, {
+    DatabaseExecutor txn, {
     required String playlistId,
     required int sessionId,
     required CatalogImportWorkerResult result,
@@ -292,7 +364,7 @@ extension _CatalogImporterWarm on CatalogImporter {
     required int changedCount,
     required int movedCount,
     required Stopwatch totalStopwatch,
-  }) => _databaseAdapter.transaction((txn) async {
+  }) async {
     await txn.update(
       'import_sessions',
       {
@@ -580,7 +652,7 @@ WHERE playlist_id = ? AND series_key IN (
       groupCount: groupCount,
       removedCount: removedCount,
     );
-  });
+  }
 
   Future<void> _cleanupWarmImport(
     DatabaseExecutor db, {

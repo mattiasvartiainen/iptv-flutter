@@ -328,59 +328,115 @@ void main() {
     );
   });
 
-  test(
-    'failed second batch removes partial cold catalog and FTS rows',
-    () async {
-      final content = StringBuffer('#EXTM3U\n');
-      for (var index = 0; index < 1001; index++) {
-        content
-          ..writeln('#EXTINF:-1 group-title="News",Channel $index')
-          ..writeln('https://stream.test/$index.m3u8');
-      }
-      final server = await _serve(content.toString());
-      addTearDown(() => server.close(force: true));
-      final db = await adapter.database;
-      await db.execute('''
+  test('failed cold bulk transaction removes catalog and FTS rows', () async {
+    final content = StringBuffer('#EXTM3U\n');
+    for (var index = 0; index < 1001; index++) {
+      content
+        ..writeln('#EXTINF:-1 group-title="News",Channel $index')
+        ..writeln('https://stream.test/$index.m3u8');
+    }
+    final server = await _serve(content.toString());
+    addTearDown(() => server.close(force: true));
+    final db = await adapter.database;
+    await db.execute('''
 CREATE TRIGGER fail_second_import_batch
 BEFORE INSERT ON items WHEN NEW.ord >= 1000
 BEGIN SELECT RAISE(ABORT, 'injected second-batch failure'); END
 ''');
-      final importer = CatalogImporter(databaseAdapter: adapter);
+    final importer = CatalogImporter(databaseAdapter: adapter);
 
-      await expectLater(
-        importer.importCold(
-          playlistId: 'failure-playlist',
-          playlistUrl: 'http://127.0.0.1:${server.port}/playlist.m3u',
-        ),
-        throwsA(isA<Exception>()),
-      );
+    await expectLater(
+      importer.importCold(
+        playlistId: 'failure-playlist',
+        playlistUrl: 'http://127.0.0.1:${server.port}/playlist.m3u',
+      ),
+      throwsA(isA<Exception>()),
+    );
 
-      expect(
-        await db.query(
-          'items',
-          where: 'playlist_id = ?',
-          whereArgs: ['failure-playlist'],
-        ),
-        isEmpty,
-      );
-      expect(
-        await db.query(
-          'groups',
-          where: 'playlist_id = ?',
-          whereArgs: ['failure-playlist'],
-        ),
-        isEmpty,
-      );
-      expect(await db.rawQuery('SELECT rowid FROM items_fts'), isEmpty);
-      final sessions = await db.query(
-        'import_sessions',
+    expect(
+      await db.query(
+        'items',
         where: 'playlist_id = ?',
         whereArgs: ['failure-playlist'],
-      );
-      expect(sessions.single['state'], 'failed');
-      expect(sessions.single['items_new'], 1000);
-    },
-  );
+      ),
+      isEmpty,
+    );
+    expect(
+      await db.query(
+        'groups',
+        where: 'playlist_id = ?',
+        whereArgs: ['failure-playlist'],
+      ),
+      isEmpty,
+    );
+    expect(await db.rawQuery('SELECT rowid FROM items_fts'), isEmpty);
+    final sessions = await db.query(
+      'import_sessions',
+      where: 'playlist_id = ?',
+      whereArgs: ['failure-playlist'],
+    );
+    expect(sessions.single['state'], 'failed');
+    expect(sessions.single['items_new'], 1001);
+  });
+
+  test('cancel during cold bulk write publishes no partial catalog', () async {
+    final coordinator = CatalogImportCoordinator();
+    final importer = CatalogImporter(
+      databaseAdapter: adapter,
+      coordinator: coordinator,
+    );
+    final content = StringBuffer('#EXTM3U\n');
+    for (var index = 0; index < 1500; index++) {
+      content
+        ..writeln('#EXTINF:-1 group-title="News",Channel $index')
+        ..writeln('https://stream.test/cold-cancel-$index.m3u8');
+    }
+    final server = await _serve(content.toString());
+    addTearDown(() => server.close(force: true));
+    var cancellationRequested = false;
+
+    await expectLater(
+      importer.importCold(
+        playlistId: 'cold-cancel',
+        playlistUrl: 'http://127.0.0.1:${server.port}/cold-cancel.m3u',
+        onProgress: (progress) {
+          if (!cancellationRequested &&
+              progress.currentOperation == 'bulk_writing' &&
+              (progress.current ?? 0) > 0) {
+            cancellationRequested = true;
+            unawaited(coordinator.cancel('cold-cancel'));
+          }
+        },
+      ),
+      throwsA(isA<Exception>()),
+    );
+
+    expect(cancellationRequested, isTrue);
+    final db = await adapter.database;
+    expect(
+      await db.query(
+        'items',
+        where: 'playlist_id = ?',
+        whereArgs: ['cold-cancel'],
+      ),
+      isEmpty,
+    );
+    expect(
+      await db.query(
+        'groups',
+        where: 'playlist_id = ?',
+        whereArgs: ['cold-cancel'],
+      ),
+      isEmpty,
+    );
+    expect(await db.query('items_fts_queue'), isEmpty);
+    final sessions = await db.query(
+      'import_sessions',
+      where: 'playlist_id = ?',
+      whereArgs: ['cold-cancel'],
+    );
+    expect(sessions.single['state'], 'cancelled');
+  });
 
   test(
     'startup recovery clears rows from interrupted catalog imports',
@@ -925,6 +981,138 @@ BEGIN SELECT RAISE(ABORT, 'injected reconcile failure'); END
     expect(await db.query('import_rows'), isEmpty);
     expect(await db.query('import_seen'), isEmpty);
   });
+
+  test('cancel during warm staging preserves the previous catalog', () async {
+    final coordinator = CatalogImportCoordinator();
+    final importer = CatalogImporter(
+      databaseAdapter: adapter,
+      coordinator: coordinator,
+    );
+    await _importText(importer, 'cancel-staging', _playlist);
+    final db = await adapter.database;
+    final before = await db.query(
+      'items',
+      where: 'playlist_id = ?',
+      whereArgs: ['cancel-staging'],
+      orderBy: 'ord',
+    );
+    final content = StringBuffer('#EXTM3U\n');
+    for (var index = 0; index < 1500; index++) {
+      content
+        ..writeln('#EXTINF:-1 group-title="News",Channel $index')
+        ..writeln('https://stream.test/staging-$index.m3u8');
+    }
+    final server = await _serve(content.toString());
+    addTearDown(() => server.close(force: true));
+    var cancellationRequested = false;
+
+    await expectLater(
+      importer.importPlaylist(
+        playlistId: 'cancel-staging',
+        playlistUrl: 'http://127.0.0.1:${server.port}/staging.m3u',
+        onProgress: (progress) {
+          if (!cancellationRequested &&
+              progress.currentOperation == 'staging_rows') {
+            cancellationRequested = true;
+            unawaited(coordinator.cancel('cancel-staging'));
+          }
+        },
+      ),
+      throwsA(isA<Exception>()),
+    );
+
+    expect(cancellationRequested, isTrue);
+    final after = await db.query(
+      'items',
+      where: 'playlist_id = ?',
+      whereArgs: ['cancel-staging'],
+      orderBy: 'ord',
+    );
+    expect(
+      after.map((row) => row['item_key']),
+      before.map((row) => row['item_key']),
+    );
+    expect(after.map((row) => row['title']), before.map((row) => row['title']));
+    final latest = await db.query(
+      'import_sessions',
+      where: 'playlist_id = ?',
+      whereArgs: ['cancel-staging'],
+      orderBy: 'id DESC',
+      limit: 1,
+    );
+    expect(latest.single['state'], 'cancelled');
+    expect(await db.query('import_rows'), isEmpty);
+    expect(await db.query('import_seen'), isEmpty);
+  });
+
+  test(
+    'cancel during warm in-memory diff preserves the previous catalog',
+    () async {
+      final coordinator = CatalogImportCoordinator();
+      final importer = CatalogImporter(
+        databaseAdapter: adapter,
+        coordinator: coordinator,
+      );
+      await _importText(importer, 'cancel-diff', _playlist);
+      final db = await adapter.database;
+      final before = await db.query(
+        'items',
+        where: 'playlist_id = ?',
+        whereArgs: ['cancel-diff'],
+        orderBy: 'ord',
+      );
+      final content = StringBuffer('#EXTM3U\n');
+      for (var index = 0; index < 12000; index++) {
+        content
+          ..writeln('#EXTINF:-1 group-title="News",Channel $index')
+          ..writeln('https://stream.test/diff-$index.m3u8');
+      }
+      final server = await _serve(content.toString());
+      addTearDown(() => server.close(force: true));
+      var cancellationRequested = false;
+
+      await expectLater(
+        importer.importPlaylist(
+          playlistId: 'cancel-diff',
+          playlistUrl: 'http://127.0.0.1:${server.port}/diff.m3u',
+          onProgress: (progress) {
+            if (!cancellationRequested &&
+                progress.currentOperation == 'diffing_rows') {
+              cancellationRequested = true;
+              unawaited(coordinator.cancel('cancel-diff'));
+            }
+          },
+        ),
+        throwsA(isA<Exception>()),
+      );
+
+      expect(cancellationRequested, isTrue);
+      final after = await db.query(
+        'items',
+        where: 'playlist_id = ?',
+        whereArgs: ['cancel-diff'],
+        orderBy: 'ord',
+      );
+      expect(
+        after.map((row) => row['item_key']),
+        before.map((row) => row['item_key']),
+      );
+      expect(
+        after.map((row) => row['title']),
+        before.map((row) => row['title']),
+      );
+      final latest = await db.query(
+        'import_sessions',
+        where: 'playlist_id = ?',
+        whereArgs: ['cancel-diff'],
+        orderBy: 'id DESC',
+        limit: 1,
+      );
+      expect(latest.single['state'], 'cancelled');
+      expect(await db.query('import_rows'), isEmpty);
+      expect(await db.query('import_seen'), isEmpty);
+    },
+  );
 }
 
 Future<CatalogImportResult> _importText(

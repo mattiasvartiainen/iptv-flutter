@@ -159,6 +159,7 @@ class CatalogImporter {
     var acceptedItems = 0;
     var lastProgressWrite = DateTime.fromMillisecondsSinceEpoch(0);
     CatalogImportWorkerHandle? worker;
+    final parsedRows = <CatalogImportRow>[];
 
     Future<void> updateSessionProgress({bool force = false}) async {
       final now = DateTime.now();
@@ -193,11 +194,12 @@ class CatalogImporter {
         telemetry: _telemetry,
         playlistId: playlistId,
         playlistUrl: playlistUrl,
+        sendAllRows: true,
         selectRows: (batch) async =>
             List<int>.generate(batch.itemKeys.length, (index) => index),
         onRows: (_, rows) async {
           if (rows.isEmpty) return;
-          await _insertBatch(db, playlistId: playlistId, rows: rows);
+          parsedRows.addAll(rows);
           acceptedItems += rows.length;
           reporter.emit(
             CatalogImportProgress(
@@ -207,10 +209,10 @@ class CatalogImporter {
               parsedItems: parsedItems,
               stagedItems: acceptedItems,
               acceptedItems: acceptedItems,
-              currentOperation: 'writing_items',
+              currentOperation: 'collecting_rows',
             ),
           );
-          await updateSessionProgress(force: true);
+          unawaited(updateSessionProgress());
         },
         onHeaders: (headers) {
           bytesTotal = headers.contentLength;
@@ -262,30 +264,72 @@ class CatalogImporter {
               : 'Playlist contains no valid entries.',
         );
       }
+      await updateSessionProgress(force: true);
+      if (reporter.isCancelled) throw const CatalogImportCancelledException();
 
       reporter.emit(
         CatalogImportProgress(
           phase: CatalogImportPhase.importing,
           startedAt: reporter.startedAt,
-          current: acceptedItems,
+          current: 0,
           total: acceptedItems,
           parsedItems: parsedItems,
           stagedItems: acceptedItems,
           acceptedItems: acceptedItems,
           rejectedItems: result.itemsRejected,
-          currentOperation: 'finalizing',
+          currentOperation: 'bulk_writing',
         ),
       );
+      var lastReportedWriteCount = 0;
       final groupCount = await _telemetry.measure(
-        'db.import.finalize',
-        () => _finalizeColdImport(
-          db,
-          playlistId: playlistId,
-          sessionId: sessionId,
-          acceptedItems: acceptedItems,
-          result: result,
-          totalStopwatch: totalStopwatch,
-        ),
+        'db.import.bulk_load',
+        () => _databaseAdapter.transaction((txn) async {
+          await _insertColdRows(
+            txn,
+            playlistId: playlistId,
+            rows: parsedRows,
+            isCancelled: () => reporter.isCancelled,
+            onProgress: (written) {
+              if (written - lastReportedWriteCount < 1000 &&
+                  written != acceptedItems) {
+                return;
+              }
+              lastReportedWriteCount = written;
+              reporter.emit(
+                CatalogImportProgress(
+                  phase: CatalogImportPhase.importing,
+                  startedAt: reporter.startedAt,
+                  current: written,
+                  total: acceptedItems,
+                  parsedItems: parsedItems,
+                  stagedItems: acceptedItems,
+                  acceptedItems: acceptedItems,
+                  rejectedItems: result.itemsRejected,
+                  currentOperation: 'bulk_writing',
+                ),
+              );
+            },
+          );
+          if (reporter.isCancelled) {
+            throw const CatalogImportCancelledException();
+          }
+          final groupCount = await _telemetry.measure(
+            'db.import.finalize',
+            () => _finalizeColdImport(
+              txn,
+              playlistId: playlistId,
+              sessionId: sessionId,
+              acceptedItems: acceptedItems,
+              result: result,
+              totalStopwatch: totalStopwatch,
+            ),
+            attributes: const {'db.system': 'sqlite', 'import.path': 'cold'},
+          );
+          if (reporter.isCancelled) {
+            throw const CatalogImportCancelledException();
+          }
+          return groupCount;
+        }),
         attributes: const {'db.system': 'sqlite', 'import.path': 'cold'},
       );
       _telemetry.event(
@@ -346,126 +390,127 @@ class CatalogImporter {
     }
   }
 
-  Future<void> _insertBatch(
-    DatabaseExecutor db, {
+  Future<void> _insertColdRows(
+    DatabaseExecutor txn, {
     required String playlistId,
     required List<CatalogImportRow> rows,
+    required bool Function() isCancelled,
+    required void Function(int written) onProgress,
   }) async {
-    await _databaseAdapter.transaction((txn) async {
-      final groupKinds = <(int, String)>{};
-      final firstOrdinalByGroup = <(int, String), int>{};
-      for (final row in rows) {
-        final group = (_groupKindValue(row.groupKind), row.groupTitle);
-        groupKinds.add(group);
-        firstOrdinalByGroup.putIfAbsent(group, () => row.ordinal);
-      }
+    final groupKinds = <(int, String)>{};
+    final firstOrdinalByGroup = <(int, String), int>{};
+    for (final row in rows) {
+      final group = (_groupKindValue(row.groupKind), row.groupTitle);
+      groupKinds.add(group);
+      firstOrdinalByGroup.putIfAbsent(group, () => row.ordinal);
+    }
 
-      for (final chunk in _chunks(groupKinds.toList(), 100)) {
-        final values = <Object?>[];
-        final placeholders = <String>[];
-        for (final group in chunk) {
-          placeholders.add('(?, ?, ?, ?, ?)');
-          values
-            ..add(playlistId)
-            ..add(group.$1)
-            ..add(group.$2)
-            ..add(CatalogNormalizer.normalizeText(group.$2))
-            ..add(firstOrdinalByGroup[group]);
-        }
-        await txn.rawInsert(
-          'INSERT OR IGNORE INTO groups '
-          '(playlist_id, kind, title, sort_title, ord) VALUES ${placeholders.join(', ')}',
-          values,
-        );
+    for (final chunk in _chunks(groupKinds.toList(), 100)) {
+      if (isCancelled()) throw const CatalogImportCancelledException();
+      final values = <Object?>[];
+      final placeholders = <String>[];
+      for (final group in chunk) {
+        placeholders.add('(?, ?, ?, ?, ?)');
+        values
+          ..add(playlistId)
+          ..add(group.$1)
+          ..add(group.$2)
+          ..add(CatalogNormalizer.normalizeText(group.$2))
+          ..add(firstOrdinalByGroup[group]);
       }
+      await txn.rawInsert(
+        'INSERT OR IGNORE INTO groups '
+        '(playlist_id, kind, title, sort_title, ord) VALUES ${placeholders.join(', ')}',
+        values,
+      );
+    }
 
-      final groupIds = <(int, String), int>{};
-      final groupList = groupKinds.toList(growable: false);
-      for (final chunk in _chunks(groupList, 400)) {
-        final predicates = List.filled(
-          chunk.length,
-          '(kind = ? AND title = ?)',
-        );
-        final args = <Object?>[playlistId];
-        for (final group in chunk) {
-          args
-            ..add(group.$1)
-            ..add(group.$2);
-        }
-        final found = await txn.rawQuery(
-          'SELECT id, kind, title FROM groups WHERE playlist_id = ? '
-          'AND (${predicates.join(' OR ')})',
-          args,
-        );
-        for (final row in found) {
-          groupIds[(row['kind']! as int, row['title']! as String)] =
-              row['id']! as int;
-        }
+    final groupIds = <(int, String), int>{};
+    final groupList = groupKinds.toList(growable: false);
+    for (final chunk in _chunks(groupList, 400)) {
+      if (isCancelled()) throw const CatalogImportCancelledException();
+      final predicates = List.filled(chunk.length, '(kind = ? AND title = ?)');
+      final args = <Object?>[playlistId];
+      for (final group in chunk) {
+        args
+          ..add(group.$1)
+          ..add(group.$2);
       }
+      final found = await txn.rawQuery(
+        'SELECT id, kind, title FROM groups WHERE playlist_id = ? '
+        'AND (${predicates.join(' OR ')})',
+        args,
+      );
+      for (final row in found) {
+        groupIds[(row['kind']! as int, row['title']! as String)] =
+            row['id']! as int;
+      }
+    }
 
-      for (final chunk in _chunks(rows, 40)) {
-        final values = <Object?>[];
-        final placeholders = <String>[];
-        for (final row in chunk) {
-          placeholders.add('(${List.filled(18, '?').join(', ')})');
-          values
-            ..add(playlistId)
-            ..add(row.itemKey)
-            ..add(row.contentHash)
-            ..add(row.ordinal)
-            ..add(_itemKindValue(row.itemKind))
-            ..add(groupIds[(_groupKindValue(row.groupKind), row.groupTitle)])
-            ..add(row.title)
-            ..add(CatalogNormalizer.normalizeText(row.title))
-            ..add(row.streamUrl)
-            ..add(row.logoUrl)
-            ..add(row.metadata['tvg-id'])
-            ..add(row.metadata['tvg-name'])
-            ..add(row.metadata['tvg-chno'])
-            ..add(row.metadata['xui-id'])
-            ..add(row.seriesKey)
-            ..add(row.seriesTitle)
-            ..add(row.seasonNumber)
-            ..add(row.episodeNumber);
-        }
-        await txn.rawInsert(
-          'INSERT INTO items '
-          '(playlist_id, item_key, content_hash, ord, kind, group_id, title, '
-          'sort_title, stream_url, logo_url, tvg_id, tvg_name, tvg_chno, xui_id, '
-          'series_key, series_title, season_number, episode_number) '
-          'VALUES ${placeholders.join(', ')}',
-          values,
-        );
+    var written = 0;
+    for (final chunk in _chunks(rows, 50)) {
+      if (isCancelled()) throw const CatalogImportCancelledException();
+      final values = <Object?>[];
+      final placeholders = <String>[];
+      for (final row in chunk) {
+        placeholders.add('(${List.filled(18, '?').join(', ')})');
+        values
+          ..add(playlistId)
+          ..add(row.itemKey)
+          ..add(row.contentHash)
+          ..add(row.ordinal)
+          ..add(_itemKindValue(row.itemKind))
+          ..add(groupIds[(_groupKindValue(row.groupKind), row.groupTitle)])
+          ..add(row.title)
+          ..add(CatalogNormalizer.normalizeText(row.title))
+          ..add(row.streamUrl)
+          ..add(row.logoUrl)
+          ..add(row.metadata['tvg-id'])
+          ..add(row.metadata['tvg-name'])
+          ..add(row.metadata['tvg-chno'])
+          ..add(row.metadata['xui-id'])
+          ..add(row.seriesKey)
+          ..add(row.seriesTitle)
+          ..add(row.seasonNumber)
+          ..add(row.episodeNumber);
       }
-      final itemKeys = rows.map((row) => row.itemKey).toList(growable: false);
-      for (final keyChunk in _chunks(itemKeys, 500)) {
-        await txn.rawInsert(
-          '''
+      await txn.rawInsert(
+        'INSERT INTO items '
+        '(playlist_id, item_key, content_hash, ord, kind, group_id, title, '
+        'sort_title, stream_url, logo_url, tvg_id, tvg_name, tvg_chno, xui_id, '
+        'series_key, series_title, season_number, episode_number) '
+        'VALUES ${placeholders.join(', ')}',
+        values,
+      );
+      written += chunk.length;
+      onProgress(written);
+    }
+
+    if (isCancelled()) throw const CatalogImportCancelledException();
+    await txn.rawInsert(
+      '''
 INSERT INTO items_fts_queue(
   item_id, playlist_id, operation, old_title, priority, queued_at
 )
 SELECT id, playlist_id, 'upsert', NULL, kind, ?
 FROM items WHERE playlist_id = ?
-  AND item_key IN (${List.filled(keyChunk.length, '?').join(', ')})
 ON CONFLICT(item_id) DO UPDATE SET
   operation = 'upsert',
   priority = excluded.priority,
   queued_at = excluded.queued_at
 ''',
-          [DateTime.now().millisecondsSinceEpoch, playlistId, ...keyChunk],
-        );
-      }
-    });
+      [DateTime.now().millisecondsSinceEpoch, playlistId],
+    );
   }
 
   Future<int> _finalizeColdImport(
-    DatabaseExecutor db, {
+    DatabaseExecutor txn, {
     required String playlistId,
     required int sessionId,
     required int acceptedItems,
     required CatalogImportWorkerResult result,
     required Stopwatch totalStopwatch,
-  }) => _databaseAdapter.transaction((txn) async {
+  }) async {
     await txn.update(
       'import_sessions',
       {
@@ -530,7 +575,7 @@ GROUP BY series_key, playlist_id, group_id
       whereArgs: [sessionId],
     );
     return groupCount;
-  });
+  }
 
   Future<void> _cleanupFailedColdImport(
     DatabaseExecutor db, {

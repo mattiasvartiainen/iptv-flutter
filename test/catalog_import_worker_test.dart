@@ -129,6 +129,37 @@ http://[
       },
     );
 
+    test('sendAllRows bypasses key selection', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      unawaited(() async {
+        final request = await server.first;
+        request.response.write(
+          '#EXTM3U\n#EXTINF:-1 group-title="News",Channel\nhttps://stream.test/channel.m3u8\n',
+        );
+        await request.response.close();
+      }());
+
+      var selected = false;
+      final rows = <CatalogImportRow>[];
+      final handle = await CatalogImportWorker.start(
+        playlistId: 'playlist-all-rows',
+        playlistUrl: 'http://127.0.0.1:${server.port}/all.m3u',
+        sendAllRows: true,
+        selectRows: (_) async {
+          selected = true;
+          throw StateError('key selection should be bypassed');
+        },
+        onRows: (_, batch) async => rows.addAll(batch),
+      );
+
+      final result = await handle.done;
+
+      expect(result.itemsParsed, 1);
+      expect(rows.single.title, 'Channel');
+      expect(selected, isFalse);
+    });
+
     test('cancel stops a worker while its key selection is pending', () async {
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => server.close(force: true));

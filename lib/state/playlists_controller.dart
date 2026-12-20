@@ -464,7 +464,9 @@ class PlaylistsController extends ChangeNotifier {
             playlistId: playlistId,
             playlistName: playlist.name,
             policy: policy,
-            onProgress: _preferencesController.verboseRefreshInfo
+            onProgress:
+                intent == PlaylistLoadIntent.startup ||
+                    _preferencesController.verboseRefreshInfo
                 ? (progress) {
                     importProgress = progress;
                     final now = DateTime.now();

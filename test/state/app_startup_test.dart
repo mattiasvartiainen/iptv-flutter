@@ -7,6 +7,7 @@ import 'package:iptv_flutter/app/navigation/navigation_controller.dart';
 import 'package:iptv_flutter/services/catalog/catalog_maintenance.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
+import 'package:iptv_flutter/services/catalog/catalog_repository.dart';
 import 'package:iptv_flutter/services/diagnostics/startup_preflight.dart';
 import 'package:iptv_flutter/services/playback/fake_playback.dart';
 import 'package:iptv_flutter/services/settings/settings_repository.dart';
@@ -77,6 +78,72 @@ void main() {
     expect(find.text('Add playlist'), findsOneWidget);
     expect(find.byType(Image), findsNothing);
   });
+
+  for (final (phase, total) in <(CatalogImportPhase, int?)>[
+    (CatalogImportPhase.downloading, 200),
+    (CatalogImportPhase.downloading, null),
+    (CatalogImportPhase.starting, null),
+  ]) {
+    testWidgets('startup displays $phase progress with total $total', (
+      tester,
+    ) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(320, 480);
+      tester.platformDispatcher.textScaleFactorTestValue = 2;
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+
+      final settings = InMemorySettingsRepository();
+      await settings.upsertPlaylist(
+        const PlaylistSourceConfig.url(
+          playlistId: 'saved',
+          name: 'Saved playlist',
+          url: 'https://fixture.test/saved.m3u',
+        ),
+      );
+      settings.appSettings['active_playlist_id'] = 'saved';
+      final repository = _ProgressCatalogRepository(phase: phase, total: total);
+      final dependencies = _testDependencies(
+        settings,
+        storageInitializer: () async {},
+        repository: repository,
+        queries: InMemoryCatalogQueryService('saved', fixtureCatalog),
+      );
+      await tester.pumpWidget(IptvApp(dependencies: dependencies));
+      for (var attempt = 0; attempt < 20 && !repository.started; attempt++) {
+        await tester.pump();
+      }
+      await tester.pump();
+
+      expect(repository.started, isTrue);
+      expect(dependencies.preferencesController.verboseRefreshInfo, isFalse);
+      expect(
+        find.textContaining(
+          phase == CatalogImportPhase.starting
+              ? 'Preparing playlist'
+              : 'Downloading playlist',
+        ),
+        findsOneWidget,
+      );
+      expect(find.textContaining('private/source'), findsNothing);
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            )
+            .value,
+        total == null ? isNull : 0.5,
+      );
+      expect(find.text('Live TV'), findsNothing);
+      expect(tester.takeException(), isNull);
+
+      repository.ready.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('News 24'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   testWidgets('startup failure is safe and retry can finish initialization', (
     tester,
@@ -242,9 +309,10 @@ AppDependencies _testDependencies(
   InMemorySettingsRepository settings, {
   required Future<void> Function() storageInitializer,
   CatalogQueryService? queries,
+  CatalogRepository repository = const FixtureCatalogRepository(),
 }) {
   final controllers = createTestControllers(
-    catalogRepository: const FixtureCatalogRepository(),
+    catalogRepository: repository,
     catalogQueryService: queries,
     settingsRepository: settings,
     playbackAdapter: FakePlaybackAdapter(),
@@ -262,6 +330,40 @@ AppDependencies _testDependencies(
       playlistsController: controllers.playlists,
     ),
   );
+}
+
+class _ProgressCatalogRepository implements CatalogRepository {
+  _ProgressCatalogRepository({required this.phase, required this.total});
+
+  final CatalogImportPhase phase;
+  final int? total;
+  final ready = Completer<void>();
+  bool started = false;
+
+  @override
+  Future<CatalogLoadResult> load({
+    required String playlistUrl,
+    String? playlistId,
+    String? playlistName,
+    CatalogLoadPolicy policy = CatalogLoadPolicy.cacheFirst,
+    CatalogImportProgressCallback? onProgress,
+  }) async {
+    onProgress?.call(
+      CatalogImportProgress(
+        phase: phase,
+        startedAt: DateTime.now(),
+        current: 100,
+        total: total,
+        message: 'https://fixture.test/private/source',
+      ),
+    );
+    started = true;
+    await ready.future;
+    return CatalogLoadResult(
+      playlistId: playlistId,
+      itemCount: fixtureCatalog.length,
+    );
+  }
 }
 
 class _DelayedHomeQueries extends InMemoryCatalogQueryService {
