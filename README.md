@@ -17,7 +17,8 @@ On phones, the Home header places the owl to the left of **Bubo IPTV Player**.
 Page-specific titles and Back controls remain unchanged.
 Startup shows the owl and loading status until saved playlists and initial Home
 previews are ready, instead of briefly showing an empty Home or Add playlist
-prompt. When a refresh is due, startup also shows its progress.
+prompt. When a refresh is due, startup also shows its progress, including the
+current Live TV, Movies or Series section for Xtream imports.
 Compact touch layouts fit three Home preview cards across; desktop and TV
 layouts retain their existing sizing.
 Home section titles and **See all** open their catalogs; **Favourites** opens
@@ -329,6 +330,27 @@ New enabled playlists are downloaded immediately after saving, including
 through phone pairing. A failed first update keeps the saved playlist and
 shows a safe error; retry from Settings rather than adding it again. Adding
 another playlist does not switch away from the currently active one.
+Import and refresh progress appears without enabling verbose diagnostics.
+Item counts describe the current phase; search indexing continues in the
+background after the catalog is published.
+
+Verified Xtream Codes sources import Live TV, Movies and Series separately.
+Episodes load when a series is opened and remain cached for offline use.
+If a section's API fails, the app tries that section from the M3U playlist;
+other successfully imported sections are retained. Other playlist types keep
+the existing M3U importer.
+
+Imports fail if the response is empty, contains detected invalid or incomplete
+entries, or is an explicitly partial HTTP response. A failed refresh keeps the
+previous affected section; an Xtream first import can retain other successful
+sections if one section fails. This strict policy
+can reject providers with malformed entries that were previously skipped.
+A valid-looking response cut short exactly between entries cannot reliably be
+distinguished from an intentional removal.
+On refresh, a provider's strong ETag can avoid downloading and reimporting an
+unchanged playlist. Providers without a usable validator, redirected sources,
+and changed or failed imports use the normal full refresh instead. Existing
+catalogs must complete one full refresh before this optimization can apply.
 
 At startup, a short background HTTP check of the active playlist reports
 connection problems without delaying Home or consuming the playlist body.
@@ -339,6 +361,17 @@ refreshes still apply; if an automatic update fails, cached content remains
 available with a visible warning and **Retry playlist / Playlist settings**
 actions. Live EPG failures show user-friendly connection, account, timeout
 or provider errors with Retry. Credential-bearing URLs are never displayed.
+In each playlist's **Update interval**, **Every startup** refreshes the active
+playlist when the app starts. Other playlists using this setting refresh when
+first selected in that app session; a failed refresh can be retried.
+For existing playlists, interval changes save immediately, even if the editor
+is cancelled. Source edits and new playlists still require **Save**.
+Verified Xtream playlists also have an **Update TV guide** action on their
+Settings card. Guide updates run separately in the background after a successful
+playlist import, and the desktop Live guide shows their progress without
+blocking browsing. A failed guide update does not replace existing guide data;
+the existing per-stream EPG remains a fallback. Provider and device
+compatibility and performance still need real-world validation.
 
 If x64 compilation reports an invalid Dart kernel format after switching
 architectures, the Flutter SDK may have stale x64 artifacts. Repair those

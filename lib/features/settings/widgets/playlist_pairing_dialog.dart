@@ -3,9 +3,11 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
+import '../../../services/catalog/catalog_import_progress.dart';
 import '../../../services/settings/settings_repository.dart';
 import '../../../services/sources/playlist_pairing_server.dart';
 import '../../../state/playlists_controller.dart';
+import 'import_progress_indicator.dart';
 
 class PlaylistPairingScreen extends StatefulWidget {
   const PlaylistPairingScreen({
@@ -36,6 +38,7 @@ class _PlaylistPairingScreenState extends State<PlaylistPairingScreen> {
   Uri? _selectedAddress;
   String? _error;
   bool _saving = false;
+  CatalogImportProgress? _importProgress;
   bool _savedButUpdateFailed = false;
   bool _starting = false;
 
@@ -116,10 +119,16 @@ class _PlaylistPairingScreenState extends State<PlaylistPairingScreen> {
     if (draft == null || _saving || _savedButUpdateFailed) return;
     setState(() {
       _saving = true;
+      _importProgress = null;
       _error = null;
     });
     try {
-      final saved = await widget.controller.savePlaylistConfig(draft);
+      final saved = await widget.controller.savePlaylistConfig(
+        draft,
+        onImportProgress: (progress) {
+          if (mounted) setState(() => _importProgress = progress);
+        },
+      );
       if (!mounted) return;
       if (saved) {
         widget.onBack();
@@ -247,6 +256,10 @@ class _PlaylistPairingScreenState extends State<PlaylistPairingScreen> {
                         const CircularProgressIndicator(),
                         const SizedBox(height: 12),
                         const Text('Starting one-time pairing...'),
+                      ],
+                      if (_saving && _importProgress != null) ...[
+                        const SizedBox(height: 12),
+                        ImportProgressIndicator(progress: _importProgress!),
                       ],
                       if (_error case final error?) ...[
                         const SizedBox(height: 12),

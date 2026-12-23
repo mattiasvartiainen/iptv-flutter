@@ -1,9 +1,12 @@
 import 'package:sqflite_common/sqlite_api.dart';
 
+import '../errors/app_issue.dart';
 import '../errors/playlist_issue_mapper.dart';
 import '../logging/app_logger.dart';
 import '../security/url_redaction.dart';
 import '../storage/storage_contracts.dart';
+import '../xtream/xtream_api_client.dart';
+import '../xtream/xtream_catalog_source.dart';
 import 'catalog_import_worker.dart';
 import 'catalog_importer.dart';
 import 'catalog_repository.dart';
@@ -19,16 +22,25 @@ class CatalogSyncService implements CatalogRepository {
     required DatabaseAdapter databaseAdapter,
     required CatalogImporter importer,
     required CatalogSearchIndexer searchIndexer,
+    XtreamApiClient? xtreamClient,
+    Future<int?> Function(String playlistId, String playlistUrl)?
+    resolveXtreamImportRevision,
     AppLogger logger = const DebugAppLogger(),
   }) : _databaseAdapter = databaseAdapter,
        _importer = importer,
        _searchIndexer = searchIndexer,
+       _xtreamClient = xtreamClient,
+       _resolveXtreamImportRevision = resolveXtreamImportRevision,
        _logger = logger;
 
   final DatabaseAdapter _databaseAdapter;
   final CatalogImporter _importer;
   final CatalogSearchIndexer _searchIndexer;
+  final XtreamApiClient? _xtreamClient;
+  final Future<int?> Function(String playlistId, String playlistUrl)?
+  _resolveXtreamImportRevision;
   final AppLogger _logger;
+  final _refreshedThisSession = <String, int>{};
 
   @override
   Future<CatalogLoadResult> load({
@@ -62,29 +74,113 @@ class CatalogSyncService implements CatalogRepository {
       }
     }
     await _ensurePlaylistRefreshSettings(db, resolvedPlaylistId);
+    final sourceRevision = await _sourceRevision(db, resolvedPlaylistId);
+    var startedXtreamImport = false;
     try {
       final imported = await _searchIndexer.whilePaused(
         resolvedPlaylistId,
         () async {
-          final result = await _importer.importPlaylist(
+          final revision = await _resolveXtreamImportRevision?.call(
+            resolvedPlaylistId,
+            playlistUrl,
+          );
+          if (revision == null) {
+            final result = await _importer.importPlaylist(
+              playlistId: resolvedPlaylistId,
+              playlistUrl: playlistUrl,
+              onProgress: onProgress,
+            );
+            await _markRefreshSuccess(
+              db,
+              playlistId: resolvedPlaylistId,
+              completedAt: DateTime.now().toUtc(),
+            );
+            if (sourceRevision != null) {
+              _refreshedThisSession[resolvedPlaylistId] = sourceRevision;
+            }
+            return CatalogLoadResult(
+              playlistId: result.playlistId,
+              itemCount: result.itemCount,
+            );
+          }
+          final client = _xtreamClient;
+          if (client == null) {
+            throw StateError('Xtream import client is not configured.');
+          }
+          startedXtreamImport = true;
+          final result = await _importer.importXtreamPlaylist(
             playlistId: resolvedPlaylistId,
             playlistUrl: playlistUrl,
+            connectionRevision: revision,
+            client: client,
+            liveOutputFormat: 'm3u8',
             onProgress: onProgress,
           );
-          await _markRefreshSuccess(
-            db,
+          final count = await _countItems(db, resolvedPlaylistId);
+          for (final entry in result.apiFailures.entries) {
+            _logger.warning(
+              'xtream_section_import_failed',
+              context: {
+                'playlistId': resolvedPlaylistId,
+                'section': entry.key.name,
+                'error': redactSensitiveText(entry.value.toString()),
+              },
+            );
+          }
+          if (result.failedSections.isNotEmpty && count == 0) {
+            throw result.failedSections.values.first;
+          }
+          for (final entry in result.failedSections.entries) {
+            _logger.warning(
+              'xtream_section_fallback_failed',
+              context: {
+                'playlistId': resolvedPlaylistId,
+                'section': entry.key.name,
+                'error': redactSensitiveText(entry.value.toString()),
+              },
+            );
+          }
+          if (result.failedSections.isEmpty) {
+            await _markRefreshSuccess(
+              db,
+              playlistId: resolvedPlaylistId,
+              completedAt: DateTime.now().toUtc(),
+              connectionRevision: revision,
+            );
+            if (sourceRevision != null) {
+              _refreshedThisSession[resolvedPlaylistId] = sourceRevision;
+            }
+          }
+          final warning = result.failedSections.isNotEmpty
+              ? const AppIssue(
+                  kind: AppIssueKind.unknown,
+                  source: AppIssueSource.playlistImport,
+                  title: 'Some sections could not be refreshed',
+                  message:
+                      'Other sections remain available. Retry the playlist refresh.',
+                )
+              : result.apiFailures.isNotEmpty
+              ? const AppIssue(
+                  kind: AppIssueKind.unknown,
+                  source: AppIssueSource.playlistImport,
+                  title: 'Compatibility import used',
+                  message:
+                      'Some sections were imported from the playlist because the provider API was unavailable.',
+                )
+              : null;
+          return CatalogLoadResult(
             playlistId: resolvedPlaylistId,
-            completedAt: DateTime.now().toUtc(),
+            itemCount: count,
+            warning: warning,
           );
-          return result;
         },
       );
       _searchIndexer.scheduleIndexing(resolvedPlaylistId);
-      return CatalogLoadResult(
-        playlistId: imported.playlistId,
-        itemCount: imported.itemCount,
-      );
+      return imported;
     } catch (error, stackTrace) {
+      if (startedXtreamImport) {
+        _searchIndexer.scheduleIndexing(resolvedPlaylistId);
+      }
       if (policy != CatalogLoadPolicy.cacheFirst || cachedItems == 0) rethrow;
       if (error is! CatalogImportWorkerException && error is! FormatException) {
         rethrow;
@@ -107,6 +203,29 @@ class CatalogSyncService implements CatalogRepository {
   }
 
   Future<void> cancelImport(String playlistId) => _importer.cancel(playlistId);
+
+  Future<XtreamSectionImportResult> importXtreamSection({
+    required String playlistId,
+    required int connectionRevision,
+    required XtreamCatalogSection section,
+    required XtreamApiClient client,
+    String? liveOutputFormat,
+    CatalogImportProgressCallback? onProgress,
+  }) async {
+    final result = await _searchIndexer.whilePaused(
+      playlistId,
+      () => _importer.importXtreamSection(
+        playlistId: playlistId,
+        connectionRevision: connectionRevision,
+        section: section,
+        client: client,
+        liveOutputFormat: liveOutputFormat,
+        onProgress: onProgress,
+      ),
+    );
+    _searchIndexer.scheduleIndexing(playlistId);
+    return result;
+  }
 
   /// Aborts sessions left `running`/`reconciling` by a previous process,
   /// discarding a partial cold catalog and any warm-refresh scratch rows.
@@ -184,8 +303,11 @@ class CatalogSyncService implements CatalogRepository {
 
   Future<int> _countItems(DatabaseExecutor db, String playlistId) async {
     final rows = await db.rawQuery(
-      'SELECT COUNT(*) AS item_count FROM items WHERE playlist_id = ?',
-      [playlistId],
+      'SELECT (SELECT COUNT(*) FROM items WHERE playlist_id = ?) + '
+      '(SELECT COUNT(*) FROM series_v8 s WHERE s.playlist_id = ? '
+      'AND NOT EXISTS (SELECT 1 FROM items i WHERE i.series_key = s.series_key)) '
+      'AS item_count',
+      [playlistId, playlistId],
     );
     return (rows.single['item_count'] as num).toInt();
   }
@@ -209,6 +331,10 @@ class CatalogSyncService implements CatalogRepository {
 
     final refreshMode = (row['refresh_mode'] as String?) ?? 'weekly';
     if (refreshMode == 'manual') return false;
+    if (refreshMode == 'on_startup') {
+      final revision = await _sourceRevision(db, playlistId);
+      return revision == null || _refreshedThisSession[playlistId] != revision;
+    }
 
     final nextRefreshRaw = row['next_refresh_at'] as String?;
     if (nextRefreshRaw == null || nextRefreshRaw.isEmpty) return true;
@@ -218,6 +344,17 @@ class CatalogSyncService implements CatalogRepository {
 
     final now = DateTime.now().toUtc();
     return now.isAfter(nextRefreshAt) || now.isAtSameMomentAs(nextRefreshAt);
+  }
+
+  Future<int?> _sourceRevision(DatabaseExecutor db, String playlistId) async {
+    final rows = await db.query(
+      'playlists',
+      columns: const ['source_revision'],
+      where: 'id = ?',
+      whereArgs: [playlistId],
+      limit: 1,
+    );
+    return rows.isEmpty ? null : rows.single['source_revision'] as int;
   }
 
   Future<void> _ensurePlaylistRefreshSettings(
@@ -258,11 +395,16 @@ class CatalogSyncService implements CatalogRepository {
     DatabaseExecutor db, {
     required String playlistId,
     required DateTime completedAt,
+    int? connectionRevision,
   }) async {
     final completedIso = completedAt.toUtc().toIso8601String();
     final settingsRows = await db.query(
       'playlist_settings',
-      columns: const ['refresh_interval_hours', 'refresh_enabled'],
+      columns: const [
+        'refresh_interval_hours',
+        'refresh_enabled',
+        'refresh_mode',
+      ],
       where: 'playlist_id = ?',
       whereArgs: [playlistId],
       limit: 1,
@@ -272,7 +414,7 @@ class CatalogSyncService implements CatalogRepository {
     if (settingsRows.isNotEmpty) {
       final row = settingsRows.first;
       final refreshEnabled = (row['refresh_enabled'] as int? ?? 1) == 1;
-      if (refreshEnabled) {
+      if (refreshEnabled && row['refresh_mode'] != 'on_startup') {
         final intervalHours = row['refresh_interval_hours'] as int? ?? 168;
         nextRefreshIso = completedAt
             .toUtc()
@@ -281,7 +423,7 @@ class CatalogSyncService implements CatalogRepository {
       }
     }
 
-    await db.update(
+    final updated = await db.update(
       'playlist_settings',
       {
         'last_refresh_at': completedIso,
@@ -289,9 +431,16 @@ class CatalogSyncService implements CatalogRepository {
         'last_refresh_status': 'success',
         'updated_at': completedIso,
       },
-      where: 'playlist_id = ?',
-      whereArgs: [playlistId],
+      where: connectionRevision == null
+          ? 'playlist_id = ?'
+          : 'playlist_id = ? AND EXISTS (SELECT 1 FROM playlists p '
+                'WHERE p.id = playlist_settings.playlist_id AND p.source_revision = ? '
+                "AND p.enabled = 1 AND p.source_api_enabled = 1 AND p.source_verification = 'verified')",
+      whereArgs: [playlistId, ?connectionRevision],
     );
+    if (connectionRevision != null && updated != 1) {
+      throw const FormatException('Playlist source changed during import.');
+    }
   }
 
   Future<String> _resolvePlaylistId(String playlistUrl) async {

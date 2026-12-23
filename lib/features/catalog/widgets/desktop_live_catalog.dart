@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../models/content_item.dart';
 import '../../../services/catalog/catalog_query.dart';
+import '../../../services/epg/guide_update.dart';
 import '../../../services/epg/live_epg_repository.dart';
 import '../../../services/playback/playback_contract.dart';
 import '../../../services/playback/playback_labels.dart';
@@ -11,6 +12,7 @@ import '../../../state/app_controller.dart';
 import '../../../state/catalog_view_state.dart';
 import '../../../ui/widgets/app_scope.dart';
 import '../../../ui/widgets/app_shell_scaffold.dart';
+import '../../../ui/widgets/guide_update_status.dart';
 import '../../../ui/widgets/media_artwork.dart';
 import '../../../ui/widgets/selected_value_builder.dart';
 import '../../../ui/widgets/state_views.dart';
@@ -32,6 +34,8 @@ class _DesktopLiveCatalogState extends State<DesktopLiveCatalog> {
   CatalogViewState? _observedView;
   AppController? _observedApp;
   LiveEpgRepository? _epgRepository;
+  GuideUpdater? _guideUpdater;
+  (String?, GuideUpdatePhase?)? _lastGuideState;
   String? _epgRequestKey;
   int _epgGeneration = 0;
   bool _epgLoading = false;
@@ -48,6 +52,13 @@ class _DesktopLiveCatalogState extends State<DesktopLiveCatalog> {
     super.didChangeDependencies();
     final app = AppScope.appControllerOf(context);
     final epgRepository = AppScope.liveEpgRepositoryOf(context);
+    final guideUpdater = AppScope.playlistsControllerOf(context).guideUpdater;
+    if (_guideUpdater != guideUpdater) {
+      _guideUpdater?.removeListener(_guideChanged);
+      _guideUpdater = guideUpdater;
+      _guideUpdater?.addListener(_guideChanged);
+      _lastGuideState = null;
+    }
     if (_epgRepository != epgRepository) {
       _epgRepository = epgRepository;
       _epgRequestKey = null;
@@ -68,6 +79,7 @@ class _DesktopLiveCatalogState extends State<DesktopLiveCatalog> {
   @override
   void dispose() {
     _epgRefreshTimer?.cancel();
+    _guideUpdater?.removeListener(_guideChanged);
     _observedView?.items.removeListener(_catalogItemsChanged);
     super.dispose();
   }
@@ -156,8 +168,9 @@ class _DesktopLiveCatalogState extends State<DesktopLiveCatalog> {
   void _requestEpg(
     LiveEpgRepository? repository,
     AppController app,
-    List<CatalogItemSummary> items,
-  ) {
+    List<CatalogItemSummary> items, {
+    bool preserveCurrent = false,
+  }) {
     final view = app.catalogView;
     final channels = LiveChannelGrouping.groupPage(
       items,
@@ -172,7 +185,7 @@ class _DesktopLiveCatalogState extends State<DesktopLiveCatalog> {
     if (waitingForVariants) {
       _epgGeneration++;
       _epgRequestKey = null;
-      _epgResult = null;
+      if (!preserveCurrent) _epgResult = null;
       _epgLoading = true;
       _epgLoadFailed = false;
       return;
@@ -188,7 +201,7 @@ class _DesktopLiveCatalogState extends State<DesktopLiveCatalog> {
     if (requestKey == _epgRequestKey) return;
     _epgRequestKey = requestKey;
     final generation = ++_epgGeneration;
-    _epgResult = null;
+    if (!preserveCurrent) _epgResult = null;
     _epgLoadFailed = false;
     _epgLoading = repository != null && channels.isNotEmpty;
     if (mounted) setState(() {});
@@ -219,7 +232,6 @@ class _DesktopLiveCatalogState extends State<DesktopLiveCatalog> {
     } on Exception {
       if (!mounted || generation != _epgGeneration) return;
       setState(() {
-        _epgResult = null;
         _epgLoading = false;
         _epgLoadFailed = true;
       });
@@ -228,7 +240,27 @@ class _DesktopLiveCatalogState extends State<DesktopLiveCatalog> {
 
   void _retryEpg(AppController app) {
     _epgRequestKey = null;
-    _requestEpg(_epgRepository, app, app.catalogView.items.items);
+    _requestEpg(
+      _epgRepository,
+      app,
+      app.catalogView.items.items,
+      preserveCurrent: true,
+    );
+  }
+
+  void _guideChanged() {
+    final app = _observedApp;
+    if (!mounted || app == null) return;
+    final playlistId = app.catalogView.playlistId;
+    final state = playlistId == null
+        ? null
+        : _guideUpdater?.stateFor(playlistId);
+    final next = (playlistId, state?.phase);
+    if (state?.phase == GuideUpdatePhase.completed && next != _lastGuideState) {
+      _retryEpg(app);
+    }
+    _lastGuideState = next;
+    setState(() {});
   }
 
   Widget _buildPlayingNowNext(BuildContext context, ContentItem item) {
@@ -465,6 +497,10 @@ class _DesktopLiveCatalogState extends State<DesktopLiveCatalog> {
                             ),
                           ),
                         if (!fullscreen) ...[
+                          if (view.playlistId case final playlistId?)
+                            if (_guideUpdater?.stateFor(playlistId)
+                                case final guideState?)
+                              GuideUpdateStatus(state: guideState),
                           ListenableBuilder(
                             listenable: view,
                             builder: (context, _) {

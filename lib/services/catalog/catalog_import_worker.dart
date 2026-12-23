@@ -71,6 +71,7 @@ class CatalogImportWorker {
     required String playlistId,
     required String playlistUrl,
     String? sourceUrl,
+    String? ifNoneMatch,
     required CatalogImportRowSelector selectRows,
     required CatalogImportRowsCallback onRows,
     bool sendAllRows = false,
@@ -93,6 +94,7 @@ class CatalogImportWorker {
         playlistId: playlistId,
         playlistUrl: playlistUrl,
         sourceUrl: sourceUrl,
+        ifNoneMatch: ifNoneMatch,
         selectRows: selectRows,
         onRows: onRows,
         sendAllRows: sendAllRows,
@@ -111,6 +113,7 @@ class CatalogImportWorker {
     required String playlistId,
     required String playlistUrl,
     required String? sourceUrl,
+    required String? ifNoneMatch,
     required CatalogImportRowSelector selectRows,
     required CatalogImportRowsCallback onRows,
     required bool sendAllRows,
@@ -127,6 +130,7 @@ class CatalogImportWorker {
           'playlistUrl': playlistUrl,
           'playlistId': playlistId,
           'sourceUrl': sourceUrl ?? playlistUrl,
+          'ifNoneMatch': ifNoneMatch,
           'batchSize': batchSize,
           'sendAllRows': sendAllRows,
           'connectionTimeoutMs': connectionTimeout.inMilliseconds,
@@ -208,6 +212,7 @@ class CatalogImportWorker {
               contentLength: message['contentLength'] as int?,
               etag: message['etag'] as String?,
               lastModified: message['lastModified'] as String?,
+              redirected: message['redirected']! as bool,
             );
             onHeaders?.call(headers);
             if (!headersReady.isCompleted) headersReady.complete();
@@ -539,29 +544,65 @@ void _catalogImportWorkerEntry(Map<String, Object?> request) async {
   try {
     final client = HttpClient();
     try {
-      final httpRequest = await client
-          .getUrl(Uri.parse(request['playlistUrl']! as String))
-          .timeout(
-            Duration(milliseconds: request['connectionTimeoutMs']! as int),
-          );
-      httpRequest.headers.set(
-        HttpHeaders.acceptHeader,
-        catalogHttpAcceptHeader,
-      );
-      httpRequest.headers.set(
-        HttpHeaders.userAgentHeader,
-        catalogHttpUserAgent,
-      );
+      final url = Uri.parse(request['playlistUrl']! as String);
+      Future<HttpClientRequest> createRequest(String? etag) async {
+        final httpRequest = await client
+            .getUrl(url)
+            .timeout(
+              Duration(milliseconds: request['connectionTimeoutMs']! as int),
+            );
+        httpRequest.headers.set(
+          HttpHeaders.acceptHeader,
+          catalogHttpAcceptHeader,
+        );
+        httpRequest.headers.set(
+          HttpHeaders.userAgentHeader,
+          catalogHttpUserAgent,
+        );
+        if (etag != null) {
+          httpRequest.headers.set(HttpHeaders.ifNoneMatchHeader, etag);
+          httpRequest.followRedirects = false;
+        }
+        return httpRequest;
+      }
+
+      final etag = request['ifNoneMatch'] as String?;
+      var sentEtag = etag;
+      final httpRequest = await createRequest(etag);
       phase = 'response_headers';
-      final response = await httpRequest.close().timeout(timeout);
+      var response = await httpRequest.close().timeout(timeout);
+      if (etag != null &&
+          response.statusCode >= 300 &&
+          response.statusCode < 400 &&
+          response.statusCode != HttpStatus.notModified) {
+        await response.drain<void>().timeout(timeout);
+        sentEtag = null;
+        response = await (await createRequest(null)).close().timeout(timeout);
+      }
       statusCode = response.statusCode;
       replyTo.send({'type': 'status', 'statusCode': response.statusCode});
-      if (response.statusCode < 200 || response.statusCode >= 300) {
+      if ((response.statusCode < 200 || response.statusCode >= 300) &&
+          !(response.statusCode == HttpStatus.notModified &&
+              sentEtag != null)) {
         throw HttpException(
           catalogHttpFailureMessage(
             statusCode: response.statusCode,
             url: request['playlistUrl']! as String,
           ),
+        );
+      }
+      if (response.statusCode == HttpStatus.partialContent ||
+          response.headers[HttpHeaders.contentRangeHeader] != null ||
+          response.headers.contentType?.mimeType.toLowerCase() ==
+              'multipart/byteranges') {
+        throw const FormatException('Playlist response is incomplete.');
+      }
+      final responseEtag = response.headers.value(HttpHeaders.etagHeader);
+      if (response.statusCode == HttpStatus.notModified &&
+          responseEtag != null &&
+          responseEtag != sentEtag) {
+        throw const FormatException(
+          'Playlist response validator does not match.',
         );
       }
       final totalBytes = response.contentLength >= 0
@@ -571,9 +612,22 @@ void _catalogImportWorkerEntry(Map<String, Object?> request) async {
         'type': 'headers',
         'statusCode': response.statusCode,
         'contentLength': totalBytes,
-        'etag': response.headers.value(HttpHeaders.etagHeader),
+        'etag': responseEtag,
         'lastModified': response.headers.value(HttpHeaders.lastModifiedHeader),
+        'redirected': response.redirects.isNotEmpty,
       });
+
+      if (response.statusCode == HttpStatus.notModified) {
+        replyTo.send({
+          'type': 'done',
+          'bytesReceived': 0,
+          'itemsParsed': 0,
+          'itemsRejected': 0,
+          'duplicateUrls': 0,
+          'bodyHash': 0,
+        });
+        return;
+      }
 
       phase = 'response_body';
       await for (final text

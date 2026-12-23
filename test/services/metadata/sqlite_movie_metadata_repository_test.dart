@@ -443,6 +443,9 @@ void main() {
 
   test('v13 upgrade preserves catalog and user data', () async {
     final db = await adapter.database;
+    await db.execute('DROP TABLE epg_staging');
+    await db.execute('DROP TABLE epg_programmes');
+    await db.execute('DROP TABLE xtream_series_sources');
     await db.execute('DROP INDEX idx_items_series_membership');
     final before = await db.query('items');
     await db.execute('DROP TRIGGER invalidate_series_metadata_source');
@@ -460,7 +463,7 @@ void main() {
     final upgraded = await adapter.database;
     expect(
       (await upgraded.rawQuery('PRAGMA user_version')).single.values.single,
-      17,
+      22,
     );
     expect(await upgraded.query('items'), before);
     expect(

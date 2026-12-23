@@ -2,10 +2,12 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../../services/catalog/catalog_import_progress.dart';
+import '../../../services/epg/guide_update.dart';
 import '../../../services/errors/app_issue.dart';
 import '../../../services/settings/settings_repository.dart';
 import '../../../ui/formatting.dart';
 import '../../../ui/theme/app_tokens.dart';
+import '../../../ui/widgets/guide_update_status.dart';
 import '../../../ui/widgets/inline_issue.dart';
 import 'import_progress_indicator.dart';
 import 'playlist_error_details.dart';
@@ -17,6 +19,8 @@ class PlaylistCard extends StatelessWidget {
     required this.isActive,
     required this.isRefreshing,
     this.progress,
+    this.guideProgress,
+    this.onUpdateGuide,
     this.issue,
     this.errorDiagnostics,
     required this.onSelect,
@@ -29,6 +33,8 @@ class PlaylistCard extends StatelessWidget {
   final bool isActive;
   final bool isRefreshing;
   final CatalogImportProgress? progress;
+  final GuideUpdateState? guideProgress;
+  final VoidCallback? onUpdateGuide;
   final AppIssue? issue;
   final String? errorDiagnostics;
   final VoidCallback onSelect;
@@ -115,18 +121,26 @@ class PlaylistCard extends StatelessWidget {
                       ],
                       const SizedBox(height: 4),
                       Text(
-                        'Refresh: ${refresh?.refreshMode.name ?? 'weekly'}${refresh?.nextRefreshAt == null ? '' : ' · next ${formatDate(refresh!.nextRefreshAt!)}'}',
+                        'Refresh: ${refresh?.refreshMode == RefreshMode.onStartup ? 'every startup' : refresh?.refreshMode.name ?? 'weekly'}${refresh?.nextRefreshAt == null ? '' : ' · next ${formatDate(refresh!.nextRefreshAt!)}'}',
                       ),
                       if (progress != null) ...[
                         const SizedBox(height: 8),
                         ImportProgressIndicator(progress: progress!),
+                      ],
+                      if (guideProgress != null) ...[
+                        const SizedBox(height: 8),
+                        GuideUpdateStatus(state: guideProgress!),
                       ],
                     ],
                   );
                   final actions = _PlaylistActions(
                     playlistName: playlist.name,
                     isRefreshing: isRefreshing,
+                    showGuideUpdate:
+                        playlist.sourceKind == PlaylistSourceKind.xtream,
                     onRefresh: onRefresh,
+                    onUpdateGuide: onUpdateGuide,
+                    isUpdatingGuide: guideProgress?.isRunning ?? false,
                     onEdit: onEdit,
                     onDelete: onDelete,
                   );
@@ -180,14 +194,20 @@ class _PlaylistActions extends StatefulWidget {
   const _PlaylistActions({
     required this.playlistName,
     required this.isRefreshing,
+    required this.showGuideUpdate,
     required this.onRefresh,
+    required this.onUpdateGuide,
+    required this.isUpdatingGuide,
     required this.onEdit,
     required this.onDelete,
   });
 
   final String playlistName;
   final bool isRefreshing;
+  final bool showGuideUpdate;
   final VoidCallback onRefresh;
+  final VoidCallback? onUpdateGuide;
+  final bool isUpdatingGuide;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -268,6 +288,18 @@ class _PlaylistActionsState extends State<_PlaylistActions> {
                       : const Icon(Icons.refresh),
                   label: Text(widget.isRefreshing ? 'Refreshing' : 'Refresh'),
                 ),
+                if (widget.showGuideUpdate)
+                  OutlinedButton.icon(
+                    onPressed: widget.isUpdatingGuide
+                        ? null
+                        : widget.onUpdateGuide,
+                    icon: const Icon(Icons.tv),
+                    label: Text(
+                      widget.isUpdatingGuide
+                          ? 'Updating TV guide'
+                          : 'Update TV guide',
+                    ),
+                  ),
                 OutlinedButton.icon(
                   onPressed: widget.onEdit,
                   icon: const Icon(Icons.edit),

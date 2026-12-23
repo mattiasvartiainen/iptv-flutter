@@ -92,6 +92,75 @@ void main() {
     },
   );
 
+  test('startup refresh setting persists without a scheduled date', () async {
+    await repository.upsertPlaylist(url());
+    await repository.upsertPlaylistRefreshSettings(
+      PlaylistRefreshSettings(
+        playlistId: 'source',
+        refreshEnabled: true,
+        refreshMode: RefreshMode.weekly,
+        refreshIntervalHours: 168,
+        lastRefreshAt: DateTime.utc(2026, 12, 1),
+        nextRefreshAt: DateTime.utc(2026, 12, 8),
+        lastRefreshStatus: 'success',
+      ),
+    );
+    await repository.upsertPlaylist(url(), refreshMode: RefreshMode.onStartup);
+    final stored = await repository.getPlaylistRefreshSettings('source');
+    expect(stored?.refreshMode, RefreshMode.onStartup);
+    expect(stored?.refreshEnabled, isTrue);
+    expect(stored?.nextRefreshAt, isNull);
+    await adapter.close();
+    final reopened = await repository.getPlaylist('source');
+    expect(reopened?.refreshSettings?.refreshMode, RefreshMode.onStartup);
+    expect(reopened?.refreshSettings?.nextRefreshAt, isNull);
+    expect(reopened?.refreshSettings?.lastRefreshAt, DateTime.utc(2026, 12, 1));
+  });
+
+  test(
+    'changing refresh mode preserves source and last refresh metadata',
+    () async {
+      await repository.upsertPlaylist(url());
+      final last = DateTime.utc(2026, 12, 1);
+      await repository.upsertPlaylistRefreshSettings(
+        PlaylistRefreshSettings(
+          playlistId: 'source',
+          refreshEnabled: true,
+          refreshMode: RefreshMode.weekly,
+          refreshIntervalHours: 168,
+          lastRefreshAt: last,
+          lastRefreshStatus: 'success',
+        ),
+      );
+      await database.update(
+        'playlist_settings',
+        {'min_refresh_interval_s': 2345},
+        where: 'playlist_id = ?',
+        whereArgs: ['source'],
+      );
+      final source = (await database.query('playlists')).single;
+      final writes = secrets.writeCount;
+      await repository.setPlaylistRefreshMode('source', RefreshMode.daily);
+      final saved = (await repository.getPlaylistRefreshSettings('source'))!;
+      expect(saved.refreshMode, RefreshMode.daily);
+      expect(saved.nextRefreshAt, last.add(const Duration(days: 1)));
+      expect(saved.lastRefreshAt, last);
+      expect(saved.lastRefreshStatus, 'success');
+      expect(
+        (await database.query(
+          'playlist_settings',
+        )).single['min_refresh_interval_s'],
+        2345,
+      );
+      expect((await database.query('playlists')).single, source);
+      expect(secrets.writeCount, writes);
+      await expectLater(
+        repository.setPlaylistRefreshMode('missing', RefreshMode.daily),
+        throwsStateError,
+      );
+    },
+  );
+
   test(
     'playlist edits commit source, schedule and group visibility together',
     () async {

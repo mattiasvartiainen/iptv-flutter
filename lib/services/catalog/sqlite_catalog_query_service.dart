@@ -21,12 +21,14 @@ class SqliteCatalogQueryService
   SqliteCatalogQueryService({
     required DatabaseAdapter databaseAdapter,
     required CatalogSearchIndexer searchIndexer,
+    this.ensureSeriesEpisodes,
     this.telemetry = const NoopAppTelemetry(),
   }) : _databaseAdapter = databaseAdapter,
        _searchIndexer = searchIndexer;
 
   final DatabaseAdapter _databaseAdapter;
   final CatalogSearchIndexer _searchIndexer;
+  final Future<void> Function(int seriesKey)? ensureSeriesEpisodes;
   final AppTelemetry telemetry;
 
   @override
@@ -259,6 +261,7 @@ class SqliteCatalogQueryService
       telemetry.measure('db.query.seasons', () async {
         final seriesKey = int.tryParse(seriesId);
         if (seriesKey == null) return const [];
+        await ensureSeriesEpisodes?.call(seriesKey);
         final db = await _databaseAdapter.database;
         final rows = await db.rawQuery(
           '''

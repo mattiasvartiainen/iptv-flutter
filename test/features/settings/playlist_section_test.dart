@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/app/navigation/app_route.dart';
@@ -14,6 +16,42 @@ import '../../support/catalog_fixtures.dart';
 import '../../support/in_memory_settings_repository.dart';
 
 void main() {
+  testWidgets('refresh shows progress without verbose diagnostics', (
+    tester,
+  ) async {
+    final settings = InMemorySettingsRepository();
+    await settings.upsertPlaylist(
+      const PlaylistSourceConfig.url(
+        playlistId: 'first',
+        name: 'first',
+        url: 'https://fixture.test/first.m3u',
+      ),
+    );
+    final repository = _FailingRepository()..gate = Completer<void>();
+    final harness = await pumpIptvApp(
+      tester,
+      settingsRepository: settings,
+      catalogRepository: repository,
+      loadFixturePlaylist: false,
+      size: const Size(1440, 1000),
+    );
+    await harness.controllers.playlists.refreshPlaylists();
+    harness.controllers.app.navigationController.resetToHomeAndPush(
+      const SettingsRoute(),
+    );
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Refresh'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Refresh'));
+    await tester.pump();
+
+    expect(find.textContaining('Writing items… 1 / 4 items'), findsOneWidget);
+    expect(find.byType(PlaylistErrorDetails), findsNothing);
+    repository.gate!.complete();
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Writing items…'), findsNothing);
+  });
+
   testWidgets(
     'playlist HTTP 511 stays on its card and supports remote retry and Back',
     (tester) async {
@@ -132,6 +170,7 @@ void main() {
 
 class _FailingRepository implements CatalogRepository {
   bool fail = true;
+  Completer<void>? gate;
 
   @override
   Future<CatalogLoadResult> load({
@@ -141,6 +180,18 @@ class _FailingRepository implements CatalogRepository {
     CatalogLoadPolicy policy = CatalogLoadPolicy.cacheFirst,
     CatalogImportProgressCallback? onProgress,
   }) async {
+    if (gate case final pending?) {
+      onProgress?.call(
+        CatalogImportProgress(
+          phase: CatalogImportPhase.importing,
+          startedAt: DateTime.now(),
+          current: 1,
+          total: 4,
+          currentOperation: 'bulk_writing',
+        ),
+      );
+      await pending.future;
+    }
     if (fail) {
       throw const CatalogImportWorkerException(
         errorType: 'HttpException',

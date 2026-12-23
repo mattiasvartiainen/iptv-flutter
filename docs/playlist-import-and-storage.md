@@ -22,6 +22,7 @@ the complete parsed playlist:
 Configured M3U/Xtream source
   -> PlaylistsController resolves credentials/URL
   -> CatalogSyncService decides cache-first versus network refresh
+  -> Eligible unchanged direct sources can complete on HTTP 304
   -> CatalogImportWorker downloads/parses in a separate Dart isolate
   -> CatalogImporter retains all parsed rows in memory
   -> Warm refresh compares against one in-memory key/hash/ordinal snapshot
@@ -45,7 +46,7 @@ The previous warm catalog remains available while a warm import is running. Scra
 
 - `PlaylistSourceKind.url`: direct M3U/M3U8 URL.
 - `PlaylistSourceKind.xtream`: server, username and password.
-- Xtream currently resolves to a combined M3U URL:
+- Xtream resolves to a combined M3U compatibility URL:
 
 ```text
 {normalized-server}/get.php
@@ -71,9 +72,13 @@ Xtream metadata is a separate lazy provider path. Movie and series metadata APIs
 6. Manual refresh still reaches the importer.
 7. The search index is paused during import and resumed afterward.
 
-Refresh scheduling currently uses `playlist_settings.refresh_enabled`, `refresh_mode`, and `next_refresh_at`. The schema columns for conditional download metadata exist, but the worker does not currently send `If-None-Match` or `If-Modified-Since` and does not implement HTTP `304` as a catalogue short-circuit.
+Refresh scheduling uses `playlist_settings.refresh_enabled`, `refresh_mode`,
+and `next_refresh_at`. After a successful full import from a direct response,
+a strong ETag can be used in `If-None-Match`. A matching HTTP 304 completes
+without downloading or parsing the playlist, loading the warm item snapshot,
+or reconciling catalog rows. Previously queued search indexing can still run.
 
-The playlist's body metadata is stored after a completed warm import:
+The playlist's body metadata is stored after a completed cold or warm import:
 
 - `source_content_hash`
 - `source_content_length`
@@ -82,7 +87,16 @@ The playlist's body metadata is stored after a completed warm import:
 - `last_checked_at`
 - `last_changed_at`
 
-For cold imports, the schema stores some session and result data but the warm `playlists` snapshot fields are not updated in the same code path.
+The validator is bound to the exact requested source fingerprint, source
+revision, import semantics version and committed item count. The latest session
+must have succeeded; the 304 transaction rechecks the binding, count and
+absence of concurrent imports before recording an `unchanged` session. A source
+edit, failed/cancelled import, changed version or missing metadata requires a
+full import. Older catalogs need one successful full import to establish this
+binding. Weak ETags and Last-Modified alone are not used. Redirected responses
+are imported normally; a conditional redirect is retried unconditionally
+without forwarding the validator. Unexpected or mismatching 304 responses
+fail safely. This relies on providers correctly implementing strong ETags.
 
 ### 2.3 UI/controller progress
 
@@ -91,7 +105,8 @@ For cold imports, the schema stores some session and result data but the warm `p
 It reports:
 
 - root import started/succeeded/failed events;
-- the current `CatalogImportProgress` callback only when verbose refresh information is enabled;
+- phase-specific `CatalogImportProgress` during imports and refreshes, independent
+  of the verbose diagnostics preference;
 - callback throttling of roughly 200 ms;
 - active issue and status transitions;
 - cancellation through `CatalogRepository.cancelImport`.
@@ -104,7 +119,17 @@ It reports:
 - invokes cancellation callbacks;
 - exports throttled progress heartbeats and completion events to OTLP when configured.
 
-The UI may display download bytes and parsed/items counts while importing. The counts are estimates or phase-specific results, not a promise that every count has completed durable publication.
+The UI displays progress for new playlists, phone pairing and refreshes.
+Startup and Settings show the current Xtream section when known; changes in
+section and the start of its import are reported without waiting for the
+normal progress-notification throttle.
+The per-playlist **Every startup** interval refreshes the active playlist on
+app startup and other playlists on first selection in the session. A successful
+refresh is remembered for that source revision in memory; failed attempts can
+retry, and existing cached content remains available on automatic failure.
+Download bytes and item counts are phase-specific, not a promise that the
+catalog has been committed. Finalization is indeterminate; search indexing is
+queued in the background rather than reported as already complete.
 
 ## 3. Worker download and parsing
 
@@ -173,6 +198,11 @@ The worker reports:
 
 Credential-bearing URL and native error text are redacted before telemetry. `CatalogImportWorkerException` retains sanitized network diagnostics and a redacted stack context.
 
+The worker rejects HTTP 206, responses with `Content-Range`, and multipart
+byte-range responses. HTTP framing failures such as a prematurely closed body
+also fail the import. Compressed response lengths are not compared to decoded
+text lengths.
+
 Cancellation kills the worker isolate, completes cancellation state, and cleans import scratch state. A cancellation that reaches SQL cleanup is marked `cancelled` rather than `failed`.
 
 ## 4. Cold import behavior
@@ -187,7 +217,7 @@ A cold import is selected when `items` contains no rows for the playlist ID.
 2. Inserts an `import_sessions` row with tier `cold_import` and state `running`.
 3. Starts the worker with every batch index selected.
 4. Collects all accepted rows in `parsedRows` while the worker runs; no catalog rows are written yet.
-5. After successful parsing, opens one bulk-load transaction.
+5. Rejects an empty result or any detected invalid/incomplete record, then opens one bulk-load transaction.
 6. Inserts missing groups, resolves group IDs, and inserts up to 50 item rows per multi-row SQL statement.
 7. Queues FTS upserts with one set-based `INSERT ... SELECT`.
 8. Recounts groups, derives `series_v8`, marks the session `done`, and commits.
@@ -265,18 +295,24 @@ After download and parsing finish, `_finalizeWarmImport()` runs one SQLite trans
 3. Determine whether episode/series derivation must rebuild.
 4. Insert/update groups from `import_rows`.
 5. Queue FTS upserts for staged rows.
-6. Queue FTS deletes for removed rows when no item was rejected.
+6. Queue FTS deletes for removed rows.
 7. Upsert staged items.
 8. Queue FTS upserts for newly assigned item IDs.
 9. Apply changed ordinals from `import_seen`.
-10. Delete items absent from `import_seen` when no items were rejected.
+10. Delete items absent from `import_seen`.
 11. Recount and reorder groups.
 12. Rebuild `series_v8` if episode changes exist, or update moved series ordinals.
 13. Mark the session `done`.
 14. Store body and response metadata on `playlists`.
 15. Delete scratch `import_rows` and `import_seen`.
 
-If the source contains any rejected rows, reconciliation deliberately skips removals and stale deletion. This avoids replacing a valid catalog with a partial result from a malformed/truncated playlist.
+Before reconciliation, an empty result or any detected invalid/incomplete
+record fails the entire import, retaining the old catalog and recording the
+rejected count in the failed session. This is stricter than skipping malformed
+entries and may reject some providers. Defensive deletion guards remain in
+reconciliation, but a successfully validated import has no rejected records.
+Valid shorter playlists can still remove items. A response ending cleanly
+between records cannot reliably be distinguished from an intentional removal.
 
 Warm reconciliation is set-based SQL and does not contain a per-row savepoint fallback. Generic fallback and silent slow-path behavior have been removed from this pipeline.
 
@@ -287,7 +323,7 @@ On an application kill or startup recovery:
 - old live `items` remain unchanged;
 - warm `import_rows` and `import_seen` are deleted;
 - the import session becomes `aborted`;
-- no `playlists.source_content_*` snapshot is committed unless warm reconciliation completed;
+- no new validator metadata is committed unless a full catalog publication completed;
 - FTS queue entries created before the interrupted reconciliation may remain, and search indexing can resume them.
 
 Cancelled warm imports clean the same scratch rows and mark `cancelled`.
@@ -318,7 +354,9 @@ Database configuration:
 
 ## 7. Xtream behavior
 
-Xtream source configuration still uses its resolved `{server}/get.php` M3U URL for the primary playlist import. The current implementation does not separately download `/player_api.php?action=get_live_streams`, VOD streams and series categories for catalog import.
+Normal loads select the separate API path for verified, enabled Xtream Codes
+sources. Unverified Xtream sources and other playlist types use the existing
+M3U path. The source revision and resolved URL are checked before selection.
 
 Implemented Xtream behavior:
 
@@ -328,8 +366,36 @@ Implemented Xtream behavior:
 - lazy series metadata and episode membership;
 - provider metadata caching in separate append-only migrations;
 - provider metadata excluded from primary catalog import reconciliation.
+- Live/Movies sections:
+  category and stream responses are validated, then one section is reconciled
+  transactionally through the existing import and search-index machinery.
+  The caller supplies the Live output format. Unrecognized existing streams
+  are retained, and ambiguous provider identities fail without publication.
+  A successful section invalidates the combined-M3U conditional validator.
+- the Series section publishes summaries transactionally.
+  Episodes are loaded on demand, checked against existing episode identities,
+  and cached for offline use. Matching existing series by title and group alone
+  remains provisional until membership is verified. Episode-level search cannot
+  include episodes that have not yet been loaded.
 
-A future direct Xtream importer would need to use category APIs and stream APIs while retaining credentials safely and publishing each section atomically.
+Sections run under one coordinated, cancellable operation, with progress for
+each section. If a section fails, the combined M3U is downloaded and validated,
+but only that section is reconciled. A failed fallback leaves that section's
+last-good content intact and returns a warning; other sections can still
+complete. An entirely failed first import reports an error. If several sections
+need fallback, the combined playlist is currently downloaded once per section.
+After a successful catalog import, verified Xtream sources separately update
+their XMLTV guide in the background. Settings also offers a per-playlist
+**Update TV guide** action; the desktop Live guide shows non-blocking status.
+XMLTV is streamed and staged in batches with a 256 MiB decoded-input and two
+million programme limit. Publication replaces the previous guide in a
+transaction only after validation and a source-revision check. Failed updates
+retain the previous guide; cached programmes are matched by `tvg-id`, with
+per-stream Xtream EPG as fallback. Time values require at least minute
+precision; absent offsets use UTC. Incomplete or invalid programmes reject the
+update rather than publish a partial guide. Parsing and database writes still
+run on the app isolate, and real-provider compatibility, performance and TV
+responsiveness have not been validated.
 
 ## 8. Telemetry
 
@@ -390,7 +456,8 @@ Use 20k, 100k and 500k sizes only after the process and native assets are stable
 - The UI never loads an entire production catalog into paged state.
 - Warm reconciliation is atomic at the transaction boundary.
 - Warm interruption preserves the previous live catalog.
-- Rejection of any parsed item disables stale-row deletion in warm reconciliation.
+- Any detected rejected record or empty catalog fails before cold publication or warm reconciliation.
+- HTTP framing and explicit partial responses fail; clean record-boundary truncation is not reliably detectable.
 - Cold cancellation deletes partial live rows.
 - Favourites/progress/history are independent enough to survive catalog row refresh.
 - Search indexing is incremental and resumable.
@@ -405,7 +472,7 @@ The first Linux trial improved 500k cold import from about 125 seconds to about
 50 seconds, but synthetic-process peak RSS is about 1.06 GB. These timings do
 not establish LG performance. Current risks and follow-up bottlenecks are:
 
-1. HTTP repeat: no conditional request or unchanged-body short-circuit.
+1. HTTP repeat: only compliant strong-ETag 304 responses short-circuit; no body-digest shortcut exists.
 2. Memory: the application retains every parsed row; warm refresh also holds the existing key/hash/ordinal map and a changed-row list. Validate peak RSS on actual TVs and low-memory Android devices.
 3. Bulk transaction duration: one large atomic transaction avoids hundreds of commits but can hold the SQLite writer for a long time and delay unrelated database writes.
 4. Warm staging SQL: all seen keys and changed rows are inserted inside that transaction; measure these writes separately.

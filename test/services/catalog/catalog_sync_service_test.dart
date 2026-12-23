@@ -169,6 +169,7 @@ void main() {
       'created_at': DateTime.now().toUtc().toIso8601String(),
       'updated_at': DateTime.now().toUtc().toIso8601String(),
     });
+
     await db.insert('playlist_settings', {
       'playlist_id': 'cache-first',
       'refresh_enabled': 1,
@@ -208,6 +209,88 @@ void main() {
     );
     expect(server.requestCount, 2);
   });
+
+  test(
+    'startup refresh runs once per playlist and retries after failure',
+    () async {
+      final db = await adapter.database;
+      for (final id in ['active', 'other']) {
+        await db.insert('playlists', {
+          'id': id,
+          'name': id,
+          'secure_storage_key': id,
+          'created_at': DateTime.utc(2026).toIso8601String(),
+          'updated_at': DateTime.utc(2026).toIso8601String(),
+        });
+        await db.insert('playlist_settings', {
+          'playlist_id': id,
+          'refresh_enabled': 1,
+          'refresh_mode': 'on_startup',
+          'refresh_interval_hours': 0,
+          'updated_at': DateTime.utc(2026).toIso8601String(),
+        });
+      }
+      final seed = createCatalogSyncService(adapter);
+      for (final id in ['active', 'other']) {
+        await seed.load(
+          playlistId: id,
+          playlistUrl: server.url('/playlist.m3u'),
+          policy: CatalogLoadPolicy.networkOnly,
+        );
+      }
+      expect(server.requestCount, 2);
+      final sync = createCatalogSyncService(adapter);
+      Future<CatalogLoadResult> load(
+        String id, {
+        CatalogLoadPolicy policy = CatalogLoadPolicy.cacheFirst,
+      }) => sync.load(
+        playlistId: id,
+        playlistUrl: server.url('/playlist.m3u'),
+        policy: policy,
+      );
+      await load('active', policy: CatalogLoadPolicy.cacheOnly);
+      expect(server.requestCount, 2);
+      await load('active');
+      expect(server.requestCount, 3);
+      expect(
+        (await db.query(
+          'playlist_settings',
+          where: 'playlist_id = ?',
+          whereArgs: ['active'],
+        )).single['next_refresh_at'],
+        isNull,
+      );
+      await load('active');
+      expect(server.requestCount, 3);
+      await load('other');
+      expect(server.requestCount, 4);
+      await db.update(
+        'playlists',
+        {'source_revision': 1},
+        where: 'id = ?',
+        whereArgs: ['active'],
+      );
+      await load('active');
+      expect(server.requestCount, 5);
+
+      final restarted = createCatalogSyncService(adapter);
+      server.responses.remove('/playlist.m3u');
+      final failed = await restarted.load(
+        playlistId: 'active',
+        playlistUrl: server.url('/playlist.m3u'),
+      );
+      expect(failed.itemCount, 2);
+      expect(failed.warning, isNotNull);
+      server.responses['/playlist.m3u'] = _playlist;
+      final retry = await restarted.load(
+        playlistId: 'active',
+        playlistUrl: server.url('/playlist.m3u'),
+      );
+      expect(retry.itemCount, 2);
+      expect(retry.warning, isNull);
+      expect(server.requestCount, 7);
+    },
+  );
 }
 
 class _RecordingSearchIndexer implements CatalogSearchIndexer {

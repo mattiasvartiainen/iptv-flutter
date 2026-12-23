@@ -11,6 +11,7 @@ import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
 import 'package:iptv_flutter/services/catalog/favorite_repository.dart';
 import 'package:iptv_flutter/services/catalog/m3u_parser.dart';
+import 'package:iptv_flutter/services/epg/guide_update.dart';
 import 'package:iptv_flutter/services/epg/live_epg_repository.dart';
 import 'package:iptv_flutter/services/playback/playback_contract.dart';
 import 'package:iptv_flutter/ui/widgets/media_artwork.dart';
@@ -21,6 +22,23 @@ import 'package:material_ui/material_ui.dart';
 import '../support/app_harness.dart';
 import '../support/controlled_playback.dart';
 import '../support/visual_fixture_http.dart';
+
+class _GuideUpdater extends GuideUpdater {
+  GuideUpdateState? state;
+  void set(GuideUpdateState value) {
+    state = value;
+    notifyListeners();
+  }
+
+  @override
+  GuideUpdateState? stateFor(String playlistId) => state;
+
+  @override
+  Future<void> update(String playlistId) async {}
+
+  @override
+  Future<void> shutdown() async {}
+}
 
 const _movie = ContentItem(
   id: 'movie',
@@ -68,6 +86,54 @@ List<ContentItem> _withCatalogKeys(
 ];
 
 void main() {
+  testWidgets('guide update status does not hide the visible timeline', (
+    tester,
+  ) async {
+    final updater = _GuideUpdater();
+    addTearDown(updater.dispose);
+    final epg = _FixtureLiveEpgRepository();
+    final harness = await pumpIptvApp(
+      tester,
+      catalogQueryService: InMemoryCatalogQueryService(
+        'test-fixture-playlist',
+        const [_live],
+      ),
+      liveEpgRepository: epg,
+      guideUpdater: updater,
+      capabilities: const PlatformCapabilities(
+        primaryInput: PrimaryInput.pointer,
+        hasHardwareBack: false,
+        supportsHover: true,
+      ),
+      size: const Size(1280, 800),
+    );
+    harness.controllers.app.openLiveTv();
+    await tester.pumpAndSettle();
+    expect(find.text('Fixture current programme'), findsOneWidget);
+    updater.set(
+      const GuideUpdateState(phase: GuideUpdatePhase.importing, current: 209),
+    );
+    await tester.pump();
+    expect(find.text('Updating TV guide… 209 programmes'), findsOneWidget);
+    expect(find.text('Fixture current programme'), findsOneWidget);
+    expect(find.byKey(const ValueKey('desktop-epg-guide')), findsOneWidget);
+    epg.gate = Completer<void>();
+    updater.set(
+      const GuideUpdateState(phase: GuideUpdatePhase.completed, current: 209),
+    );
+    await tester.pump();
+    expect(find.text('Fixture current programme'), findsOneWidget);
+    epg.gate!.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Fixture current programme'), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(
+      harness.controllers.app.navigationController.currentRoute,
+      isA<HomeRoute>(),
+    );
+  });
+
   testWidgets(
     'desktop EPG failure explains the cause and supports remote retry',
     (tester) async {
@@ -536,6 +602,7 @@ https://example.invalid/live/no-logo.m3u8
       );
       await tester.pump(const Duration(milliseconds: 20));
     }
+
     expect(rawImage, findsOneWidget);
     final noLogo = find.widgetWithText(ListTile, 'No logo');
     expect(
@@ -954,12 +1021,14 @@ class _FixtureLiveEpgRepository implements LiveEpgRepository {
   final bool longCurrent;
   LiveEpgFailure? failure;
   int calls = 0;
+  Completer<void>? gate;
 
   @override
   Future<LiveEpgGroupResult> loadNowNext(
     List<CatalogItemSummary> channels,
   ) async {
     calls++;
+    await gate?.future;
     if (failure != null) {
       return LiveEpgGroupResult(
         schedules: const {},

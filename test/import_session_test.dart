@@ -60,6 +60,10 @@ https://stream.test/alpha.m3u8
         isNotEmpty,
       );
       expect(
+        progress.where((event) => event.currentOperation == 'finalizing'),
+        isNotEmpty,
+      );
+      expect(
         progress
             .where((event) => event.phase != CatalogImportPhase.starting)
             .every((event) => event.importSessionId == session['id']),

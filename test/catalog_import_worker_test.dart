@@ -80,6 +80,41 @@ http://[
     );
 
     test(
+      'accepts a complete gzip response with compressed content length',
+      () async {
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        addTearDown(() => server.close(force: true));
+        final encoded = gzip.encode(
+          utf8.encode(
+            '#EXTM3U\n#EXTINF:-1,Café\nhttps://stream.test/channel\n',
+          ),
+        );
+        unawaited(() async {
+          final request = await server.first;
+          request.response.headers.set(
+            HttpHeaders.contentEncodingHeader,
+            'gzip',
+          );
+          request.response.contentLength = encoded.length;
+          request.response.add(encoded);
+          await request.response.close();
+        }());
+        final rows = <CatalogImportRow>[];
+        final handle = await CatalogImportWorker.start(
+          playlistId: 'compressed',
+          playlistUrl: 'http://127.0.0.1:${server.port}/playlist.m3u',
+          selectRows: (batch) async =>
+              List.generate(batch.itemKeys.length, (index) => index),
+          onRows: (_, batch) async => rows.addAll(batch),
+        );
+
+        final result = await handle.done;
+        expect(result.itemsRejected, 0);
+        expect(rows.single.title, 'Café');
+      },
+    );
+
+    test(
       'waits for row acknowledgement before requesting the next batch',
       () async {
         final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);

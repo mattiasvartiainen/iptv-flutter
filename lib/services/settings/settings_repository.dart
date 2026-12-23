@@ -203,7 +203,7 @@ class ManagedPlaylist {
         );
 }
 
-enum RefreshMode { manual, daily, every3Days, weekly, every2Weeks }
+enum RefreshMode { manual, onStartup, daily, every3Days, weekly, every2Weeks }
 
 class PlaylistRefreshSettings {
   const PlaylistRefreshSettings({
@@ -240,6 +240,7 @@ abstract interface class SettingsRepository {
   Future<PlaylistRefreshSettings?> getPlaylistRefreshSettings(
     String playlistId,
   );
+  Future<void> setPlaylistRefreshMode(String playlistId, RefreshMode mode);
   Future<void> upsertPlaylistRefreshSettings(PlaylistRefreshSettings settings);
   Future<void> setCategoryHidden({
     required String playlistId,
@@ -344,6 +345,7 @@ class SqliteSettingsRepository
 
   static const Map<RefreshMode, String> _refreshModeToDb = {
     RefreshMode.manual: 'manual',
+    RefreshMode.onStartup: 'on_startup',
     RefreshMode.daily: 'daily',
     RefreshMode.every3Days: 'every_3_days',
     RefreshMode.weekly: 'weekly',
@@ -555,35 +557,7 @@ LIMIT 1
         'updated_at': now,
       }, conflictAlgorithm: ConflictAlgorithm.ignore);
       if (refreshMode != null) {
-        final hours = switch (refreshMode) {
-          RefreshMode.manual => 0,
-          RefreshMode.daily => 24,
-          RefreshMode.every3Days => 72,
-          RefreshMode.weekly => 168,
-          RefreshMode.every2Weeks => 336,
-        };
-        final rows = await txn.query(
-          'playlist_settings',
-          columns: ['last_refresh_at'],
-          where: 'playlist_id = ?',
-          whereArgs: [playlistId],
-          limit: 1,
-        );
-        final last = _tryParseDateTime(rows.first['last_refresh_at']);
-        await txn.update(
-          'playlist_settings',
-          {
-            'refresh_enabled': refreshMode == RefreshMode.manual ? 0 : 1,
-            'refresh_mode': _refreshModeToDb[refreshMode],
-            'refresh_interval_hours': hours,
-            'next_refresh_at': refreshMode == RefreshMode.manual || last == null
-                ? null
-                : last.add(Duration(hours: hours)).toUtc().toIso8601String(),
-            'updated_at': now,
-          },
-          where: 'playlist_id = ?',
-          whereArgs: [playlistId],
-        );
+        await _writePlaylistRefreshMode(txn, playlistId, refreshMode, now);
       }
       for (final entry in groupVisibility.entries) {
         final kind = switch (entry.key.$1) {
@@ -793,6 +767,58 @@ SELECT 'delete', id, title FROM items WHERE playlist_id = ?
       lastRefreshAt: _tryParseDateTime(row['last_refresh_at']),
       nextRefreshAt: _tryParseDateTime(row['next_refresh_at']),
       lastRefreshStatus: row['last_refresh_status'] as String?,
+    );
+  }
+
+  @override
+  Future<void> setPlaylistRefreshMode(String playlistId, RefreshMode mode) =>
+      _databaseAdapter.transaction(
+        (txn) => _writePlaylistRefreshMode(
+          txn,
+          playlistId,
+          mode,
+          DateTime.now().toUtc().toIso8601String(),
+        ),
+      );
+
+  Future<void> _writePlaylistRefreshMode(
+    DatabaseExecutor db,
+    String playlistId,
+    RefreshMode mode,
+    String now,
+  ) async {
+    final hours = switch (mode) {
+      RefreshMode.manual || RefreshMode.onStartup => 0,
+      RefreshMode.daily => 24,
+      RefreshMode.every3Days => 72,
+      RefreshMode.weekly => 168,
+      RefreshMode.every2Weeks => 336,
+    };
+    final rows = await db.query(
+      'playlist_settings',
+      columns: ['last_refresh_at'],
+      where: 'playlist_id = ?',
+      whereArgs: [playlistId],
+      limit: 1,
+    );
+    if (rows.isEmpty) throw StateError('Playlist refresh settings not found.');
+    final last = _tryParseDateTime(rows.single['last_refresh_at']);
+    await db.update(
+      'playlist_settings',
+      {
+        'refresh_enabled': mode == RefreshMode.manual ? 0 : 1,
+        'refresh_mode': _refreshModeToDb[mode]!,
+        'refresh_interval_hours': hours,
+        'next_refresh_at':
+            mode == RefreshMode.manual ||
+                mode == RefreshMode.onStartup ||
+                last == null
+            ? null
+            : last.add(Duration(hours: hours)).toUtc().toIso8601String(),
+        'updated_at': now,
+      },
+      where: 'playlist_id = ?',
+      whereArgs: [playlistId],
     );
   }
 

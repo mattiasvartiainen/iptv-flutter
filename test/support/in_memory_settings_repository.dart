@@ -46,36 +46,18 @@ class InMemorySettingsRepository implements SettingsRepository {
       enabled: config.enabled,
       sourceConfig: config,
       sourceKind: config.kind,
+      verificationRecord: config.verificationRecord,
       sourceSummary: config.summary,
       resolvedUrl: config.resolvedUrl,
       sourceUrlRedacted: null,
       lastImportStatus: null,
       lastImportWarning: null,
       lastImportCompletedAt: null,
-      refreshSettings: null,
+      refreshSettings: refreshSettings[id],
     );
     _playlists[id] = playlist;
     if (refreshMode != null) {
-      final previous = refreshSettings[id];
-      final hours = switch (refreshMode) {
-        RefreshMode.manual => 0,
-        RefreshMode.daily => 24,
-        RefreshMode.every3Days => 72,
-        RefreshMode.weekly => 168,
-        RefreshMode.every2Weeks => 336,
-      };
-      final last = previous?.lastRefreshAt;
-      refreshSettings[id] = PlaylistRefreshSettings(
-        playlistId: id,
-        refreshEnabled: refreshMode != RefreshMode.manual,
-        refreshMode: refreshMode,
-        refreshIntervalHours: hours,
-        lastRefreshAt: last,
-        nextRefreshAt: last == null || refreshMode == RefreshMode.manual
-            ? null
-            : last.add(Duration(hours: hours)),
-        lastRefreshStatus: previous?.lastRefreshStatus,
-      );
+      await setPlaylistRefreshMode(id, refreshMode);
     }
     for (final entry in groupVisibility.entries) {
       await setGroupHidden(
@@ -85,7 +67,7 @@ class InMemorySettingsRepository implements SettingsRepository {
         hidden: !entry.value,
       );
     }
-    return playlist;
+    return _playlists[id]!;
   }
 
   @override
@@ -102,6 +84,55 @@ class InMemorySettingsRepository implements SettingsRepository {
   Future<PlaylistRefreshSettings?> getPlaylistRefreshSettings(
     String playlistId,
   ) async => refreshSettings[playlistId];
+
+  @override
+  Future<void> setPlaylistRefreshMode(
+    String playlistId,
+    RefreshMode mode,
+  ) async {
+    final playlist = _playlists[playlistId];
+    if (playlist == null) throw StateError('Playlist not found.');
+    final previous = refreshSettings[playlistId];
+    final hours = switch (mode) {
+      RefreshMode.manual || RefreshMode.onStartup => 0,
+      RefreshMode.daily => 24,
+      RefreshMode.every3Days => 72,
+      RefreshMode.weekly => 168,
+      RefreshMode.every2Weeks => 336,
+    };
+    final last = previous?.lastRefreshAt;
+    final refresh = PlaylistRefreshSettings(
+      playlistId: playlistId,
+      refreshEnabled: mode != RefreshMode.manual,
+      refreshMode: mode,
+      refreshIntervalHours: hours,
+      lastRefreshAt: last,
+      nextRefreshAt:
+          last == null ||
+              mode == RefreshMode.manual ||
+              mode == RefreshMode.onStartup
+          ? null
+          : last.add(Duration(hours: hours)),
+      lastRefreshStatus: previous?.lastRefreshStatus,
+    );
+    refreshSettings[playlistId] = refresh;
+    _playlists[playlistId] = ManagedPlaylist(
+      playlistId: playlist.playlistId,
+      name: playlist.name,
+      enabled: playlist.enabled,
+      sourceConfig: playlist.sourceConfig,
+      sourceKind: playlist.sourceKind,
+      sourceSummary: playlist.sourceSummary,
+      resolvedUrl: playlist.resolvedUrl,
+      sourceUrlRedacted: playlist.sourceUrlRedacted,
+      lastImportStatus: playlist.lastImportStatus,
+      lastImportWarning: playlist.lastImportWarning,
+      lastImportCompletedAt: playlist.lastImportCompletedAt,
+      refreshSettings: refresh,
+      verificationRecord: playlist.verificationRecord,
+      connectionRevision: playlist.connectionRevision,
+    );
+  }
 
   @override
   Future<void> upsertPlaylistRefreshSettings(

@@ -62,18 +62,27 @@ class SqliteCatalogSearchIndexer implements CatalogSearchIndexer {
   static const int _chunkSize = 500;
 
   final Set<String> _indexingPlaylists = {};
-  final Set<String> _pausedPlaylists = {};
+  final Map<String, int> _pausedPlaylists = {};
 
   @override
   Future<T> whilePaused<T>(
     String playlistId,
     Future<T> Function() action,
   ) async {
-    _pausedPlaylists.add(playlistId);
+    _pausedPlaylists.update(
+      playlistId,
+      (count) => count + 1,
+      ifAbsent: () => 1,
+    );
     try {
       return await action();
     } finally {
-      _pausedPlaylists.remove(playlistId);
+      final remaining = _pausedPlaylists[playlistId]! - 1;
+      if (remaining == 0) {
+        _pausedPlaylists.remove(playlistId);
+      } else {
+        _pausedPlaylists[playlistId] = remaining;
+      }
     }
   }
 
@@ -117,7 +126,7 @@ class SqliteCatalogSearchIndexer implements CatalogSearchIndexer {
     String? playlistId,
     int batchSize = defaultBatchSize,
   }) {
-    if (playlistId != null && _pausedPlaylists.contains(playlistId)) {
+    if (playlistId != null && _pausedPlaylists.containsKey(playlistId)) {
       return Future.value(0);
     }
     return _measure(
@@ -183,7 +192,7 @@ SELECT
     required String? playlistId,
     required int batchSize,
   }) async {
-    if (playlistId != null && _pausedPlaylists.contains(playlistId)) {
+    if (playlistId != null && _pausedPlaylists.containsKey(playlistId)) {
       return 0;
     }
     return _measure(
@@ -198,7 +207,7 @@ SELECT
           limit: batchSize,
         );
         if (rows.isEmpty) return 0;
-        if (playlistId != null && _pausedPlaylists.contains(playlistId)) {
+        if (playlistId != null && _pausedPlaylists.containsKey(playlistId)) {
           return 0;
         }
 

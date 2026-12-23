@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart';
 
@@ -9,6 +10,8 @@ import '../metadata/movie_metadata.dart';
 import '../sources/source_contracts.dart';
 import 'bounded_xtream_json.dart';
 import 'xtream_authentication.dart';
+import 'xtream_catalog_episodes.dart';
+import 'xtream_catalog_source.dart';
 import 'xtream_epg.dart';
 import 'xtream_series_metadata.dart';
 import 'xtream_vod_metadata.dart';
@@ -33,6 +36,99 @@ class XtreamApiClient {
   final AppLogger _logger;
   final Duration deadline;
   final int maxResponseBytes;
+
+  Future<XtreamCredentials?> resolveCredentials(
+    String playlistId,
+    int connectionRevision,
+  ) => _resolveCredentials(playlistId, connectionRevision);
+
+  Future<XtreamCatalogSectionResult> getCatalogSection({
+    required String playlistId,
+    required int connectionRevision,
+    required XtreamCatalogSection section,
+    required XtreamCancellation cancellation,
+    int byteLimit = 128 * 1024 * 1024,
+  }) async {
+    if (byteLimit < 1) throw ArgumentError('Invalid catalog response limit.');
+    final categories = await _request<List<XtreamCatalogCategory>>(
+      playlistId: playlistId,
+      connectionRevision: connectionRevision,
+      cancellation: cancellation,
+      byteLimit: byteLimit,
+      parameters: {'action': section.categoriesAction},
+      decode: (bytes, _) => compute(decodeXtreamCatalogCategories, bytes),
+    );
+    if (categories.failure != null) {
+      return XtreamCatalogSectionResult(
+        failure: categories.failure,
+        statusCode: categories.status,
+        retryAfter: categories.retryAfter,
+      );
+    }
+    final entries = await _request<List<XtreamCatalogEntry>>(
+      playlistId: playlistId,
+      connectionRevision: connectionRevision,
+      cancellation: cancellation,
+      byteLimit: byteLimit,
+      parameters: {'action': section.entriesAction},
+      decode: (bytes, _) =>
+          compute(decodeXtreamCatalogEntries, (bytes, section)),
+    );
+    if (entries.failure != null) {
+      return XtreamCatalogSectionResult(
+        failure: entries.failure,
+        statusCode: entries.status,
+        retryAfter: entries.retryAfter,
+        bytesReceived: categories.bytesReceived!,
+      );
+    }
+    final categoryIds = categories.value!
+        .map((category) => category.id)
+        .toSet();
+    if (entries.value!.any(
+      (entry) =>
+          entry.categoryId != null &&
+          entry.categoryId != '0' &&
+          !categoryIds.contains(entry.categoryId),
+    )) {
+      return const XtreamCatalogSectionResult(
+        failure: XtreamAuthFailure.malformedResponse,
+      );
+    }
+    return XtreamCatalogSectionResult(
+      categories: categories.value!,
+      entries: entries.value!,
+      bytesReceived: categories.bytesReceived! + entries.bytesReceived!,
+    );
+  }
+
+  Future<XtreamCatalogEpisodesResult> getCatalogEpisodes({
+    required String playlistId,
+    required int connectionRevision,
+    required String seriesId,
+    required String seriesTitle,
+    required XtreamCancellation cancellation,
+    int byteLimit = 10 * 1024 * 1024,
+  }) async {
+    if (positiveProviderId(seriesId) == null ||
+        seriesTitle.trim().isEmpty ||
+        byteLimit < 1) {
+      throw ArgumentError('Invalid series episode request.');
+    }
+    final response = await _request<List<XtreamCatalogEpisode>>(
+      playlistId: playlistId,
+      connectionRevision: connectionRevision,
+      cancellation: cancellation,
+      byteLimit: byteLimit,
+      parameters: {'action': 'get_series_info', 'series_id': seriesId},
+      decode: (bytes, _) =>
+          compute(decodeXtreamCatalogEpisodes, (bytes, seriesId, seriesTitle)),
+    );
+    return XtreamCatalogEpisodesResult(
+      episodes: response.value ?? const [],
+      failure: response.failure,
+    );
+  }
 
   Future<XtreamAuthResult> authenticate({
     required String playlistId,
@@ -243,7 +339,7 @@ class XtreamApiClient {
       if ((response.contentLength ?? 0) > byteLimit) {
         throw XtreamAuthFailure.responseTooLarge;
       }
-      final bytes = Uint8List(byteLimit);
+      final bytes = BytesBuilder(copy: false);
       var length = 0;
       await for (final chunk in response.body) {
         if (finished || operation.isCancelled) {
@@ -252,13 +348,14 @@ class XtreamApiClient {
         if (length + chunk.length > byteLimit) {
           throw XtreamAuthFailure.responseTooLarge;
         }
-        bytes.setRange(length, length + chunk.length, chunk);
+        bytes.add(chunk);
         length += chunk.length;
       }
-      final transferred = TransferableTypedData.fromList([
-        Uint8List.sublistView(bytes, 0, length),
-      ]);
-      return _RequestResult(value: await decode(transferred, credentials));
+      final transferred = TransferableTypedData.fromList([bytes.takeBytes()]);
+      return _RequestResult(
+        value: await decode(transferred, credentials),
+        bytesReceived: length,
+      );
     }
 
     try {
@@ -350,11 +447,13 @@ class _RequestResult<T> {
     this.failure,
     this.status,
     this.retryAfter,
+    this.bytesReceived,
   });
   final T? value;
   final XtreamAuthFailure? failure;
   final int? status;
   final Duration? retryAfter;
+  final int? bytesReceived;
 }
 
 MetadataFailure _metadataFailure(XtreamAuthFailure failure) =>

@@ -81,8 +81,17 @@ class _SeriesDetailsScreenState extends State<SeriesDetailsScreen> {
     _navigation!.addListener(_navigationChanged);
     _catalog!.addListener(_navigationChanged);
     _playlists!.addListener(_navigationChanged);
-    unawaited(_controller!.loadSeasons());
-    _controller!.loadMetadata();
+    final controller = _controller!;
+    unawaited(() async {
+      await controller.loadSeasons();
+      if (mounted && identical(_controller, controller)) {
+        if (_wasActive) {
+          controller.loadMetadata();
+        } else {
+          _reloadMetadata = true;
+        }
+      }
+    }());
   }
 
   void _changed() {

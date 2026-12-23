@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../services/settings/settings_repository.dart';
+import '../../../services/sources/source_contracts.dart';
 import '../../../state/app_preferences_controller.dart';
 import '../../../state/playlists_controller.dart';
 import '../../../ui/theme/app_tokens.dart';
@@ -69,28 +72,48 @@ class PlaylistSection extends StatelessWidget {
               ...playlists.map(
                 (playlist) => Padding(
                   padding: const EdgeInsets.only(bottom: 12),
-                  child: PlaylistCard(
-                    playlist: playlist,
-                    isActive:
-                        playlist.playlistId == controller.activePlaylistId,
-                    isRefreshing:
-                        playlist.playlistId == controller.refreshingPlaylistId,
-                    issue: controller.issueForPlaylist(playlist.playlistId),
-                    errorDiagnostics: controller.diagnosticsForPlaylist(
-                      playlist.playlistId,
+                  child: ListenableBuilder(
+                    listenable: controller.guideUpdater ?? controller,
+                    builder: (context, _) => PlaylistCard(
+                      playlist: playlist,
+                      isActive:
+                          playlist.playlistId == controller.activePlaylistId,
+                      isRefreshing:
+                          playlist.playlistId ==
+                          controller.refreshingPlaylistId,
+                      issue: controller.issueForPlaylist(playlist.playlistId),
+                      errorDiagnostics: controller.diagnosticsForPlaylist(
+                        playlist.playlistId,
+                      ),
+                      progress:
+                          playlist.playlistId ==
+                              controller.importProgressPlaylistId
+                          ? controller.importProgress
+                          : null,
+                      guideProgress: controller.guideUpdater?.stateFor(
+                        playlist.playlistId,
+                      ),
+                      onUpdateGuide:
+                          controller.guideUpdater != null &&
+                              playlist.enabled &&
+                              playlist.sourceKind ==
+                                  PlaylistSourceKind.xtream &&
+                              playlist.verificationRecord?.apiEnabled == true &&
+                              playlist.verificationRecord?.verification ==
+                                  SourceVerificationState.verified
+                          ? () => unawaited(
+                              controller.guideUpdater!.update(
+                                playlist.playlistId,
+                              ),
+                            )
+                          : null,
+                      onSelect: () =>
+                          controller.selectPlaylist(playlist.playlistId),
+                      onRefresh: () =>
+                          controller.refreshPlaylist(playlist.playlistId),
+                      onEdit: () => onEdit(playlist),
+                      onDelete: () => onDelete(playlist),
                     ),
-                    progress:
-                        playlist.playlistId ==
-                                controller.refreshingPlaylistId &&
-                            preferencesController.verboseRefreshInfo
-                        ? controller.importProgress
-                        : null,
-                    onSelect: () =>
-                        controller.selectPlaylist(playlist.playlistId),
-                    onRefresh: () =>
-                        controller.refreshPlaylist(playlist.playlistId),
-                    onEdit: () => onEdit(playlist),
-                    onDelete: () => onDelete(playlist),
                   ),
                 ),
               ),

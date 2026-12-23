@@ -38,6 +38,55 @@ Known toolchain gotchas (from repo memory, keep in mind):
 
 ## 1. Work package status
 
+WP-import-bounded-rows replaces full parsed-row retention with bounded worker
+batches staged in the existing session-scoped SQLite scratch tables for both
+cold imports and warm diffs. Dependency: WP-import-conditional-refresh (DONE).
+Touches: catalog importer and warm extension, importer/worker/recovery tests,
+benchmark and import references, and this status table. Skills:
+dart-add-unit-test, dart-run-static-analysis. Preserve atomic publication,
+existing diff/identity semantics, conditional 304, cancellation and startup
+recovery; never expose or log scratch URLs. Compare the same 100k synthetic
+workload before/after, including peak process RSS and timings. The warm key
+index and duplicate tracking still grow with item count, so do not claim a
+strict overall memory limit or device validation.
+
+WP-import-conditional-refresh skips parsing and reconciliation when a direct
+playlist request receives a valid HTTP 304 for a strong ETag bound to the same
+source, parser version and complete last-good catalog. Dependency:
+WP-import-last-good-validation (DONE). Touches: catalog worker/protocol,
+cold/warm importers, append-only storage migration, focused import/worker and
+migration tests, synthetic benchmark, import references, README and this status table. Skills:
+dart-add-unit-test, dart-run-static-analysis. Preserve normal full imports for
+missing/unsafe validators, failed imports, changed sources and redirects;
+never expose credentials. No digest-based shortcut or memory redesign here.
+
+WP-import-last-good-validation rejects detectable incomplete or malformed
+playlist responses before publication, preserving the last successful catalog.
+Dependency: WP-import-visible-progress (DONE). Touches: catalog import worker,
+cold/warm importers, focused worker/import/session tests, import/storage and
+performance references, README and this status table. Skills: dart-add-unit-test,
+dart-run-static-analysis. Reject partial HTTP responses and any rejected
+records; report a safe failure and retain rejection counts. Test compressed
+responses, intentional valid removals, failed refreshes and cached fallback.
+Do not infer incompleteness from item counts or claim clean EOF proves it.
+
+WP-import-visible-progress exposes phase-specific progress during first imports,
+phone pairing and refreshes without requiring verbose diagnostics. Dependency:
+WP-import-benchmark-attribution (DONE). Touches: playlist controller, settings
+progress/editor/pairing widgets, catalog importer finalization progress, their
+focused tests, README, import/storage reference and this status table. Skills:
+dart-add-unit-test, dart-run-static-analysis, dart-use-pattern-matching.
+Keep old catalog publication and error behavior unchanged; distinguish
+finalization and queued indexing from completed import or search readiness.
+
+WP-import-benchmark-attribution prepares the first stage of the approved
+playlist-import redesign. Dependency: none. Touches: synthetic import
+benchmark, its focused test, import performance plan and this status table.
+Skills: dart-add-unit-test, dart-run-static-analysis, dart-use-path-package. Correct the timer probe,
+report existing stage spans and distinguish catalog-ready from search-ready
+without changing production behavior. Do not treat synthetic measurements as
+device acceptance.
+
 WP-android-foreground-screen keeps the Android screen awake while Bubo's
 activity is visible, including browsing and paused playback. Dependencies:
 none. Touches: Android MainActivity, README and this status table. Use Android's
@@ -403,8 +452,9 @@ existing playlist intervals, and default new playlists to three days. On normal
 playlist load, refresh due playlists before displaying them. Hidden groups and
 their content are excluded from browsing, Search and Favourites. Group switches
 show eye icons and visible/hidden labels, and save immediately even if the
-playlist editor is cancelled. Source and interval edits still require Save. Preserve paging,
-secret handling, keyboard/remote navigation and append-only migrations.
+playlist editor is cancelled. Existing playlist intervals also save immediately;
+source edits and new playlist creation require Save. Preserve paging, secret
+handling, keyboard/remote navigation and append-only migrations.
 Skills: dart-add-unit-test, dart-run-static-analysis,
 flutter-build-responsive-layout.
 
@@ -985,8 +1035,10 @@ rules, flutter analyze and flutter test; update completion evidence here.
 
 | WP | Title | Batch | Depends on | Size | Status |
 |----|-------|-------|-----------|------|--------|
-| WP-startup-refresh-progress | Show startup refresh progress | UI | WP-bubo-startup-loader | S | IMPLEMENTED (2026-12-20): Startup shows refresh progress without enabling verbose settings and retains the existing refresh-before-Home policy. Focused tests cover known and unknown totals, safe messages, compact large text and completion; analysis is clean. Full suite: 1249 pass, two skipped and one existing Linux visual-suite setup failure due to SDK font filename case. Linux startup reached Home; a fresh due refresh remains unverified with this UI. |
-| WP-playlist-visibility | Playlist refresh and group visibility | Settings | WP-3.1 | L | IMPLEMENTED: Playlist editing supports refresh intervals and Live/Movies/Series group visibility, with existing intervals preserved and new playlists defaulting to three days. Due playlists refresh before loading; hidden content is excluded from browsing, Search and Favourites. Visibility switches save immediately, independently of source and interval edits, without a migration. Switches have eye icons and state labels, tested with keyboard and large text. Analyzer clean; full suite has 1150 passes and four known visual-baseline failures. Physical-device validation remains separate. |
+| WP-interval-autosave | Save playlist update interval immediately | Settings | WP-startup-interval | S | IMPLEMENTED: Existing playlist interval changes save independently of source edits, preserve refresh history and report failures. New playlists save their interval on creation. Keyboard, failure/retry, concurrent editor visits and persistence are covered by tests. Analysis clean; 1,383 tests pass (two skipped). Device validation pending. |
+| WP-startup-interval | Refresh playlists on startup | Settings | WP-playlist-visibility | S | IMPLEMENTED (2026-12-23): Per-playlist Every startup mode refreshes the active playlist on startup and others on first selection, retaining cached data on failure. V22 preserves existing schedules; keyboard selection, restart, source changes and retries are tested. Analysis clean; 1,376 tests pass (two skipped). Device validation pending. |
+| WP-startup-refresh-progress | Show startup refresh progress | UI | WP-bubo-startup-loader | S | IMPLEMENTED (2026-12-20; updated 2026-12-23): Startup shows refresh progress without verbose settings; Xtream section changes and import phases are reported immediately. Compact large-text startup and section transitions pass; analysis clean, 1,377 tests pass (two skipped). Device validation pending. |
+| WP-playlist-visibility | Playlist refresh and group visibility | Settings | WP-3.1 | L | IMPLEMENTED: Playlist editing supports refresh intervals and Live/Movies/Series group visibility, with existing intervals preserved and new playlists defaulting to three days. Due playlists refresh before loading; hidden content is excluded from browsing, Search and Favourites. Visibility switches save immediately, independently of source edits, without a migration. Interval autosave is covered by WP-interval-autosave. Switches have eye icons and state labels, tested with keyboard and large text. Analyzer clean; full suite has 1150 passes and four known visual-baseline failures. Physical-device validation remains separate. |
 | WP-desktop-xtream-epg | Desktop Live group programme timeline | Catalog | WP-desktop-navigation, WP-desktop-live-variants | M | IN PROGRESS: Desktop displays a scrollable time grid aligned with paged channels, delayed programme details and on-air channel activation, with enlarged inline video and bottom controls. Verified account-bound stream IDs use bounded per-stream EPG with short-EPG fallback and in-memory caching. Live seeking awaits stream-level seekability; no schema change or full XMLTV ingestion. Analyzer and focused tests pass; full suite has 1136 passes and the same four documented visual-baseline failures. Provider validation remains outstanding. |
 | WP-desktop-epg-persistent-cache | Persist and refresh desktop EPG | Catalog | WP-desktop-xtream-epg | M | DEFERRED: Consider persistent, bounded caching and background refresh; freshness and invalidation policy require validation. |
 | WP-desktop-navigation | Top navigation and remembered groups | Navigation | WP-first-playlist-group, WP-live-channel-rows | M | IMPLEMENTED (2026-12-16): Pointer top navigation and group sidebars; filtered group restoration per playlist and section. The Favourites shortcut is marked with a heart icon. Desktop Live rows show playlist logos with a fallback. Analyzer and focused artwork, navigation and playback tests pass; the full suite has 1116 passes and four previously documented visual-baseline failures. Native-device validation remains separate. |
@@ -1004,6 +1056,15 @@ rules, flutter analyze and flutter test; update completion evidence here.
 | WP-playback-header-comparison | Compare working-player HTTP headers | Player | None | XS | IN PROGRESS (2026-12-07): Desktop/Android VLC-style User-Agent and no explicit Accept header match IPTV_PLAY; native-header regression passes. Flutter 3.50.2 full suite: 1100 pass, four visual golden failures; analysis reports 148 issues including vendored-controller errors. Cached 3.41.9 requires SDK-pinned lockfile updates and successfully builds the Windows x64 release via WP-windows-build-sdk. webOS custom headers remain unsupported. No app is connected for hot restart. Provider playback beyond 60 seconds and a causal trace are still required. |
 | WP-live-manual-reconnect | Reopen interrupted Live on Play | Player | WP-raw-end-session | S | IN PROGRESS (2026-11-30): Explicit Play after a session-accepted Live raw end starts a fresh generation-safe load; normal pause/resume and VOD behavior are unchanged. Analyzer clean; 115 focused session, webOS, controller and widget tests pass (2 diagnostic tests skipped), and 7 desktop adapter tests pass separately; full-suite runner crashed in native Dart/Flutter test processes. Debug IPK deployed; LG retry and underlying interruption cause remain unverified. Raw end remains unclassified and does not trigger automatic retries or progress completion. |
 | WP-webos-playback-stall-trace | Diagnose LG playback stalls | Player | WP-raw-end-session | S | IMPLEMENTED (2026-11-30): Opt-in debug player overlay displays a bounded credential-free playback trace including lifecycle, buffering, raw-end and play command events; debug IPK deployed to LG. Native screensaver cause is not directly exposed; on-device reproduction and event interpretation remain pending. |
+| WP-import-xtream-guide | Import Xtream TV guides separately | Catalog | WP-import-xtream-series | M | IMPLEMENTED (2026-12-23): Automatic and manual XMLTV updates stage and atomically publish per-source guide data, preserve old data on failure, and report status in Settings and desktop Live. Source changes and shutdown block stale publication; cached schedules fall back to per-stream EPG. Analysis clean; 1,371 tests pass (two skipped). Provider compatibility, responsiveness and target-device performance remain unverified. |
+| WP-import-xtream-series | Publish series summaries and cache lazy episodes | Catalog | WP-import-xtream-live-movies | L | IMPLEMENTED (2026-12-23): Verified Xtream Codes loads coordinate independent Live, Movies and Series publication with section progress and cancellable, section-scoped M3U fallback. Lazy episodes use provisional membership validation and offline caching. Failed fallbacks retain last-good sections and report a warning; other playlist types retain M3U. Analyzer clean; 1,358 tests passed (two skipped). Provider/device performance remains pending; independent guide import is tracked above. |
+| WP-import-xtream-live-movies | Publish Xtream Live and Movies sections | Catalog | WP-import-xtream-source | L | IMPLEMENTED (2026-12-23): Atomic per-section reconciliation, progress, identity/FTS preservation, cancellation and conflict handling. Automatic routing and fallback are recorded in WP-import-xtream-series. A Windows 20k synthetic M3U run measured 974 ms cold and 547 ms identical refresh; no Xtream speed, provider or device validation. |
+| WP-import-xtream-source | Fetch validated Xtream catalog sections | Catalog | WP-import-conditional-refresh | M | DONE (2026-12-23): API fetches each section's categories then entries, validates whole responses and preserves failures without returning partial results. The 15k-entry synthetic test exceeds metadata JSON limits. Automatic routing and lazy episodes are recorded in WP-import-xtream-series; independent EPG import and provider/device validation remain pending. |
+| WP-import-bounded-rows | Stage bounded parsed-row batches | Catalog | WP-import-conditional-refresh | L | BLOCKED (2026-12-23): User prioritized Xtream sections and deferred memory work. Prototype discarded after one Windows 100k synthetic run took 5.34 s cold versus 4.05 s baseline; process peak fell from 322 MB to 303 MB, including fixture memory. Not LG evidence. |
+| WP-import-conditional-refresh | Skip unchanged validated refreshes | Catalog | WP-import-last-good-validation | M | DONE (2026-12-23): Scoped strong-ETag 304 skips body, parsing and reconciliation; unsafe validators, redirects, failures and source changes use full import or fail safely. V18 migration and upgrade matrix verified; 130 affected tests and all 1,308 full-suite tests passed (two skipped); analysis clean. Synthetic 20k loopback: 18 ms conditional versus 527 ms full refresh; device/provider validation pending. |
+| WP-import-last-good-validation | Reject detectable incomplete imports | Catalog | WP-import-visible-progress | S | DONE (2026-12-23): Reject empty/malformed records and partial HTTP responses before publication; preserve the last-good catalog and rejected counts. Verified interrupted framing, gzip, valid removals and cached fallback; clean record-boundary truncation remains undetectable. 41 focused and 1,297 full-suite tests passed (two skipped); analysis clean. |
+| WP-import-visible-progress | Show phase-specific import progress | Catalog | WP-import-benchmark-attribution | S | DONE (2026-12-23): First import, phone pairing and refresh show phase-specific progress without verbose diagnostics; finalization and queued indexing are distinguished. 104 focused and 1288 full-suite tests pass (two skipped); analysis clean. TV validation remains pending. |
+| WP-import-benchmark-attribution | Import stage and search-ready measurement | Catalog | None | S | DONE (2026-12-23): Corrected timer probe and added import spans plus separate search-ready measurement. Synthetic 20k scenarios and output invariants pass; analysis clean, 1284 tests pass (two skipped). Real-device measurement remains separate. |
 | WP-import-memory-first | In-memory diff and atomic bulk load | Catalog | None | M | IMPLEMENTED (2026-11-29): Cold/warm parsed rows are retained in memory; cold bulk load and warm diff/reconcile are atomic; direct-row worker protocol avoids key-selection round trips. Focused importer, worker, concurrency and telemetry tests pass; analyzer clean; webOS ARM release build passes. 500k Linux cold ~50 s, identical refresh 26.2 s, 5% churn 35.0 s; synthetic process peak ~1.06 GB. LG/Android memory, responsiveness and interruption acceptance remain pending. |
 | WP-completion-device-trace | Prepare completion device validation | Design | WP-raw-end-session | M | BLOCKED (2026-11-28): Opt-in traces and test cases are prepared; the installed-IPK Dart log capture workflow still needs verification on a TV. Analyzer clean; all 1069 Flutter tests and native logging patch test pass. |
 | WP-raw-end-session | Carry raw end notifications through session | Design | WP-standard-raw-completion, WP-webos-raw-completion | M | DONE (2026-11-28): Standard and webOS raw notifications are session-guarded; MediaKit reports unsupported. Analyzer clean; all 1067 Flutter tests pass. Natural completion remains unresolved. |

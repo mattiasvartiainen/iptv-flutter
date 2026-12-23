@@ -13,6 +13,11 @@ import 'catalog_import_worker.dart';
 typedef CatalogImportOperation<T> =
     Future<T> Function(CatalogImportReporter reporter);
 
+class CatalogImportConflictException extends StateError {
+  CatalogImportConflictException()
+    : super('Another import is already running for this playlist.');
+}
+
 class CatalogImportCoordinator {
   CatalogImportCoordinator({AppTelemetry telemetry = const NoopAppTelemetry()})
     : _telemetry = telemetry;
@@ -24,14 +29,22 @@ class CatalogImportCoordinator {
     required String playlistId,
     required CatalogImportOperation<T> operation,
     CatalogImportProgressCallback? onProgress,
+    String operationKey = 'playlist',
   }) {
     final existing = _jobs[playlistId];
     if (existing != null) {
+      if (existing.operationKey != operationKey) {
+        throw CatalogImportConflictException();
+      }
       existing.listen(onProgress);
       return existing.future.then((value) => value as T);
     }
 
-    final job = _ImportJob<T>(playlistId: playlistId, telemetry: _telemetry);
+    final job = _ImportJob<T>(
+      playlistId: playlistId,
+      telemetry: _telemetry,
+      operationKey: operationKey,
+    );
     job.listen(onProgress);
     _jobs[playlistId] = job;
     final reporter = CatalogImportReporter._(job);
@@ -91,6 +104,7 @@ class CatalogImportCoordinator {
     CatalogImportProgressCallback? onProgress,
   }) => run<CatalogImportWorkerResult>(
     playlistId: playlistId,
+    operationKey: 'worker',
     onProgress: onProgress,
     operation: (reporter) async {
       final worker = await CatalogImportWorker.start(
@@ -161,10 +175,14 @@ class CatalogImportReporter {
 }
 
 class _ImportJob<T> {
-  _ImportJob({required this.playlistId, required this.telemetry})
-    : startedAt = DateTime.now();
+  _ImportJob({
+    required this.playlistId,
+    required this.telemetry,
+    required this.operationKey,
+  }) : startedAt = DateTime.now();
 
   final AppTelemetry telemetry;
+  final String operationKey;
   Zone? telemetryZone;
   CatalogImportProgress? lastProgress;
   DateTime? lastTelemetryAt;

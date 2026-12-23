@@ -9,6 +9,7 @@ import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
 import 'package:iptv_flutter/services/catalog/catalog_repository.dart';
 import 'package:iptv_flutter/services/catalog/favorite_repository.dart';
 import 'package:iptv_flutter/services/catalog/user_library_repository.dart';
+import 'package:iptv_flutter/services/epg/guide_update.dart';
 import 'package:iptv_flutter/services/epg/live_epg_repository.dart';
 import 'package:iptv_flutter/services/metadata/movie_metadata.dart';
 import 'package:iptv_flutter/services/metadata/series_metadata.dart';
@@ -53,6 +54,7 @@ TestAppControllers createTestControllers({
   FavoriteRepository? favorites,
   UserLibraryRepository? userLibrary,
   PlaybackProgressCoordinator? progressCoordinator,
+  GuideUpdater? guideUpdater,
 }) {
   final catalogView = CatalogViewState(
     preferences: AppPreferences(settingsRepository: settingsRepository),
@@ -62,6 +64,7 @@ TestAppControllers createTestControllers({
     settingsRepository: settingsRepository,
   );
   final playlists = PlaylistsController(
+    guideUpdater: guideUpdater,
     catalogRepository: catalogRepository,
     catalogQueryService: catalogQueryService,
     settingsRepository: settingsRepository,
@@ -108,6 +111,7 @@ Future<TestAppHarness> pumpIptvApp(
   UserLibraryRepository? userLibrary,
   PlaybackProgressCoordinator? progressCoordinator,
   LiveEpgRepository? liveEpgRepository,
+  GuideUpdater? guideUpdater,
   PlaybackAdapter? playbackAdapter,
   MovieMetadataRepository? movieMetadataRepository,
   SeriesMetadataRepository? seriesMetadataRepository,
@@ -148,6 +152,7 @@ Future<TestAppHarness> pumpIptvApp(
     favorites: favorites,
     userLibrary: userLibrary,
     progressCoordinator: progressCoordinator,
+    guideUpdater: guideUpdater,
   );
   addTearDown(() => disposeTestControllers(controllers));
 

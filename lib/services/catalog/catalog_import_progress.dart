@@ -9,6 +9,8 @@ enum CatalogImportPhase {
   failed,
 }
 
+enum CatalogImportSection { live, movies, series, epg }
+
 class CatalogImportProgress {
   const CatalogImportProgress({
     required this.phase,
@@ -26,6 +28,7 @@ class CatalogImportProgress {
     this.rejectedItems = 0,
     this.indexedItems = 0,
     this.currentOperation,
+    this.section,
     this.error,
   });
 
@@ -44,6 +47,7 @@ class CatalogImportProgress {
   final int rejectedItems;
   final int indexedItems;
   final String? currentOperation;
+  final CatalogImportSection? section;
   final Object? error;
 
   bool get isTerminal => switch (phase) {
@@ -78,6 +82,7 @@ class CatalogImportProgress {
     int? rejectedItems,
     int? indexedItems,
     String? currentOperation,
+    CatalogImportSection? section,
     Object? error,
   }) {
     return CatalogImportProgress(
@@ -96,6 +101,7 @@ class CatalogImportProgress {
       rejectedItems: rejectedItems ?? this.rejectedItems,
       indexedItems: indexedItems ?? this.indexedItems,
       currentOperation: currentOperation ?? this.currentOperation,
+      section: section ?? this.section,
       error: error ?? this.error,
     );
   }

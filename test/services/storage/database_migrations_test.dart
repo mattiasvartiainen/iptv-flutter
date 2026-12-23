@@ -1,13 +1,18 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/services/storage/catalog_sort_v13_migration.dart';
 import 'package:iptv_flutter/services/storage/database_adapter.dart';
+import 'package:iptv_flutter/services/storage/epg_guide_v21_migration.dart';
 import 'package:iptv_flutter/services/storage/movie_metadata_v14_migration.dart';
+import 'package:iptv_flutter/services/storage/playlist_startup_refresh_v22_migration.dart';
+import 'package:iptv_flutter/services/storage/playlist_validator_v18_migration.dart';
 import 'package:iptv_flutter/services/storage/series_membership_v17_migration.dart';
 import 'package:iptv_flutter/services/storage/series_metadata_v15_migration.dart';
 import 'package:iptv_flutter/services/storage/series_metadata_v16_migration.dart';
 import 'package:iptv_flutter/services/storage/source_verification_v12_migration.dart';
 import 'package:iptv_flutter/services/storage/storage_contracts.dart';
 import 'package:iptv_flutter/services/storage/storage_migrations.dart';
+import 'package:iptv_flutter/services/storage/xtream_series_binding_v20_migration.dart';
+import 'package:iptv_flutter/services/storage/xtream_series_v19_migration.dart';
 import 'package:sqflite_common/sqlite_api.dart';
 
 import '../../support/database_adapter.dart';
@@ -31,6 +36,11 @@ const _history = <StorageMigration>[
   SeriesMetadataV15Migration(),
   SeriesMetadataV16Migration(),
   SeriesMembershipV17Migration(),
+  PlaylistValidatorV18Migration(),
+  XtreamSeriesV19Migration(),
+  XtreamSeriesBindingV20Migration(),
+  EpgGuideV21Migration(),
+  PlaylistStartupRefreshV22Migration(),
 ];
 
 void main() {
@@ -209,6 +219,37 @@ void main() {
   }
 
   test(
+    'series source mappings enforce uniqueness and cascade on series deletion',
+    () async {
+      final adapter = temporaryAdapter();
+      final db = await adapter.database;
+      await _seed(db, _history.last.version);
+      await db.insert('xtream_series_sources', {
+        'playlist_id': 'p',
+        'provider_series_id': '101',
+        'series_key': 7,
+        'source_revision': 3,
+      });
+      expect(
+        (await db.query('xtream_series_sources')).single['needs_refresh'],
+        1,
+      );
+      await expectLater(
+        db.insert('xtream_series_sources', {
+          'playlist_id': 'p',
+          'provider_series_id': '102',
+          'series_key': 7,
+          'source_revision': 3,
+        }),
+        throwsA(isA<DatabaseException>()),
+      );
+      await db.delete('series_v8', where: 'series_key = ?', whereArgs: [7]);
+      expect(await db.query('xtream_series_sources'), isEmpty);
+      expect(await db.rawQuery('PRAGMA foreign_key_check'), isEmpty);
+    },
+  );
+
+  test(
     'failed SQL upgrade rolls back schema/data/version and can be retried',
     () async {
       final original = temporaryAdapter();
@@ -307,6 +348,7 @@ Future<void> _seed(Database db, int version) async {
     'playlist_id': 'p',
     'refresh_mode': 'manual',
     'refresh_enabled': 0,
+    if (version >= 9) 'min_refresh_interval_s': 2345,
     'updated_at': timestamp,
   });
   if (version < 9) return;

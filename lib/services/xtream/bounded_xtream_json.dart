@@ -8,7 +8,10 @@ class XtreamJsonLimitException implements Exception {
   const XtreamJsonLimitException();
 }
 
-Object? decodeBoundedXtreamJson(List<int> bytes) {
+Object? decodeBoundedXtreamJson(
+  List<int> bytes, {
+  int maxNodes = maxXtreamJsonNodes,
+}) {
   var nodes = 0;
   var depth = 0;
   var inString = false;
@@ -53,7 +56,7 @@ Object? decodeBoundedXtreamJson(List<int> bytes) {
       nodes++;
       inScalar = true;
     }
-    if (nodes > maxXtreamJsonNodes) {
+    if (nodes > maxNodes) {
       throw const XtreamJsonLimitException();
     }
   }

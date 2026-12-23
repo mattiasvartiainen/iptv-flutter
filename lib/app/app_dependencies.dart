@@ -9,7 +9,9 @@ import '../platform/telemetry_settings_store.dart';
 import '../services/catalog/sqlite_catalog_repository.dart';
 import '../services/catalog/sqlite_playback_checkpoint_store.dart';
 import '../services/diagnostics/startup_preflight.dart';
+import '../services/epg/cached_guide_repository.dart';
 import '../services/epg/live_epg_repository.dart';
+import '../services/epg/xtream_guide_updater.dart';
 import '../services/logging/app_logger.dart';
 import '../services/metadata/movie_metadata.dart';
 import '../services/metadata/series_metadata.dart';
@@ -85,17 +87,22 @@ class AppDependencies {
       databaseDirectoryProvider: () =>
           profile.getDatabaseDirectory(databaseFactory),
     );
-    final catalogRepository = SqliteCatalogRepository(
-      databaseAdapter: databaseAdapter,
-      logger: logger,
-      telemetry: telemetry,
-    );
     final settingsRepository = SqliteSettingsRepository(
       databaseAdapter: databaseAdapter,
       secretStore: secretStore,
     );
     final playbackAdapter = profile.createPlaybackAdapter(logger: logger);
     final credentials = StoredXtreamCredentials(settingsRepository);
+    final catalogRepository = SqliteCatalogRepository(
+      databaseAdapter: databaseAdapter,
+      xtreamClient: XtreamApiClient(
+        resolveCredentials: credentials.resolve,
+        logger: logger,
+      ),
+      resolveXtreamImportRevision: credentials.importRevision,
+      logger: logger,
+      telemetry: telemetry,
+    );
     final movieMetadata = SqliteMovieMetadataRepository(
       database: databaseAdapter,
       resolveCredentials: credentials.resolve,
@@ -118,13 +125,23 @@ class AppDependencies {
       ),
       logger: logger,
     );
-    final liveEpgRepository = XtreamLiveEpgRepository(
+    final guideUpdater = XtreamGuideUpdater(
+      database: databaseAdapter,
       settings: settingsRepository,
-      catalog: catalogRepository,
       resolveCredentials: credentials.resolve,
-      client: XtreamApiClient(
+      logger: logger,
+    );
+    final liveEpgRepository = CachedGuideRepository(
+      database: databaseAdapter,
+      logger: logger,
+      fallback: XtreamLiveEpgRepository(
+        settings: settingsRepository,
+        catalog: catalogRepository,
         resolveCredentials: credentials.resolve,
-        logger: logger,
+        client: XtreamApiClient(
+          resolveCredentials: credentials.resolve,
+          logger: logger,
+        ),
       ),
     );
     final catalogView = CatalogViewState(
@@ -140,6 +157,7 @@ class AppDependencies {
           XtreamApiClient(resolveCredentials: resolver, logger: logger),
     );
     final playlistsController = PlaylistsController(
+      guideUpdater: guideUpdater,
       connectionChecker: HttpPlaylistConnectionChecker(
         verifier: sourceVerifier,
       ),
@@ -301,6 +319,8 @@ class AppDependencies {
     try {
       await playerController.disposalComplete;
     } finally {
+      await playlistsController.guideUpdater?.shutdown();
+      playlistsController.guideUpdater?.dispose();
       playlistsController.dispose();
       preferencesController.dispose();
       appController.catalogView.dispose();

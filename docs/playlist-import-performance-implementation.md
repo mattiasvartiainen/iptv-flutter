@@ -1,13 +1,74 @@
 # Playlist Import Performance Implementation Plan
 
-**Status:** the selected in-memory parsed-row, in-memory-diff and bulk-load
+## Revised delivery priority (2026-12-23)
+
+The user approved separate M3U and Xtream import strategies. Derive Xtream
+endpoints from account credentials; import Live, Movies, Series and EPG as
+independently reported sections, preserving the last successful section on
+failure. Load episodes when a series is opened and retain them for offline use.
+Episode-level search and offline availability cannot include shows not yet
+loaded. Provider compatibility and item identity across strategies must be
+verified; retain the combined M3U path as an explicit compatibility fallback.
+
+Delivery order: (1) reliable stage and device measurements, (2) visible
+progress and last-good safety, (3) unchanged-refresh optimization, (4) Xtream
+sections and lazy cached episodes, then independent EPG import, and (5) revisit
+bounded-memory work and complete provider, recovery and target-device
+acceptance. Direct Xtream section import is a committed goal, not merely an alternative. The
+existing implementation descriptions below remain historical/current-code
+references, not a change to this priority.
+
+Independent Xtream XMLTV updates now run after successful catalog imports and
+on request from Settings, with separate progress in Settings and desktop Live.
+Validated staged programmes replace the last-good guide atomically. Synthetic
+tests do not establish provider compatibility or device responsiveness; XML
+parsing and database writes currently run on the app isolate.
+
+LG measurement was deferred on 2026-12-23 because the TV tooling was unavailable
+in the current environment. Phase-specific first-import and refresh progress and
+detectable incomplete-response validation are implemented. Empty catalogs,
+detected invalid/incomplete records and explicit partial HTTP responses fail
+before publication. The previous catalog remains available after refresh
+failure; malformed providers that previously had entries skipped may now fail.
+Framing errors are detected, but a valid-looking response ending cleanly
+between records cannot reliably be distinguished from an intentional removal.
+
+**Current implementation:** the in-memory parsed-row, in-memory-diff and bulk-load
 approach is implemented as a Linux-tested first experiment. LG/Android memory,
-responsiveness and durability acceptance remain pending. The later alternatives
-remain reference material; where they disagree, the selected solution and its
-acceptance gates take precedence. Follow the repository work-package and
-human-decision rules before further implementation.
+responsiveness and durability acceptance remain pending. The descriptions and
+alternatives below are reference material; the revised delivery priority above
+takes precedence. Follow the repository work-package and human-decision rules
+before further implementation.
+
+### Synthetic benchmark attribution (2026-12-23)
+
+The benchmark now records existing nested import spans in microseconds, worker
+parse and acknowledgement diagnostics, catalog-ready wall time, a separate
+FTS drain, indexed-row count and search-ready wall time. Nested spans overlap
+and must not be added together. Draining FTS before warm refresh changes the
+fixture from older benchmark runs. The timer probe reports the excess interval
+between callbacks, without accumulating missed periods; it measures the import
+only and does not establish frame responsiveness. RSS still includes the
+fixture and test process, and its final values include the FTS drain.
+
+One Windows test-VM loopback run of 20,000 items recorded 994 ms catalog-ready
+and 1,114 ms search-ready for the first cold scenario; a separately seeded
+identical refresh recorded 569 ms and 570 ms respectively. The 5% churn refresh indexed 991
+changed rows. These are single synthetic measurements, not comparable target
+device results or evidence of a production speedup. The report is
+`build/import-attribution-windows-20k.json` and may be removed by build cleanup.
 
 This plan follows [Playlist Import, Parsing and Storage](playlist-import-and-storage.md), which is the code-correlated reference for current behavior. It proposes alternatives for moving import speed from minutes toward seconds while preserving the previous catalog on cancellation/interruption.
+
+### Conditional refresh measurement (2026-12-23)
+
+In separate Windows test-VM loopback runs of the same 20,000-item synthetic
+playlist, a strong-ETag 304 refresh took 18 ms and received/parsed zero body
+bytes/items. A full identical refresh without a validator took 527 ms and
+received 2,645,096 bytes. Both started from an already imported and indexed
+catalog. These single synthetic measurements are not target-device or
+real-provider results; the shortcut requires a compliant provider and a
+successfully validated local catalog.
 
 ## Overview
 
@@ -30,10 +91,12 @@ Selected first solution: retain the complete parsed playlist as rows in memory,
 load a compact existing key/hash/ordinal index for warm diffs, and use a single
 bulk-load transaction for cold imports. The raw network body is streamed
 through the worker parser and is not retained as a second full representation.
-HTTP validators/body-hash shortcuts remain follow-up work. See
+Strong-ETag HTTP 304 shortcuts are implemented; body-digest shortcuts remain
+follow-up work. See
 [Selected first solution](#selected-first-solution-in-memory-parsed-rows-in-memory-diff-and-bulk-load)
-for the implementation and gates. A full snapshot rebuild and direct Xtream
-section import remain alternatives, not prerequisites.
+for the current implementation and gates. A full snapshot rebuild remains an
+alternative; direct Xtream section import is now selected for verified Xtream
+Codes sources.
 
 ## Selected first solution: in-memory parsed rows, in-memory diff, and bulk load
 
@@ -57,8 +120,8 @@ section import remain alternatives, not prerequisites.
   worker remains isolated; SQLite stays on the application isolate.
 
 This is the first measured experiment, not yet proof that the memory profile is
-safe on webOS. It does not yet send ETag/Last-Modified validators, short-circuit
-on HTTP 304, or skip parsing via a body-hash match. The existing body hash is
+safe on webOS. Direct sources with a safely bound strong ETag can short-circuit
+on HTTP 304; Last-Modified and body-hash shortcuts are not implemented. The existing body hash is
 not a cryptographic digest and must not be used as a collision-resistant
 integrity guarantee.
 
@@ -128,7 +191,7 @@ they do not certify webOS or LG TV performance.
 | Reorder refresh | 1.409 s | 224.9 MB | 5.3 MB | 5 ms | 0 |
 
 At 20k, the warm identical refresh still performs the complete download and
-warm database diff. It does not currently use HTTP `304` or a body-digest
+warm database diff. At the time it did not use HTTP `304` or a body-digest
 short-circuit, so it is 1.275 seconds in this loopback environment.
 
 ### 500,000 items
@@ -192,7 +255,7 @@ counts do not describe these results.
   meaningful platform ranking. The proposed sub-minute cold target is not met.
 - Even with no changed rows, a 500k refresh took 42.630 s on loopback. Current
   code downloads and parses the whole body, probes existing keys and stages
-  seen keys before reconciliation; it has no HTTP 304 or body-digest shortcut.
+  seen keys before reconciliation; that historical run had no HTTP 304 or body-digest shortcut.
   This supports investigating shortcuts, but does not measure a real provider's
   network latency or prove which stage dominates.
 - `CatalogImporter` is invoked directly with no-op telemetry. The output has no
@@ -367,12 +430,11 @@ persisted digest and current catalog can be trusted as described below.
    per-item database round trips; bulk-stage changed/moved rows under the import
    session and handle an all-changed playlist with bounded memory/disk.
 6. Once download and parse are complete and validated, derive removed keys
-   from unseen existing entries. Existing behavior suppresses stale deletion if
-   any item is rejected: preserve this safety rule unless a separately approved
-   policy changes it. Also detect HTTP truncation where possible; a clean EOF
-   alone cannot prove semantic completeness. Define/test behavior for empty,
-   malformed, incomplete and unexpectedly small catalogs before enabling
-   destructive removals; do not claim perfect truncation detection.
+   from unseen existing entries. Current validation fails the whole import when
+   any record is rejected or the catalog is empty, rather than publishing a
+   partial result while suppressing stale deletion. Detect HTTP truncation
+   where possible; a clean EOF alone cannot prove semantic completeness. Do not
+   use arbitrary size thresholds or claim perfect truncation detection.
 7. Apply staged additions, changes, moves and permitted removals in a durable
    atomic transaction or a proven equivalent publication mechanism. Reconcile
    affected groups, series and FTS queue entries, commit session and source
@@ -455,10 +517,10 @@ in-memory diff.
    runs on the same device, source and app build; record TV model, runtime,
    network, fixture/provider and cold/warm state without exposing credentials.
    The reported five minutes is not a stage breakdown.
-2. Fix or replace the benchmark event-loop probe before relying on its delay
-   results. Measure each scenario in a fresh process where feasible; include
-   fixture/server memory separately from importer/app memory. The current
-   benchmark uses no-op telemetry and does not drain FTS.
+2. Measure each scenario in a fresh process where feasible; distinguish
+   fixture/server memory from importer/app memory. The updated benchmark
+   reports existing import spans and drains FTS separately; its corrected
+   event-loop probe still does not measure rendered frames.
 3. Implement and verify the buffer/fallback and digest gates, compact snapshot
    and warm diff, and dedicated cold bulk load as small independently testable
    changes. Compare against the same source, device and scenario; preserve
@@ -566,7 +628,7 @@ diff passes. The UI consumes phase/count progress from the coordinator.
 **Implementation:**
 
 - fetch live categories, live streams, VOD categories, VOD streams and series categories;
-- fetch series/episode lists in bounded section jobs;
+- fetch series summaries during import and episodes lazily when a series opens;
 - normalize each API result into the same catalog row model;
 - publish live, movie and series sections independently;
 - retain M3U as fallback for providers with incomplete API support;
@@ -808,7 +870,7 @@ Keep set-based reconciliation but reduce unnecessary work.
 ### Work
 
 - process only the changed subset for item upserts;
-- skip stale deletion for rejected/truncated imports;
+- fail rejected or detectably truncated imports before reconciliation;
 - update moved rows with set-based ordinals;
 - rebuild series only when episode membership, season, series title or ordinals changed;
 - avoid queueing unchanged FTS titles;
@@ -828,14 +890,37 @@ Keep set-based reconciliation but reduce unnecessary work.
 
 ### Scope
 
-Add direct Xtream API import only after M3U measurements are understood.
+Implement direct Xtream API sections after the measurement, progress/safety,
+and refresh-optimization groundwork described in the revised priority.
 
 ### Work
 
+- **Source boundary implemented (2026-12-23):** A client can fetch and validate
+  categories followed by entries for one Live, Movies or Series section.
+  Malformed, empty, interrupted, oversized or inconsistent responses return
+  failure without partial section data. The response is still buffered and
+  decoded as a whole; limits are 128 MiB and 20 million JSON nodes per request.
+  A synthetic 15,000-entry test passes, but this is not a speed or device
+  benchmark.
+- **Live/Movies publication:**
+  Sections use scoped atomic reconciliation and section-labelled progress.
+  Existing Series and non-Xtream streams are retained. Automatic verified
+  Xtream loads use the configured M3U output format (`m3u8`) for new Live
+  streams; existing Live stream URLs are preserved.
+  Windows 20,000-item synthetic M3U regression after this work: 974 ms cold and
+  547 ms identical refresh in one loopback run. This does not measure Xtream or
+  establish real-provider or target-device performance.
+- **Series and automatic routing:** Verified Xtream Codes loads publish each
+  section separately and fetch episodes lazily. Failed API sections try the
+  corresponding portion of a validated combined M3U; a failed fallback retains
+  last-good content and reports a warning. A full M3U refresh reconciles mapped
+  summaries even when episode rows are unchanged. Each fallback currently
+  downloads the combined M3U separately. Real-provider and target-device
+  validation remains outstanding.
 - fetch live categories and live streams;
 - fetch VOD categories and VOD streams;
 - fetch series categories and series summaries;
-- fetch episode data only for import-required fields or lazily;
+- fetch episodes lazily when a series is opened and retain them for offline use;
 - normalize API rows to the existing import row model;
 - store section body/dataset digests;
 - publish sections in independent transactions;
@@ -952,7 +1037,7 @@ before editing:
 | WP-import-buffer-shortcuts | TODO | Bounded in-memory body, safe fallback, conditional HTTP and strong digest | WP-import-measurement | Identical import and memory-limit proof |
 | WP-import-memory-diff | TODO | Compact snapshot, warm in-memory diff and atomic bulk changes | WP-import-buffer-shortcuts | Warm benchmark and recovery proof |
 | WP-import-cold-bulk | TODO | Dedicated cold bulk loader, index and publication evaluation | WP-import-measurement | Cold benchmark and recovery proof |
-| WP-import-xtream-sections | LATER | Evaluate direct live/movie/series API import | Selected solution measurement | Provider-compatible section proof |
+| WP-import-xtream-sections | PLANNED | Direct live/movie/series API import and lazy cached episodes | Measurement, safety and refresh optimizations | Provider-compatible section and identity proof |
 | WP-import-hardware-acceptance | TODO | LG/Android real-world validation | Selected solution implementation | Device acceptance |
 
 The implemented experiment and additional follow-ups are tracked separately:
@@ -960,10 +1045,10 @@ The implemented experiment and additional follow-ups are tracked separately:
 | Package | Scope | Status | Gate |
 |---|---|---|---|
 | WP-import-memory-first | Retain parsed rows, one warm key/hash/ordinal snapshot, in-memory diff, atomic bulk writes | Implemented; synthetic Linux-tested | LG/Android RSS, responsiveness, and cancellation/recovery evidence |
-| WP-import-http-shortcuts | ETag, Last-Modified, 304, strong body digest, optional cooldown | Not started | Identical imports avoid parsing/reconciliation |
+| WP-import-http-shortcuts | ETag, Last-Modified, 304, strong body digest, optional cooldown | Strong-ETag 304 implemented; other shortcuts not started | Compatible 304 imports avoid parsing/reconciliation |
 | WP-import-memory-tuning | Tune retention and SQL chunk sizes from device measurements | Not started | Target memory budget and import time |
 | WP-import-warm-reconcile | Narrow series/group/FTS work for small diffs | Follow-up | Change-specific SQL measurement |
-| WP-import-xtream-sections | Direct live/movie/series API import | Alternative | Provider compatibility and atomic section behavior |
+| WP-import-xtream-sections | Direct live/movie/series API import | Planned | Provider compatibility, cached lazy episodes and atomic section behavior |
 | WP-import-device-acceptance | LG/Android real-world validation | Pending | Device evidence |
 
 Digest metadata or other schema work may require a new append-only migration;

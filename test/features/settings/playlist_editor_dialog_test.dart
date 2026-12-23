@@ -37,6 +37,206 @@ const _verified = XtreamAuthResult(
 );
 
 void main() {
+  testWidgets('remote selects startup interval and it persists after Back', (
+    tester,
+  ) async {
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    final playlist = await fixture.settings.upsertPlaylist(
+      const PlaylistSourceConfig.url(
+        name: 'Existing',
+        url: 'https://provider.test/list.m3u',
+      ),
+    );
+    await fixture.open(tester, playlist: playlist);
+    final dropdown = find.byType(DropdownButtonFormField<RefreshMode>);
+    await tester.ensureVisible(dropdown);
+    await tester.tap(dropdown);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowUp);
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('Every startup'), findsOneWidget);
+    expect(
+      fixture.settings.refreshSettings[playlist.playlistId]?.refreshMode,
+      RefreshMode.onStartup,
+    );
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(PlaylistEditorScreen), findsNothing);
+    expect(
+      fixture.settings.refreshSettings[playlist.playlistId]?.refreshMode,
+      RefreshMode.onStartup,
+    );
+    expect(fixture.settings.saved, hasLength(1));
+  });
+
+  testWidgets('failed interval save restores selection and allows retry', (
+    tester,
+  ) async {
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    final playlist = await fixture.settings.upsertPlaylist(
+      const PlaylistSourceConfig.url(
+        name: 'Existing',
+        url: 'https://provider.test/list.m3u',
+      ),
+      refreshMode: RefreshMode.every3Days,
+    );
+    fixture.settings.failRefreshModeSave = true;
+    await fixture.open(tester, playlist: playlist);
+    await tester.tap(find.text('Every 3 days'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Every day').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Could not save update interval. Try again.'),
+      findsOneWidget,
+    );
+    expect(find.text('Every 3 days'), findsOneWidget);
+    expect(
+      fixture.settings.refreshSettings[playlist.playlistId]?.refreshMode,
+      RefreshMode.every3Days,
+    );
+    fixture.settings.failRefreshModeSave = false;
+    await tester.tap(find.text('Every 3 days'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Every day').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.text('Could not save update interval. Try again.'),
+      findsNothing,
+    );
+    expect(
+      fixture.settings.refreshSettings[playlist.playlistId]?.refreshMode,
+      RefreshMode.daily,
+    );
+    expect(fixture.playlists.issueForPlaylist(playlist.playlistId), isNull);
+  });
+
+  testWidgets('interval save finishes after leaving the editor', (
+    tester,
+  ) async {
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    final playlist = await fixture.settings.upsertPlaylist(
+      const PlaylistSourceConfig.url(
+        name: 'Existing',
+        url: 'https://provider.test/list.m3u',
+      ),
+    );
+    final gate = Completer<void>();
+    fixture.settings.refreshModeGate = gate;
+    await fixture.open(tester, playlist: playlist);
+    await tester.tap(find.text('Every 3 days'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Every day').last);
+    await tester.pump();
+    expect(find.text('Saving…'), findsOneWidget);
+    await _tap(tester, find.text('Cancel'));
+    await tester.pumpAndSettle();
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(
+      fixture.settings.refreshSettings[playlist.playlistId]?.refreshMode,
+      RefreshMode.daily,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('successive interval saves stay ordered across editor visits', (
+    tester,
+  ) async {
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    final playlist = await fixture.settings.upsertPlaylist(
+      const PlaylistSourceConfig.url(
+        name: 'Existing',
+        url: 'https://provider.test/list.m3u',
+      ),
+    );
+    final gate = Completer<void>();
+    fixture.settings.refreshModeGate = gate;
+    await fixture.open(tester, playlist: playlist);
+    await tester.tap(find.text('Every 3 days'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Every day').last);
+    await tester.pump();
+    await _tap(tester, find.text('Cancel'));
+    await tester.pumpAndSettle();
+    fixture.navigation.push(PlaylistEditorRoute(playlist: playlist));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Every 3 days'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Every week').last);
+    await tester.pump();
+    expect(fixture.settings.refreshModeCalls, [RefreshMode.daily]);
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(fixture.settings.refreshModeCalls, [
+      RefreshMode.daily,
+      RefreshMode.weekly,
+    ]);
+    expect(
+      fixture.settings.refreshSettings[playlist.playlistId]?.refreshMode,
+      RefreshMode.weekly,
+    );
+  });
+
+  testWidgets('saved interval reports playlist list reload failure', (
+    tester,
+  ) async {
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    final playlist = await fixture.settings.upsertPlaylist(
+      const PlaylistSourceConfig.url(
+        name: 'Existing',
+        url: 'https://provider.test/list.m3u',
+      ),
+    );
+    await fixture.open(tester, playlist: playlist);
+    fixture.settings._failList = true;
+    await tester.tap(find.text('Every 3 days'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Every day').last);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(
+        'Update interval saved, but playlist settings could not be reloaded.',
+      ),
+      findsOneWidget,
+    );
+    expect(
+      fixture.settings.refreshSettings[playlist.playlistId]?.refreshMode,
+      RefreshMode.daily,
+    );
+  });
+
+  testWidgets('new playlist interval is saved when the playlist is added', (
+    tester,
+  ) async {
+    final fixture = _Fixture();
+    addTearDown(fixture.dispose);
+    await fixture.open(tester);
+    expect(find.text('Saved when the playlist is added'), findsOneWidget);
+    await _enter(tester, 'Name', 'New playlist');
+    await _enter(tester, 'Playlist URL', 'https://provider.test/list.m3u');
+    await tester.tap(find.text('Every 3 days'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Every startup').last);
+    await tester.pumpAndSettle();
+    expect(fixture.settings.refreshSettings, isEmpty);
+    await _tap(tester, find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(
+      fixture.settings.refreshSettings.values.single.refreshMode,
+      RefreshMode.onStartup,
+    );
+  });
+
   testWidgets('adding a playlist trims its URL and imports it before closing', (
     tester,
   ) async {
@@ -52,6 +252,33 @@ void main() {
     expect(fixture.playlists.activePlaylistId, isNotNull);
     expect(find.byType(PlaylistEditorScreen), findsNothing);
   });
+
+  testWidgets(
+    'new playlist shows import progress without verbose diagnostics',
+    (tester) async {
+      final fixture = _Fixture();
+      addTearDown(fixture.dispose);
+      fixture.catalog.gate = Completer<void>();
+      await fixture.open(tester);
+      await _enter(tester, 'Name', 'New playlist');
+      await _enter(tester, 'Playlist URL', 'https://provider.test/list.m3u');
+      await _tap(tester, find.text('Save'));
+      await tester.pump();
+
+      expect(find.textContaining('Writing items… 1 / 4 items'), findsOneWidget);
+      expect(
+        tester
+            .widget<LinearProgressIndicator>(
+              find.byType(LinearProgressIndicator),
+            )
+            .value,
+        0.25,
+      );
+      fixture.catalog.gate!.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(PlaylistEditorScreen), findsNothing);
+    },
+  );
 
   testWidgets(
     'failed first update is visible without allowing a duplicate save',
@@ -103,7 +330,7 @@ void main() {
     },
   );
 
-  testWidgets('group visibility saves immediately; interval still needs Save', (
+  testWidgets('group visibility and interval both save immediately', (
     tester,
   ) async {
     final fixture = _Fixture();
@@ -133,8 +360,6 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('Every day').last);
     await tester.pumpAndSettle();
-    await _tap(tester, find.text('Save'));
-    await tester.pumpAndSettle();
     expect(
       await fixture.settings.isGroupHidden(
         playlistId: initial.playlistId,
@@ -150,8 +375,14 @@ void main() {
           ?.refreshIntervalHours,
       24,
     );
-    fixture.navigation.push(PlaylistEditorRoute(playlist: initial));
+    await _tap(tester, find.text('Cancel'));
     await tester.pumpAndSettle();
+    final savedPlaylist = await fixture.settings.getPlaylist(
+      initial.playlistId,
+    );
+    fixture.navigation.push(PlaylistEditorRoute(playlist: savedPlaylist));
+    await tester.pumpAndSettle();
+    expect(find.text('Every day'), findsOneWidget);
     await tester.ensureVisible(find.text('News'));
     expect(
       tester
@@ -510,6 +741,7 @@ void main() {
       'phone pairing confirms before saving; update failure=$updateFails',
       (tester) async {
         final fixture = _Fixture();
+        fixture.catalog.gate = Completer<void>();
         if (updateFails) {
           fixture.catalog.failure = const FormatException('private-pass');
         }
@@ -559,6 +791,13 @@ void main() {
         expect(add, findsOneWidget);
         expect(Focus.of(tester.element(add)).hasFocus, isTrue);
         await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+        await tester.pump();
+        await tester.pump();
+        expect(
+          find.textContaining('Writing items… 1 / 4 items'),
+          findsOneWidget,
+        );
+        fixture.catalog.gate!.complete();
         await tester.pumpAndSettle();
 
         expect(fixture.settings.saved.single.username, 'private-user');
@@ -1176,8 +1415,22 @@ class _Settings extends InMemorySettingsRepository {
   bool failRefreshAfterSave = false;
   bool _failList = false;
   bool failGroupSave = false;
+  bool failRefreshModeSave = false;
+  Completer<void>? refreshModeGate;
+  final List<RefreshMode> refreshModeCalls = [];
   Completer<void>? groupSaveGate;
   final List<String> groupSaveCalls = [];
+
+  @override
+  Future<void> setPlaylistRefreshMode(
+    String playlistId,
+    RefreshMode mode,
+  ) async {
+    refreshModeCalls.add(mode);
+    if (refreshModeGate case final gate?) await gate.future;
+    if (failRefreshModeSave) throw StateError('Refresh settings unavailable');
+    await super.setPlaylistRefreshMode(playlistId, mode);
+  }
 
   @override
   Future<void> setGroupHidden({
@@ -1226,6 +1479,7 @@ class _Settings extends InMemorySettingsRepository {
 class _Catalog implements CatalogRepository {
   int loads = 0;
   Object? failure;
+  Completer<void>? gate;
 
   @override
   Future<CatalogLoadResult> load({
@@ -1236,6 +1490,18 @@ class _Catalog implements CatalogRepository {
     CatalogImportProgressCallback? onProgress,
   }) async {
     loads++;
+    if (gate case final pending?) {
+      onProgress?.call(
+        CatalogImportProgress(
+          phase: CatalogImportPhase.importing,
+          startedAt: DateTime.now(),
+          current: 1,
+          total: 4,
+          currentOperation: 'bulk_writing',
+        ),
+      );
+      await pending.future;
+    }
     if (failure case final error?) throw error;
     return CatalogLoadResult(
       playlistId: playlistId,

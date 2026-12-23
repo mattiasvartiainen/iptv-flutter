@@ -1,12 +1,16 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../../features/playlists/playlist_form_validation.dart';
+import '../../../services/catalog/catalog_import_progress.dart';
 import '../../../services/catalog/catalog_query.dart';
 import '../../../services/errors/exception_diagnostics.dart';
 import '../../../services/settings/settings_repository.dart';
 import '../../../state/playlists_controller.dart';
 import '../../../ui/widgets/app_shell_scaffold.dart';
 import '../../playlists/playlist_editor_controller.dart';
+import 'import_progress_indicator.dart';
 import 'playlist_error_details.dart';
 
 class PlaylistEditorScreen extends StatefulWidget {
@@ -27,6 +31,7 @@ class PlaylistEditorScreen extends StatefulWidget {
 
 class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
   final _formKey = GlobalKey<FormState>();
+  final _refreshModeKey = GlobalKey<FormFieldState<RefreshMode>>();
   final _nameFocusNode = FocusNode();
   final _urlFocusNode = FocusNode();
   final _serverFocusNode = FocusNode();
@@ -40,9 +45,12 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
   late final TextEditingController _passwordController;
   late final PlaylistEditorController _editor;
   bool _saving = false;
+  CatalogImportProgress? _importProgress;
   bool _savedButRefreshFailed = false;
   late RefreshMode _refreshMode;
-  late RefreshMode _initialRefreshMode;
+  bool _savingRefreshMode = false;
+  bool _restoringRefreshMode = false;
+  String? _refreshModeError;
   CatalogGroupKind _groupKind = CatalogGroupKind.live;
   final Map<CatalogGroupKind, Map<String, bool>> _groups = {};
   final Set<(CatalogGroupKind, String)> _pendingGroups = {};
@@ -72,10 +80,38 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
         : refresh.refreshEnabled
         ? refresh.refreshMode
         : RefreshMode.manual;
-    _initialRefreshMode = _refreshMode;
     if (widget.playlist != null) _loadGroups();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) _nameFocusNode.requestFocus();
+    });
+  }
+
+  Future<void> _setRefreshMode(RefreshMode mode) async {
+    final previous = _refreshMode;
+    setState(() {
+      _refreshMode = mode;
+      _refreshModeError = null;
+      _savingRefreshMode = widget.playlist != null;
+    });
+    final playlist = widget.playlist;
+    if (playlist == null) return;
+    final result = await widget.controller.setRefreshMode(
+      playlistId: playlist.playlistId,
+      mode: mode,
+    );
+    if (!mounted) return;
+    setState(() {
+      _savingRefreshMode = false;
+      if (result == RefreshModeSaveResult.saveFailed) {
+        _refreshMode = previous;
+        _restoringRefreshMode = true;
+        _refreshModeKey.currentState?.didChange(previous);
+        _restoringRefreshMode = false;
+        _refreshModeError = 'Could not save update interval. Try again.';
+      } else if (result == RefreshModeSaveResult.refreshFailed) {
+        _refreshModeError =
+            'Update interval saved, but playlist settings could not be reloaded.';
+      }
     });
   }
 
@@ -163,6 +199,7 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
     if (!(_formKey.currentState?.validate() ?? false)) return;
     setState(() {
       _saving = true;
+      _importProgress = null;
       _saveError = null;
       _saveDiagnostics = null;
     });
@@ -171,10 +208,10 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
       final success = await widget.controller.savePlaylistConfig(
         config,
         expectedRevision: widget.playlist?.connectionRevision,
-        refreshMode:
-            widget.playlist == null || _refreshMode != _initialRefreshMode
-            ? _refreshMode
-            : null,
+        refreshMode: widget.playlist == null ? _refreshMode : null,
+        onImportProgress: (progress) {
+          if (mounted) setState(() => _importProgress = progress);
+        },
       );
       if (!mounted) return;
       if (success) {
@@ -270,15 +307,26 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
                         ),
                         const SizedBox(height: 12),
                         DropdownButtonFormField<RefreshMode>(
+                          key: _refreshModeKey,
                           initialValue: _refreshMode,
                           isExpanded: true,
-                          decoration: const InputDecoration(
+                          decoration: InputDecoration(
                             labelText: 'Update interval',
+                            helperText: widget.playlist == null
+                                ? 'Saved when the playlist is added'
+                                : _savingRefreshMode
+                                ? 'Saving…'
+                                : 'Saved automatically',
+                            errorText: _refreshModeError,
                           ),
                           items: const [
                             DropdownMenuItem(
                               value: RefreshMode.manual,
                               child: Text('Manual'),
+                            ),
+                            DropdownMenuItem(
+                              value: RefreshMode.onStartup,
+                              child: Text('Every startup'),
                             ),
                             DropdownMenuItem(
                               value: RefreshMode.daily,
@@ -297,11 +345,11 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
                               child: Text('Every 2 weeks'),
                             ),
                           ],
-                          onChanged: _saving
+                          onChanged: _saving || _savingRefreshMode
                               ? null
                               : (value) {
-                                  if (value != null) {
-                                    setState(() => _refreshMode = value);
+                                  if (value != null && !_restoringRefreshMode) {
+                                    unawaited(_setRefreshMode(value));
                                   }
                                 },
                         ),
@@ -536,6 +584,10 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
                               ),
                             ),
                         ],
+                        if (_saving && _importProgress != null) ...[
+                          const SizedBox(height: 12),
+                          ImportProgressIndicator(progress: _importProgress!),
+                        ],
                         if (_saveError != null) ...[
                           const SizedBox(height: 12),
                           Text(
@@ -571,6 +623,7 @@ class _PlaylistEditorScreenState extends State<PlaylistEditorScreen> {
                               focusNode: _saveFocusNode,
                               onPressed:
                                   _saving ||
+                                      _savingRefreshMode ||
                                       _editor.checking ||
                                       _savedButRefreshFailed
                                   ? null

@@ -145,6 +145,75 @@ void main() {
     });
   }
 
+  testWidgets('startup immediately shows each Xtream section and phase', (
+    tester,
+  ) async {
+    tester.view.devicePixelRatio = 1;
+    tester.view.physicalSize = const Size(320, 480);
+    tester.platformDispatcher.textScaleFactorTestValue = 2;
+    addTearDown(tester.view.resetDevicePixelRatio);
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    final settings = InMemorySettingsRepository();
+    await settings.upsertPlaylist(
+      const PlaylistSourceConfig.url(
+        playlistId: 'saved',
+        name: 'Saved playlist',
+        url: 'https://fixture.test/saved.m3u',
+      ),
+    );
+    settings.appSettings['active_playlist_id'] = 'saved';
+    final repository = _ProgressCatalogRepository(
+      phase: CatalogImportPhase.starting,
+      total: null,
+    );
+    final dependencies = _testDependencies(
+      settings,
+      storageInitializer: () async {},
+      repository: repository,
+      queries: InMemoryCatalogQueryService('saved', fixtureCatalog),
+    );
+    await tester.pumpWidget(IptvApp(dependencies: dependencies));
+    for (var attempt = 0; attempt < 20 && !repository.started; attempt++) {
+      await tester.pump();
+    }
+    await tester.pump();
+    for (final (section, label) in [
+      (CatalogImportSection.live, 'Live TV'),
+      (CatalogImportSection.movies, 'movies'),
+      (CatalogImportSection.series, 'series'),
+    ]) {
+      repository.emit(
+        CatalogImportProgress(
+          phase: CatalogImportPhase.downloading,
+          section: section,
+          startedAt: DateTime.now(),
+        ),
+      );
+      await tester.pump();
+      expect(find.textContaining('Downloading $label'), findsOneWidget);
+      repository.emit(
+        CatalogImportProgress(
+          phase: CatalogImportPhase.importing,
+          section: section,
+          startedAt: DateTime.now(),
+          current: 2,
+          total: 10,
+          currentOperation: 'diffing_rows',
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.textContaining('Importing $label… 2 / 10 items'),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    }
+    repository.ready.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('News 24'), findsOneWidget);
+  });
+
   testWidgets('startup failure is safe and retry can finish initialization', (
     tester,
   ) async {
@@ -339,6 +408,9 @@ class _ProgressCatalogRepository implements CatalogRepository {
   final int? total;
   final ready = Completer<void>();
   bool started = false;
+  CatalogImportProgressCallback? _onProgress;
+
+  void emit(CatalogImportProgress progress) => _onProgress?.call(progress);
 
   @override
   Future<CatalogLoadResult> load({
@@ -348,6 +420,7 @@ class _ProgressCatalogRepository implements CatalogRepository {
     CatalogLoadPolicy policy = CatalogLoadPolicy.cacheFirst,
     CatalogImportProgressCallback? onProgress,
   }) async {
+    _onProgress = onProgress;
     onProgress?.call(
       CatalogImportProgress(
         phase: phase,

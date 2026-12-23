@@ -91,12 +91,14 @@ class CatalogImportHeaders {
     required this.contentLength,
     this.etag,
     this.lastModified,
+    this.redirected = false,
   });
 
   final int statusCode;
   final int? contentLength;
   final String? etag;
   final String? lastModified;
+  final bool redirected;
 }
 
 class CatalogImportWorkerResult {

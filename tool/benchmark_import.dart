@@ -5,8 +5,10 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:iptv_flutter/services/catalog/catalog_importer.dart';
+import 'package:iptv_flutter/services/catalog/catalog_search_indexer.dart';
 import 'package:iptv_flutter/services/storage/database_adapter.dart';
 import 'package:iptv_flutter/services/storage/storage_contracts.dart';
+import 'package:iptv_flutter/services/telemetry/app_telemetry.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import 'synthetic_playlist.dart';
@@ -38,11 +40,17 @@ Future<void> runBenchmark(List<String> args) async {
   );
 
   final scenarios = options.scenario == 'all'
-      ? const ['cold', 'identical', 'churn5', 'reorder']
+      ? const ['cold', 'identical', 'conditional', 'churn5', 'reorder']
       : [options.scenario == 'refresh' ? 'churn5' : options.scenario];
   final reports = <Map<String, Object?>>[];
   for (final scenario in scenarios) {
-    if (!const {'cold', 'identical', 'churn5', 'reorder'}.contains(scenario)) {
+    if (!const {
+      'cold',
+      'identical',
+      'conditional',
+      'churn5',
+      'reorder',
+    }.contains(scenario)) {
       throw ArgumentError('Unknown v9 benchmark scenario: $scenario');
     }
     final report = await _runScenario(
@@ -80,7 +88,13 @@ Future<Map<String, Object?>> _runScenario({
   var responseBody = playlistText;
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   final playlistUrl = 'http://127.0.0.1:${server.port}/playlist.m3u';
-  unawaited(_serve(server, () => utf8.encode(responseBody)));
+  unawaited(
+    _serve(
+      server,
+      () => utf8.encode(responseBody),
+      etag: scenario == 'conditional' ? '"benchmark-v1"' : null,
+    ),
+  );
 
   final fileName =
       'iptv_v9_benchmark_${scenario}_${DateTime.now().microsecondsSinceEpoch}.sqlite';
@@ -88,11 +102,30 @@ Future<Map<String, Object?>> _runScenario({
     databaseFactory: _benchmarkDatabaseFactory,
     fileName: fileName,
   );
-  final importer = CatalogImporter(databaseAdapter: adapter);
+  final telemetry = _BenchmarkTelemetry();
+  final importer = CatalogImporter(
+    databaseAdapter: adapter,
+    telemetry: telemetry,
+  );
+  final indexer = SqliteCatalogSearchIndexer(
+    databaseAdapter: adapter,
+    autoStartWorker: false,
+  );
   final playlistId = 'benchmark-v9-$scenario';
   try {
+    if (scenario == 'conditional') {
+      await (await adapter.database).insert('playlists', {
+        'id': playlistId,
+        'name': 'Benchmark',
+        'secure_storage_key': 'benchmark',
+        'created_at': '2026-01-01',
+        'updated_at': '2026-01-01',
+      });
+    }
     final cold = await _runImport(
       importer: importer,
+      indexer: indexer,
+      telemetry: telemetry,
       databaseAdapter: adapter,
       playlistId: playlistId,
       playlistUrl: playlistUrl,
@@ -103,12 +136,15 @@ Future<Map<String, Object?>> _runScenario({
     if (scenario != 'cold') {
       responseBody = switch (scenario) {
         'identical' => playlistText,
+        'conditional' => playlistText,
         'churn5' => churnSyntheticPlaylist(playlistText),
         'reorder' => reorderSyntheticPlaylist(playlistText),
         _ => playlistText,
       };
       refresh = await _runImport(
         importer: importer,
+        indexer: indexer,
+        telemetry: telemetry,
         databaseAdapter: adapter,
         playlistId: playlistId,
         playlistUrl: playlistUrl,
@@ -131,28 +167,40 @@ Future<Map<String, Object?>> _runScenario({
 
 Future<Map<String, Object?>> _runImport({
   required CatalogImporter importer,
+  required CatalogSearchIndexer indexer,
+  required _BenchmarkTelemetry telemetry,
   required DatabaseAdapter databaseAdapter,
   required String playlistId,
   required String playlistUrl,
   required String playlistText,
   required String label,
 }) async {
+  final bytes = utf8.encode(playlistText);
+  telemetry.reset();
   final startRss = ProcessInfo.currentRss;
   final peakRssBefore = ProcessInfo.maxRss;
   final stopwatch = Stopwatch()..start();
   final eventLoopProbe = _EventLoopProbe()..start();
-  final bytes = utf8.encode(playlistText);
   final result = await importer.importPlaylist(
     playlistId: playlistId,
     playlistUrl: playlistUrl,
   );
-  stopwatch.stop();
+  final importWallMs = stopwatch.elapsedMilliseconds;
   eventLoopProbe.stop();
+
+  final indexStopwatch = Stopwatch()..start();
+  final indexedRows = await indexer.processQueue(playlistId: playlistId);
+  indexStopwatch.stop();
+  stopwatch.stop();
+  final indexStatus = await indexer.status(playlistId);
+  if (indexStatus.pendingItems != 0) {
+    throw StateError('Search indexing left queued work.');
+  }
 
   final db = await databaseAdapter.database;
   final sessions = await db.query(
     'import_sessions',
-    columns: const ['state', 'tier'],
+    columns: const ['state', 'tier', 'bytes_received', 'items_parsed'],
     where: 'id = ?',
     whereArgs: [result.importSessionId],
   );
@@ -168,10 +216,17 @@ Future<Map<String, Object?>> _runImport({
     'removed': result.removedCount,
     'rejected': result.rejectedCount,
     'bytes': bytes.length,
+    'receivedBytes': session['bytes_received'],
+    'parsedItems': session['items_parsed'],
     'network': 'loopback_http',
     'bodyHash': result.bodyHash,
     'state': session['state'],
-    'wallMs': stopwatch.elapsedMilliseconds,
+    'wallMs': importWallMs,
+    'indexDrainMs': indexStopwatch.elapsedMilliseconds,
+    'searchReadyMs': stopwatch.elapsedMilliseconds,
+    'indexedRows': indexedRows,
+    'stageUs': Map<String, int>.of(telemetry.stageMicroseconds),
+    'worker': Map<String, int>.of(telemetry.workerDiagnostics),
     'rssStartBytes': startRss,
     'rssEndBytes': ProcessInfo.currentRss,
     'rssPeakBytes': ProcessInfo.maxRss,
@@ -183,8 +238,20 @@ Future<Map<String, Object?>> _runImport({
   return report;
 }
 
-Future<void> _serve(HttpServer server, List<int> Function() body) async {
+Future<void> _serve(
+  HttpServer server,
+  List<int> Function() body, {
+  String? etag,
+}) async {
   await for (final request in server) {
+    if (etag != null) {
+      request.response.headers.set(HttpHeaders.etagHeader, etag);
+      if (request.headers.value(HttpHeaders.ifNoneMatchHeader) == etag) {
+        request.response.statusCode = HttpStatus.notModified;
+        await request.response.close();
+        continue;
+      }
+    }
     final bytes = body();
     request.response.headers.contentType = ContentType(
       'application',
@@ -212,18 +279,15 @@ class _EventLoopProbe {
 
   Timer? _timer;
   Stopwatch? _clock;
-  Duration _nextTick = Duration.zero;
-  Duration maxDelay = Duration.zero;
-  int delayedTicks = 0;
+  final EventLoopDelayTracker _tracker = EventLoopDelayTracker();
+
+  Duration get maxDelay => _tracker.maxDelay;
+  int get delayedTicks => _tracker.delayedTicks;
 
   void start() {
     _clock = Stopwatch()..start();
     _timer = Timer.periodic(_tick, (_) {
-      final elapsed = _clock!.elapsed;
-      final delay = elapsed - _nextTick - _tick;
-      if (delay > maxDelay) maxDelay = delay;
-      if (delay >= const Duration(milliseconds: 100)) delayedTicks++;
-      _nextTick += _tick;
+      _tracker.record(_clock!.elapsed);
     });
   }
 
@@ -231,6 +295,76 @@ class _EventLoopProbe {
     _timer?.cancel();
     _clock?.stop();
   }
+}
+
+class EventLoopDelayTracker {
+  Duration _previous = Duration.zero;
+  Duration maxDelay = Duration.zero;
+  int delayedTicks = 0;
+
+  void record(Duration elapsed) {
+    final delay = elapsed - _previous - _EventLoopProbe._tick;
+    _previous = elapsed;
+    if (delay > maxDelay) maxDelay = delay;
+    if (delay >= const Duration(milliseconds: 100)) delayedTicks++;
+  }
+}
+
+class _BenchmarkTelemetry extends AppTelemetry {
+  static const _stages = {
+    'playlist.import.cold',
+    'playlist.import.warm',
+    'db.import.snapshot',
+    'playlist.import.diff.memory',
+    'db.import.stage',
+    'db.import.bulk_load',
+    'db.import.finalize',
+  };
+
+  final Map<String, int> stageMicroseconds = {};
+  final Map<String, int> workerDiagnostics = {};
+
+  void reset() {
+    stageMicroseconds.clear();
+    workerDiagnostics.clear();
+  }
+
+  @override
+  Future<T> measure<T>(
+    String operation,
+    Future<T> Function() action, {
+    Map<String, Object?> attributes = const {},
+  }) async {
+    if (!_stages.contains(operation)) return action();
+    final stopwatch = Stopwatch()..start();
+    try {
+      return await action();
+    } finally {
+      stageMicroseconds.update(
+        operation,
+        (value) => value + stopwatch.elapsedMicroseconds,
+        ifAbsent: () => stopwatch.elapsedMicroseconds,
+      );
+    }
+  }
+
+  @override
+  void event(String name, {Map<String, Object?> attributes = const {}}) {
+    if (name != 'playlist.import.worker') return;
+    for (final key in [
+      'parsingCpuUs',
+      'acknowledgementWaitUs',
+      'selectionWaitUs',
+      'parsed',
+      'bytes',
+    ]) {
+      final value = attributes[key];
+      if (value is int) workerDiagnostics[key] = value;
+    }
+  }
+
+  @override
+  void failure(String name, Object error, StackTrace stackTrace) {}
 }
 
 class _Options {

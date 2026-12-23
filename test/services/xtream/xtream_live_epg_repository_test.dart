@@ -86,6 +86,28 @@ void main() {
     );
   }
 
+  test('automatic import selects only the verified Xtream source', () async {
+    final credentials = StoredXtreamCredentials(settings);
+    final stored = (await settings.getPlaylist(playlistId))!;
+    final url = stored.sourceConfig!.resolvedUrl;
+    expect(
+      await credentials.importRevision(playlistId, url),
+      stored.connectionRevision,
+    );
+    await expectLater(
+      credentials.importRevision(playlistId, '$url&changed=1'),
+      throwsA(isA<FormatException>()),
+    );
+    await settings.upsertPlaylist(
+      PlaylistSourceConfig.url(
+        playlistId: playlistId,
+        name: 'URL playlist',
+        url: url,
+      ),
+    );
+    expect(await credentials.importRevision(playlistId, url), isNull);
+  });
+
   test(
     'loads now/next by verified live stream id and caches the result',
     () async {

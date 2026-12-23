@@ -75,8 +75,9 @@ Playlist settings follow-up (2026-12-17): New playlists default to a three-day
 refresh interval; existing playlist intervals are preserved. When normally
 loading a playlist, refresh it first if its interval is due. Hidden groups and
 their contents are excluded from browsing, Search and Favourites. Group visibility
-changes are saved immediately and are not reverted when the editor is cancelled;
-source and update-interval edits continue to use Save.
+changes are saved immediately and are not reverted when the editor is cancelled.
+For existing playlists, update-interval changes also save immediately; source
+edits still use Save. New playlists and their chosen intervals require Save.
 
 Connection-feedback follow-up (2026-12-20): the user approved a bounded
 background HTTP check of the active playlist at startup, without delaying
@@ -84,6 +85,16 @@ Home. It does not replace scheduled refreshes or prove stream playback.
 Show safe, actionable connection/EPG errors and keep cached content usable
 after failed automatic refresh. Newly added enabled playlists are imported
 immediately; adding another playlist does not replace the active selection.
+
+Startup refresh follow-up (2026-12-23): provide an **Every startup** interval
+per playlist. At startup refresh the active playlist only; other playlists with
+this option refresh when selected in that session. Preserve cached content on
+failure and allow retry.
+
+Import priority follow-up (2026-12-23): Prioritize separate Xtream sections and
+lazy episode loading before revisiting bounded-memory optimization. Discard the
+unfinished staging prototype; its Windows synthetic timing and memory results
+do not establish LG behavior.
 
 ### D5 — Off-main-thread parsing (historical proposal; implemented)
 Historical initial-MVP proposal, implemented as worker download/incremental

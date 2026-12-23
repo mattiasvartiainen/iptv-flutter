@@ -3,17 +3,28 @@ import 'dart:convert';
 
 import 'package:sqflite_common/sqlite_api.dart';
 
+import '../../models/content_item.dart';
 import '../security/url_redaction.dart';
 import '../storage/storage_contracts.dart';
 import '../telemetry/app_telemetry.dart';
+import '../xtream/xtream_api_client.dart';
+import '../xtream/xtream_authentication.dart';
+import '../xtream/xtream_catalog_source.dart';
+import '../xtream/xtream_stream_identity.dart';
+import '../xtream/xtream_vod_metadata.dart';
+import 'catalog_classifier.dart';
+import 'catalog_hash.dart';
 import 'catalog_import_coordinator.dart';
 import 'catalog_import_progress.dart';
 import 'catalog_import_protocol.dart' hide CatalogImportProgressCallback;
 import 'catalog_import_worker.dart';
 import 'catalog_normalizer.dart';
 import 'catalog_query.dart';
+import 'id_identity.dart';
 
 part 'catalog_importer_warm.dart';
+part 'catalog_importer_xtream.dart';
+part 'catalog_importer_xtream_series.dart';
 
 class CatalogImportResult {
   const CatalogImportResult({
@@ -41,6 +52,16 @@ class CatalogImportResult {
   final int removedCount;
 }
 
+class XtreamPlaylistImportResult {
+  const XtreamPlaylistImportResult({
+    required this.apiFailures,
+    required this.failedSections,
+  });
+
+  final Map<XtreamCatalogSection, Object> apiFailures;
+  final Map<XtreamCatalogSection, Object> failedSections;
+}
+
 class CatalogImporter {
   CatalogImporter({
     required DatabaseAdapter databaseAdapter,
@@ -54,8 +75,132 @@ class CatalogImporter {
   final AppTelemetry _telemetry;
   final DatabaseAdapter _databaseAdapter;
   final CatalogImportCoordinator _coordinator;
+  // Bump when parsing, identity, classification or request representation changes.
+  static const _validatorVersion = 1;
+  static final _strongEtag = RegExp(r'^"[\x21\x23-\x7e]*"$');
 
   Future<void> cancel(String playlistId) => _coordinator.cancel(playlistId);
+
+  Future<XtreamPlaylistImportResult> importXtreamPlaylist({
+    required String playlistId,
+    required String playlistUrl,
+    required int connectionRevision,
+    required XtreamApiClient client,
+    required String liveOutputFormat,
+    CatalogImportProgressCallback? onProgress,
+  }) {
+    if (!const {'ts', 'm3u8'}.contains(liveOutputFormat)) {
+      throw ArgumentError('A supported live output format is required.');
+    }
+    return _coordinator.run<XtreamPlaylistImportResult>(
+      playlistId: playlistId,
+      operationKey: 'xtream-playlist:$connectionRevision:$liveOutputFormat',
+      onProgress: onProgress,
+      operation: (reporter) async {
+        final db = await _databaseAdapter.database;
+        final apiFailures = <XtreamCatalogSection, Object>{};
+        final failures = <XtreamCatalogSection, Object>{};
+        for (final section in XtreamCatalogSection.values) {
+          if (reporter.isCancelled) {
+            throw const CatalogImportCancelledException();
+          }
+          await _checkXtreamSource(db, playlistId, connectionRevision);
+          try {
+            if (section == XtreamCatalogSection.series) {
+              await _importXtreamSeries(
+                playlistId: playlistId,
+                connectionRevision: connectionRevision,
+                client: client,
+                reporter: reporter,
+              );
+            } else {
+              await _importXtreamSection(
+                playlistId: playlistId,
+                connectionRevision: connectionRevision,
+                section: section,
+                client: client,
+                liveOutputFormat: liveOutputFormat,
+                reporter: reporter,
+              );
+            }
+          } on XtreamCatalogImportException catch (error) {
+            apiFailures[section] = error;
+          } on FormatException catch (error) {
+            apiFailures[section] = error;
+          }
+          if (!apiFailures.containsKey(section)) continue;
+          if (reporter.isCancelled) {
+            throw const CatalogImportCancelledException();
+          }
+          await _checkXtreamSource(db, playlistId, connectionRevision);
+          try {
+            await _importWarm(
+              playlistId: playlistId,
+              playlistUrl: playlistUrl,
+              itemCount: 0,
+              reporter: reporter,
+              sectionKind: switch (section) {
+                XtreamCatalogSection.live => 1,
+                XtreamCatalogSection.movies => 2,
+                XtreamCatalogSection.series => 3,
+              },
+              connectionRevision: connectionRevision,
+            );
+          } on CatalogImportWorkerException catch (error) {
+            if (reporter.isCancelled) {
+              throw const CatalogImportCancelledException();
+            }
+            failures[section] = error;
+          } on FormatException catch (error) {
+            await _checkXtreamSource(db, playlistId, connectionRevision);
+            failures[section] = error;
+          }
+        }
+        if (reporter.isCancelled) {
+          throw const CatalogImportCancelledException();
+        }
+        return XtreamPlaylistImportResult(
+          apiFailures: Map.unmodifiable(apiFailures),
+          failedSections: Map.unmodifiable(failures),
+        );
+      },
+    );
+  }
+
+  Future<XtreamSectionImportResult> importXtreamSection({
+    required String playlistId,
+    required int connectionRevision,
+    required XtreamCatalogSection section,
+    required XtreamApiClient client,
+    String? liveOutputFormat,
+    CatalogImportProgressCallback? onProgress,
+  }) {
+    if (section == XtreamCatalogSection.live &&
+        !const {'ts', 'm3u8'}.contains(liveOutputFormat)) {
+      throw ArgumentError('A supported live output format is required.');
+    }
+    return _coordinator.run<XtreamSectionImportResult>(
+      playlistId: playlistId,
+      operationKey:
+          'xtream:${section.name}:$connectionRevision:$liveOutputFormat',
+      onProgress: onProgress,
+      operation: (reporter) => section == XtreamCatalogSection.series
+          ? _importXtreamSeries(
+              playlistId: playlistId,
+              connectionRevision: connectionRevision,
+              client: client,
+              reporter: reporter,
+            )
+          : _importXtreamSection(
+              playlistId: playlistId,
+              connectionRevision: connectionRevision,
+              section: section,
+              client: client,
+              liveOutputFormat: liveOutputFormat,
+              reporter: reporter,
+            ),
+    );
+  }
 
   Future<CatalogImportResult> importPlaylist({
     required String playlistId,
@@ -78,11 +223,12 @@ class CatalogImporter {
   }) async {
     final db = await _databaseAdapter.database;
     final rows = await db.rawQuery(
-      'SELECT COUNT(*) AS total FROM items WHERE playlist_id = ?',
-      [playlistId],
+      'SELECT (SELECT COUNT(*) FROM items WHERE playlist_id = ?) AS total, '
+      'EXISTS(SELECT 1 FROM series_v8 WHERE playlist_id = ?) AS has_series',
+      [playlistId, playlistId],
     );
     final count = (rows.single['total'] as num).toInt();
-    if (count == 0) {
+    if (count == 0 && rows.single['has_series'] == 0) {
       return _importCold(
         playlistId: playlistId,
         playlistUrl: playlistUrl,
@@ -92,6 +238,7 @@ class CatalogImporter {
     return _importWarm(
       playlistId: playlistId,
       playlistUrl: playlistUrl,
+      itemCount: count,
       reporter: reporter,
     );
   }
@@ -134,13 +281,14 @@ class CatalogImporter {
   }) async {
     final db = await _databaseAdapter.database;
     final existingRows = await db.rawQuery(
-      'SELECT COUNT(*) AS total FROM items WHERE playlist_id = ?',
-      [playlistId],
+      'SELECT (SELECT COUNT(*) FROM items WHERE playlist_id = ?) AS total, '
+      'EXISTS(SELECT 1 FROM series_v8 WHERE playlist_id = ?) AS has_series',
+      [playlistId, playlistId],
     );
     final existingCount = (existingRows.single['total'] as num).toInt();
-    if (existingCount != 0) {
+    if (existingCount != 0 || existingRows.single['has_series'] == 1) {
       throw StateError(
-        'Cold catalog import requires an empty catalog; found $existingCount existing items.',
+        'Cold catalog import requires an empty catalog; found $existingCount existing items or series.',
       );
     }
 
@@ -157,6 +305,7 @@ class CatalogImporter {
     int? bytesTotal;
     var parsedItems = 0;
     var acceptedItems = 0;
+    var rejectedItems = 0;
     var lastProgressWrite = DateTime.fromMillisecondsSinceEpoch(0);
     CatalogImportWorkerHandle? worker;
     final parsedRows = <CatalogImportRow>[];
@@ -257,13 +406,9 @@ class CatalogImporter {
       bytesReceived = result.bytesReceived;
       parsedItems = result.itemsParsed;
       bytesTotal = result.headers.contentLength;
-      if (acceptedItems == 0) {
-        throw FormatException(
-          result.itemsParsed == 0
-              ? 'Playlist contains no playable entries.'
-              : 'Playlist contains no valid entries.',
-        );
-      }
+      rejectedItems = result.itemsRejected;
+      if (reporter.isCancelled) throw const CatalogImportCancelledException();
+      _validateImportedPlaylist(result, acceptedItems);
       await updateSessionProgress(force: true);
       if (reporter.isCancelled) throw const CatalogImportCancelledException();
 
@@ -313,11 +458,19 @@ class CatalogImporter {
           if (reporter.isCancelled) {
             throw const CatalogImportCancelledException();
           }
+          reporter.emit(
+            CatalogImportProgress(
+              phase: CatalogImportPhase.importing,
+              startedAt: reporter.startedAt,
+              currentOperation: 'finalizing',
+            ),
+          );
           final groupCount = await _telemetry.measure(
             'db.import.finalize',
             () => _finalizeColdImport(
               txn,
               playlistId: playlistId,
+              playlistUrl: playlistUrl,
               sessionId: sessionId,
               acceptedItems: acceptedItems,
               result: result,
@@ -383,6 +536,7 @@ class CatalogImporter {
           bytesTotal: bytesTotal,
           parsedItems: parsedItems,
           acceptedItems: acceptedItems,
+          rejectedItems: rejectedItems,
         ),
         attributes: const {'db.system': 'sqlite', 'import.path': 'cold'},
       );
@@ -506,6 +660,7 @@ ON CONFLICT(item_id) DO UPDATE SET
   Future<int> _finalizeColdImport(
     DatabaseExecutor txn, {
     required String playlistId,
+    required String playlistUrl,
     required int sessionId,
     required int acceptedItems,
     required CatalogImportWorkerResult result,
@@ -574,7 +729,56 @@ GROUP BY series_key, playlist_id, group_id
       where: 'id = ?',
       whereArgs: [sessionId],
     );
+    await _saveValidator(
+      txn,
+      playlistId: playlistId,
+      playlistUrl: playlistUrl,
+      itemCount: acceptedItems,
+      result: result,
+    );
     return groupCount;
+  }
+
+  Future<void> _saveValidator(
+    DatabaseExecutor txn, {
+    required String playlistId,
+    required String playlistUrl,
+    required int itemCount,
+    required CatalogImportWorkerResult result,
+  }) async {
+    final etag = result.headers.etag;
+    final usable =
+        !result.headers.redirected &&
+        etag != null &&
+        etag.length <= 512 &&
+        _strongEtag.hasMatch(etag);
+    final rows = await txn.query(
+      'playlists',
+      columns: ['source_revision'],
+      where: 'id = ?',
+      whereArgs: [playlistId],
+      limit: 1,
+    );
+    if (rows.isEmpty) return;
+    await txn.update(
+      'playlists',
+      {
+        'source_content_hash': result.bodyHash,
+        'source_content_length': result.bytesReceived,
+        'source_etag': usable ? etag : null,
+        'source_last_modified': result.headers.lastModified,
+        'validator_source_id': usable
+            ? strongStableId('playlist-source', playlistUrl)
+            : null,
+        'validator_version': usable ? _validatorVersion : null,
+        'validator_item_count': usable ? itemCount : null,
+        'validator_source_revision': usable
+            ? rows.single['source_revision']
+            : null,
+      },
+      where: 'id = ?',
+      whereArgs: [playlistId],
+    );
   }
 
   Future<void> _cleanupFailedColdImport(
@@ -586,6 +790,7 @@ GROUP BY series_key, playlist_id, group_id
     required int? bytesTotal,
     required int parsedItems,
     required int acceptedItems,
+    required int rejectedItems,
   }) async {
     await _databaseAdapter.transaction((txn) async {
       await txn.delete(
@@ -619,12 +824,27 @@ GROUP BY series_key, playlist_id, group_id
           'bytes_total': bytesTotal,
           'items_parsed': parsedItems,
           'items_new': acceptedItems,
+          'items_rejected': rejectedItems,
           'error': redactSensitiveText(error.toString()),
         },
         where: 'id = ?',
         whereArgs: [sessionId],
       );
     });
+  }
+
+  void _validateImportedPlaylist(
+    CatalogImportWorkerResult result,
+    int accepted,
+  ) {
+    if (result.itemsRejected > 0) {
+      throw const FormatException(
+        'Playlist contains invalid or incomplete entries.',
+      );
+    }
+    if (accepted == 0) {
+      throw const FormatException('Playlist contains no playable entries.');
+    }
   }
 
   static int _itemKindValue(CatalogItemKind kind) => switch (kind) {

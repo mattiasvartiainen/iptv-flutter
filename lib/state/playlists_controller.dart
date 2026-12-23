@@ -8,6 +8,7 @@ import '../services/catalog/catalog_import_worker.dart';
 import '../services/catalog/catalog_query.dart';
 import '../services/catalog/catalog_query_service.dart';
 import '../services/catalog/catalog_repository.dart';
+import '../services/epg/guide_update.dart';
 import '../services/errors/app_issue.dart';
 import '../services/errors/exception_diagnostics.dart';
 import '../services/errors/playlist_issue_mapper.dart';
@@ -24,6 +25,8 @@ import 'catalog_view_state.dart';
 enum LoadStatus { idle, loading, ready, error }
 
 enum GroupVisibilitySaveResult { saved, saveFailed, refreshFailed }
+
+enum RefreshModeSaveResult { saved, saveFailed, refreshFailed }
 
 class _UnavailableSourceVerifier implements SourceVerifier {
   const _UnavailableSourceVerifier();
@@ -60,6 +63,7 @@ class PlaylistsController extends ChangeNotifier {
     AppLogger logger = const DebugAppLogger(),
     SourceVerifier? sourceVerifier,
     PlaylistConnectionChecker? connectionChecker,
+    this.guideUpdater,
   }) : _catalogRepository = catalogRepository,
        _injectedQueryService = catalogQueryService,
        _settingsRepository = settingsRepository,
@@ -87,6 +91,7 @@ class PlaylistsController extends ChangeNotifier {
   final AppLogger _logger;
   final SourceVerifier? _sourceVerifier;
   final PlaylistConnectionChecker? _connectionChecker;
+  final GuideUpdater? guideUpdater;
   int _connectionCheckGeneration = 0;
 
   @override
@@ -156,8 +161,69 @@ class PlaylistsController extends ChangeNotifier {
 
   bool playlistSaveCommitted = false;
   Future<void> _groupVisibilityOperations = Future<void>.value();
+  Future<void> _refreshModeOperations = Future<void>.value();
   final Map<(String, CatalogGroupKind, String), AppIssue>
   _groupVisibilityFailures = {};
+  final Map<String, AppIssue> _refreshModeFailures = {};
+
+  Future<RefreshModeSaveResult> setRefreshMode({
+    required String playlistId,
+    required RefreshMode mode,
+  }) {
+    final operation = _refreshModeOperations.then((_) async {
+      final previousIssue = _refreshModeFailures[playlistId];
+      var saved = false;
+      final success = await _runPlaylistOperation(
+        'playlist_refresh_mode',
+        host: '',
+        playlistId: playlistId,
+        source: AppIssueSource.settings,
+        body: () async {
+          await _settingsRepository.setPlaylistRefreshMode(playlistId, mode);
+          saved = true;
+          await refreshPlaylists();
+          notifyListeners();
+        },
+      );
+      if (success) {
+        _refreshModeFailures.remove(playlistId);
+        if (previousIssue != null &&
+            identical(_playlistFailures[playlistId]?.issue, previousIssue)) {
+          _playlistFailures.remove(playlistId);
+          if (identical(activeIssue, previousIssue)) {
+            activeIssue = null;
+            errorMessage = null;
+            _errorDiagnostics = null;
+            _issuePlaylistId = null;
+            if (playlistStatus == LoadStatus.error) {
+              playlistStatus = LoadStatus.ready;
+            }
+          }
+          notifyListeners();
+        }
+        return RefreshModeSaveResult.saved;
+      }
+      if (_issuePlaylistId == playlistId && activeIssue != null) {
+        _refreshModeFailures[playlistId] = activeIssue!;
+      }
+      return saved
+          ? RefreshModeSaveResult.refreshFailed
+          : RefreshModeSaveResult.saveFailed;
+    });
+    _refreshModeOperations = operation.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {
+        _logger.error(
+          'playlist_refresh_mode_queue_failed',
+          error: redactSensitiveText(error.toString()),
+          stackTrace: StackTrace.fromString(
+            redactSensitiveText(stackTrace.toString()),
+          ),
+        );
+      },
+    );
+    return operation;
+  }
 
   Future<GroupVisibilitySaveResult> setGroupVisibility({
     required String playlistId,
@@ -248,6 +314,7 @@ class PlaylistsController extends ChangeNotifier {
     int? expectedRevision,
     RefreshMode? refreshMode,
     Map<(CatalogGroupKind, String), bool> groupVisibility = const {},
+    CatalogImportProgressCallback? onImportProgress,
   }) async {
     playlistSaveCommitted = false;
     _connectionCheckGeneration++;
@@ -292,6 +359,7 @@ class PlaylistsController extends ChangeNotifier {
             ? PlaylistLoadIntent.setup
             : PlaylistLoadIntent.refreshInactive,
         logContext: {'source': 'new_playlist'},
+        onImportProgress: onImportProgress,
       );
     }
     return true;
@@ -335,6 +403,8 @@ class PlaylistsController extends ChangeNotifier {
   String? playlistUrl;
   String? activePlaylistId;
   String? refreshingPlaylistId;
+  String? importProgressPlaylistId;
+  Object? _importProgressOwner;
   String? errorMessage;
   List<ManagedPlaylist> playlists = const [];
   CatalogImportProgress? importProgress;
@@ -479,6 +549,7 @@ class PlaylistsController extends ChangeNotifier {
     String playlistId, {
     required PlaylistLoadIntent intent,
     Map<String, Object?>? logContext,
+    CatalogImportProgressCallback? onImportProgress,
   }) async {
     _connectionCheckGeneration++;
     final policy = switch (intent) {
@@ -504,12 +575,18 @@ class PlaylistsController extends ChangeNotifier {
     playlistStatus = LoadStatus.loading;
     errorMessage = null;
     activeIssue = null;
+    final progressOwner = Object();
+    _importProgressOwner = progressOwner;
+    importProgressPlaylistId = playlistId;
     importProgress = null;
     notifyListeners();
 
     final context = <String, Object?>{'playlistId': playlistId, ...?logContext};
     _logger.info('playlist_import_started', context: context);
     DateTime? lastProgressNotifyAt;
+    CatalogImportPhase? lastNotifiedPhase;
+    CatalogImportSection? lastNotifiedSection;
+    var imported = false;
     const minProgressNotifyGap = Duration(milliseconds: 200);
 
     try {
@@ -549,20 +626,32 @@ class PlaylistsController extends ChangeNotifier {
             playlistId: playlistId,
             playlistName: playlist.name,
             policy: policy,
-            onProgress:
-                intent == PlaylistLoadIntent.startup ||
-                    _preferencesController.verboseRefreshInfo
-                ? (progress) {
-                    importProgress = progress;
-                    final now = DateTime.now();
-                    if (lastProgressNotifyAt == null ||
-                        now.difference(lastProgressNotifyAt!) >=
-                            minProgressNotifyGap) {
-                      lastProgressNotifyAt = now;
-                      notifyListeners();
-                    }
-                  }
-                : null,
+            onProgress: (progress) {
+              if (progress.phase == CatalogImportPhase.completed) {
+                imported = true;
+              }
+              final now = DateTime.now();
+              final shouldNotify =
+                  lastProgressNotifyAt == null ||
+                  now.difference(lastProgressNotifyAt!) >=
+                      minProgressNotifyGap ||
+                  progress.section != lastNotifiedSection ||
+                  (progress.section != null &&
+                      progress.phase == CatalogImportPhase.importing &&
+                      lastNotifiedPhase != CatalogImportPhase.importing) ||
+                  progress.isTerminal ||
+                  progress.currentOperation == 'finalizing';
+              if (identical(_importProgressOwner, progressOwner)) {
+                importProgress = progress;
+                if (shouldNotify) notifyListeners();
+              }
+              if (shouldNotify) {
+                lastProgressNotifyAt = now;
+                lastNotifiedPhase = progress.phase;
+                lastNotifiedSection = progress.section;
+                onImportProgress?.call(progress);
+              }
+            },
           );
           if (result.itemCount == 0 && !allowEmptyCatalog) {
             throw const FormatException('The playlist is empty.');
@@ -595,11 +684,24 @@ class PlaylistsController extends ChangeNotifier {
             );
           }
           notifyListeners();
+          if (imported &&
+              playlist.sourceKind == PlaylistSourceKind.xtream &&
+              playlist.enabled &&
+              playlist.verificationRecord?.apiEnabled == true &&
+              playlist.verificationRecord?.verification ==
+                  SourceVerificationState.verified) {
+            final updater = guideUpdater;
+            if (updater != null) unawaited(updater.update(playlistId));
+          }
         },
       );
     } finally {
-      importProgress = null;
-      notifyListeners();
+      if (identical(_importProgressOwner, progressOwner)) {
+        _importProgressOwner = null;
+        importProgressPlaylistId = null;
+        importProgress = null;
+        notifyListeners();
+      }
     }
   }
 
@@ -689,6 +791,7 @@ class PlaylistsController extends ChangeNotifier {
     _playlistIssueOperations.remove(playlistId);
     _playlistFailures.remove(playlistId);
     _groupVisibilityFailures.removeWhere((key, _) => key.$1 == playlistId);
+    _refreshModeFailures.remove(playlistId);
     if (_issuePlaylistId == playlistId) {
       activeIssue = null;
       errorMessage = null;

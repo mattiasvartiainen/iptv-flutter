@@ -34,7 +34,7 @@ void main() {
     );
 
     expect(rows, hasLength(1));
-    expect(rows.first['value'], '17');
+    expect(rows.first['value'], '22');
 
     final playlistColumns = await db.rawQuery('PRAGMA table_info(playlists)');
     expect(
@@ -1344,6 +1344,14 @@ class _FakeSettingsRepository implements SettingsRepository {
   Future<PlaylistRefreshSettings?> getPlaylistRefreshSettings(
     String playlistId,
   ) async => null;
+
+  @override
+  Future<void> setPlaylistRefreshMode(
+    String playlistId,
+    RefreshMode mode,
+  ) async {
+    throw UnimplementedError();
+  }
 
   @override
   Future<bool> isCategoryHidden({

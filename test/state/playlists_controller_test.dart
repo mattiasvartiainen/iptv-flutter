@@ -7,11 +7,14 @@ import 'package:iptv_flutter/services/catalog/catalog_import_worker.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query_service.dart';
 import 'package:iptv_flutter/services/catalog/catalog_repository.dart';
+import 'package:iptv_flutter/services/epg/guide_update.dart';
 import 'package:iptv_flutter/services/errors/app_issue.dart';
 import 'package:iptv_flutter/services/logging/app_logger.dart';
 import 'package:iptv_flutter/services/settings/app_preferences.dart';
 import 'package:iptv_flutter/services/settings/settings_repository.dart';
 import 'package:iptv_flutter/services/sources/playlist_connection_checker.dart';
+import 'package:iptv_flutter/services/sources/source_contracts.dart';
+import 'package:iptv_flutter/services/sources/source_verification_record.dart';
 import 'package:iptv_flutter/state/app_controller.dart';
 import 'package:iptv_flutter/state/app_preferences_controller.dart';
 import 'package:iptv_flutter/state/catalog_view_state.dart';
@@ -21,6 +24,72 @@ import '../support/catalog_fixtures.dart';
 import '../support/in_memory_settings_repository.dart';
 
 void main() {
+  test(
+    'startup loads only the active playlist with startup refresh enabled',
+    () async {
+      final fixture = await _Fixture.create();
+      addTearDown(fixture.dispose);
+      for (final id in ['first', 'second']) {
+        await fixture.settings.upsertPlaylist(
+          PlaylistSourceConfig.url(
+            playlistId: id,
+            name: id,
+            url: 'https://fixture.test/$id.m3u',
+          ),
+          refreshMode: RefreshMode.onStartup,
+        );
+      }
+      await AppPreferences(
+        settingsRepository: fixture.settings,
+      ).setActivePlaylistId('first');
+      await fixture.playlists.initialize();
+      expect(fixture.repository.calls, [
+        ('first', CatalogLoadPolicy.cacheFirst),
+      ]);
+      await fixture.playlists.selectPlaylist('second');
+      expect(fixture.repository.calls.last, (
+        'second',
+        CatalogLoadPolicy.cacheFirst,
+      ));
+    },
+  );
+
+  test(
+    'only a successful Xtream import starts a background guide update',
+    () async {
+      final updater = _RecordingGuideUpdater();
+      addTearDown(updater.dispose);
+      final fixture = await _Fixture.create(guideUpdater: updater);
+      addTearDown(fixture.dispose);
+      await fixture.settings.upsertPlaylist(
+        PlaylistSourceConfig.xtream(
+          playlistId: 'xtream',
+          name: 'Xtream',
+          server: 'https://provider.test',
+          username: 'user',
+          password: 'pass',
+          verificationRecord: SourceVerificationRecord(
+            verification: SourceVerificationState.verified,
+            accountState: SourceAccountState.active,
+            checkedAt: DateTime.utc(2026),
+            apiEnabled: true,
+          ),
+        ),
+      );
+      expect(await fixture.playlists.selectPlaylist('xtream'), isTrue);
+      expect(updater.ids, isEmpty);
+      fixture.repository.completeImport = true;
+      expect(await fixture.playlists.refreshPlaylist('xtream'), isTrue);
+      expect(updater.ids, ['xtream']);
+      fixture.repository.failure = StateError('failed');
+      expect(await fixture.playlists.refreshPlaylist('xtream'), isFalse);
+      expect(updater.ids, ['xtream']);
+      fixture.repository.failure = null;
+      expect(await fixture.playlists.refreshPlaylist('first'), isTrue);
+      expect(updater.ids, ['xtream']);
+    },
+  );
+
   test(
     'imports a new playlist immediately without switching an active playlist',
     () async {
@@ -640,21 +709,65 @@ void main() {
     () async {
       final fixture = await _Fixture.create();
       addTearDown(fixture.dispose);
-      await fixture.preferences.setVerboseRefreshInfo(true);
       fixture.repository.gate = Completer<void>();
       fixture.repository.started = Completer<void>();
       final refreshing = fixture.playlists.refreshPlaylist('first');
       await fixture.repository.started!.future;
 
       expect(fixture.playlists.importProgress, isNotNull);
+      expect(fixture.playlists.importProgressPlaylistId, 'first');
       expect(await fixture.playlists.refreshPlaylist('second'), isFalse);
       expect(fixture.repository.calls, hasLength(1));
       fixture.repository.gate!.complete();
       expect(await refreshing, isTrue);
       expect(fixture.playlists.importProgress, isNull);
+      expect(fixture.playlists.importProgressPlaylistId, isNull);
       expect(fixture.playlists.refreshingPlaylistId, isNull);
     },
   );
+
+  test('an older import cannot replace or clear newer progress', () async {
+    final fixture = await _Fixture.create();
+    addTearDown(fixture.dispose);
+    final firstGate = Completer<void>();
+    final secondGate = Completer<void>();
+    final firstStarted = Completer<void>();
+    final secondStarted = Completer<void>();
+    fixture.repository.gates.addAll({'first': firstGate, 'second': secondGate});
+    fixture.repository.starts.addAll({
+      'first': firstStarted,
+      'second': secondStarted,
+    });
+
+    final first = fixture.playlists.loadPlaylist(
+      'first',
+      intent: PlaylistLoadIntent.refreshInactive,
+    );
+    await firstStarted.future;
+    final second = fixture.playlists.loadPlaylist(
+      'second',
+      intent: PlaylistLoadIntent.refreshInactive,
+    );
+    await secondStarted.future;
+    expect(fixture.playlists.importProgressPlaylistId, 'second');
+
+    fixture.repository.progressCallbacks['first']!(
+      CatalogImportProgress(
+        phase: CatalogImportPhase.importing,
+        startedAt: DateTime.now(),
+        current: 99,
+      ),
+    );
+    expect(fixture.playlists.importProgress?.current, 1);
+    firstGate.complete();
+    expect(await first, isTrue);
+    expect(fixture.playlists.importProgressPlaylistId, 'second');
+    expect(fixture.playlists.importProgress, isNotNull);
+    secondGate.complete();
+    expect(await second, isTrue);
+    expect(fixture.playlists.importProgress, isNull);
+    expect(fixture.playlists.importProgressPlaylistId, isNull);
+  });
 
   test(
     'deleting the active playlist activates the next using cache-first',
@@ -742,6 +855,7 @@ class _Fixture {
     InMemorySettingsRepository? settings,
     AppLogger logger = const DebugAppLogger(),
     PlaylistConnectionChecker? connectionChecker,
+    GuideUpdater? guideUpdater,
   }) async {
     settings ??= InMemorySettingsRepository();
     for (final id in ['first', 'second']) {
@@ -766,6 +880,7 @@ class _Fixture {
       preferencesController: preferences,
       logger: logger,
       connectionChecker: connectionChecker,
+      guideUpdater: guideUpdater,
     );
     return _Fixture(
       settings,
@@ -798,9 +913,13 @@ class _ConnectionChecker implements PlaylistConnectionChecker {
 
 class _RecordingRepository implements CatalogRepository {
   final List<(String?, CatalogLoadPolicy)> calls = [];
+  final Map<String, Completer<void>> gates = {};
+  final Map<String, Completer<void>> starts = {};
+  final Map<String, CatalogImportProgressCallback> progressCallbacks = {};
   Completer<void>? gate;
   Completer<void>? started;
   Object? failure;
+  bool completeImport = false;
 
   @override
   Future<CatalogLoadResult> load({
@@ -811,6 +930,9 @@ class _RecordingRepository implements CatalogRepository {
     CatalogImportProgressCallback? onProgress,
   }) async {
     calls.add((playlistId, policy));
+    if (playlistId != null && onProgress != null) {
+      progressCallbacks[playlistId] = onProgress;
+    }
     onProgress?.call(
       CatalogImportProgress(
         phase: CatalogImportPhase.downloading,
@@ -820,13 +942,35 @@ class _RecordingRepository implements CatalogRepository {
       ),
     );
     started?.complete();
-    if (gate != null) await gate!.future;
+    starts[playlistId]?.complete();
+    final pending = gates[playlistId] ?? gate;
+    if (pending != null) await pending.future;
     if (failure != null) throw failure!;
+    if (completeImport) {
+      onProgress?.call(
+        CatalogImportProgress(
+          phase: CatalogImportPhase.completed,
+          startedAt: DateTime.now(),
+          current: 2,
+          total: 2,
+        ),
+      );
+    }
     return CatalogLoadResult(
       playlistId: playlistId,
       itemCount: fixtureCatalog.length,
     );
   }
+}
+
+class _RecordingGuideUpdater extends GuideUpdater {
+  final ids = <String>[];
+  @override
+  GuideUpdateState? stateFor(String playlistId) => null;
+  @override
+  Future<void> update(String playlistId) async => ids.add(playlistId);
+  @override
+  Future<void> shutdown() async {}
 }
 
 class _FailingSettingsRepository extends InMemorySettingsRepository {

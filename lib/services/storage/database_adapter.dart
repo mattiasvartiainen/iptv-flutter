@@ -3,13 +3,18 @@ import 'package:sqflite_common/sqlite_api.dart';
 
 import '../telemetry/app_telemetry.dart';
 import 'catalog_sort_v13_migration.dart';
+import 'epg_guide_v21_migration.dart';
 import 'movie_metadata_v14_migration.dart';
+import 'playlist_startup_refresh_v22_migration.dart';
+import 'playlist_validator_v18_migration.dart';
 import 'series_membership_v17_migration.dart';
 import 'series_metadata_v15_migration.dart';
 import 'series_metadata_v16_migration.dart';
 import 'source_verification_v12_migration.dart';
 import 'storage_contracts.dart';
 import 'storage_migrations.dart';
+import 'xtream_series_binding_v20_migration.dart';
+import 'xtream_series_v19_migration.dart';
 
 class SqfliteDatabaseAdapter implements DatabaseAdapter {
   SqfliteDatabaseAdapter({
@@ -39,6 +44,11 @@ class SqfliteDatabaseAdapter implements DatabaseAdapter {
              SeriesMetadataV15Migration(),
              SeriesMetadataV16Migration(),
              SeriesMembershipV17Migration(),
+             PlaylistValidatorV18Migration(),
+             XtreamSeriesV19Migration(),
+             XtreamSeriesBindingV20Migration(),
+             EpgGuideV21Migration(),
+             PlaylistStartupRefreshV22Migration(),
            ];
 
   final String fileName;

@@ -4,13 +4,19 @@ extension _CatalogImporterWarm on CatalogImporter {
   Future<CatalogImportResult> _importWarm({
     required String playlistId,
     required String playlistUrl,
+    required int itemCount,
     required CatalogImportReporter reporter,
+    int? sectionKind,
+    int? connectionRevision,
   }) => _telemetry.measure(
     'playlist.import.warm',
     () => _importWarmBody(
       playlistId: playlistId,
       playlistUrl: playlistUrl,
+      itemCount: itemCount,
       reporter: reporter,
+      sectionKind: sectionKind,
+      connectionRevision: connectionRevision,
     ),
     attributes: {
       'import.path': 'warm',
@@ -21,11 +27,45 @@ extension _CatalogImporterWarm on CatalogImporter {
   Future<CatalogImportResult> _importWarmBody({
     required String playlistId,
     required String playlistUrl,
+    required int itemCount,
     required CatalogImportReporter reporter,
+    int? sectionKind,
+    int? connectionRevision,
   }) async {
     final db = await _databaseAdapter.database;
+    if (connectionRevision != null) {
+      await _checkXtreamSource(db, playlistId, connectionRevision);
+    }
+    final progressSection = switch (sectionKind) {
+      1 => CatalogImportSection.live,
+      2 => CatalogImportSection.movies,
+      3 => CatalogImportSection.series,
+      _ => null,
+    };
     final totalStopwatch = Stopwatch()..start();
-    final existingItems = await _loadWarmItemIndex(db, playlistId);
+    final sourceId = strongStableId('playlist-source', playlistUrl);
+    final validators = await db.rawQuery(
+      '''
+SELECT source_etag FROM playlists p
+WHERE p.id = ? AND p.validator_source_id = ?
+  AND p.validator_version = ? AND p.validator_item_count = ?
+  AND p.validator_source_revision = p.source_revision
+  AND NOT EXISTS (SELECT 1 FROM xtream_series_sources x WHERE x.playlist_id = p.id)
+  AND (SELECT state FROM import_sessions
+       WHERE playlist_id = p.id ORDER BY id DESC LIMIT 1) IN ('done', 'unchanged')
+''',
+      [playlistId, sourceId, CatalogImporter._validatorVersion, itemCount],
+    );
+    final candidate = validators.isEmpty
+        ? null
+        : validators.single['source_etag'] as String?;
+    final etag =
+        sectionKind == null &&
+            candidate != null &&
+            candidate.length <= 512 &&
+            CatalogImporter._strongEtag.hasMatch(candidate)
+        ? candidate
+        : null;
     final sessionId = await db.insert('import_sessions', {
       'playlist_id': playlistId,
       'started_at': DateTime.now().toUtc().millisecondsSinceEpoch,
@@ -37,6 +77,7 @@ extension _CatalogImporterWarm on CatalogImporter {
     var bytesReceived = 0;
     int? bytesTotal;
     var parsedItems = 0;
+    var rejectedItems = 0;
     var newCount = 0;
     var changedCount = 0;
     var movedCount = 0;
@@ -48,6 +89,7 @@ extension _CatalogImporterWarm on CatalogImporter {
         telemetry: _telemetry,
         playlistId: playlistId,
         playlistUrl: playlistUrl,
+        ifNoneMatch: etag,
         sendAllRows: true,
         selectRows: (batch) async =>
             List<int>.generate(batch.itemKeys.length, (index) => index),
@@ -70,6 +112,7 @@ extension _CatalogImporterWarm on CatalogImporter {
               total: bytesTotal,
               parsedItems: parsed,
               currentOperation: 'downloading',
+              section: progressSection,
             ),
           );
           reporter.emit(
@@ -79,6 +122,7 @@ extension _CatalogImporterWarm on CatalogImporter {
               current: parsed,
               parsedItems: parsed,
               currentOperation: 'parsing',
+              section: progressSection,
             ),
           );
         },
@@ -88,11 +132,47 @@ extension _CatalogImporterWarm on CatalogImporter {
       bytesReceived = result.bytesReceived;
       bytesTotal = result.headers.contentLength;
       parsedItems = result.itemsParsed;
-      if (result.itemsParsed == 0 ||
-          result.itemsRejected == result.itemsParsed) {
-        throw FormatException('Playlist contains no valid entries.');
+      rejectedItems = result.itemsRejected;
+      if (reporter.isCancelled) throw const CatalogImportCancelledException();
+      if (result.headers.statusCode == 304) {
+        return await _finishUnchanged(
+          playlistId: playlistId,
+          sessionId: sessionId,
+          sourceId: sourceId,
+          etag: etag!,
+          itemCount: itemCount,
+          reporter: reporter,
+          totalStopwatch: totalStopwatch,
+        );
+      }
+      _validateImportedPlaylist(result, parsedRows.length);
+      if (sectionKind != null) {
+        parsedRows.removeWhere(
+          (row) => _warmItemKindValue(row.itemKind) != sectionKind,
+        );
+        if (parsedRows.isEmpty) {
+          throw const FormatException('Playlist fallback section is empty.');
+        }
+        final conflictingItems = await db.rawQuery(
+          'SELECT item_key, kind FROM items WHERE playlist_id = ? AND kind <> ?',
+          [playlistId, sectionKind],
+        );
+        final otherKeys = {
+          for (final item in conflictingItems) item['item_key']! as int,
+        };
+        if (parsedRows.any((row) => otherKeys.contains(row.itemKey))) {
+          throw const FormatException('Conflicting playlist item identity.');
+        }
       }
 
+      final existingItems = await _loadWarmItemIndex(db, playlistId);
+      final mappedSeries = await db.rawQuery(
+        'SELECT EXISTS(SELECT 1 FROM xtream_series_sources WHERE playlist_id = ?) AS present',
+        [playlistId],
+      );
+      final restoreM3uSeries =
+          (sectionKind == null || sectionKind == 3) &&
+          mappedSeries.single['present'] == 1;
       final changedRows = <CatalogImportRow>[];
       await _telemetry.measure('playlist.import.diff.memory', () async {
         for (var index = 0; index < parsedRows.length; index++) {
@@ -106,6 +186,7 @@ extension _CatalogImporterWarm on CatalogImporter {
                 parsedItems: parsedItems,
                 stagedItems: changedRows.length,
                 currentOperation: 'diffing_rows',
+                section: progressSection,
               ),
             );
             if (reporter.isCancelled) {
@@ -127,6 +208,12 @@ extension _CatalogImporterWarm on CatalogImporter {
           } else if (previous.$2 != row.ordinal) {
             movedCount++;
           }
+          if (restoreM3uSeries &&
+              row.itemKind == CatalogItemKind.episode &&
+              previous != null &&
+              previous.$1 == row.contentHash) {
+            changedRows.add(row);
+          }
         }
       }, attributes: const {'import.path': 'warm'});
 
@@ -141,10 +228,14 @@ extension _CatalogImporterWarm on CatalogImporter {
           acceptedItems: parsedItems - result.itemsRejected,
           rejectedItems: result.itemsRejected,
           currentOperation: 'finalizing_diff',
+          section: progressSection,
         ),
       );
       if (reporter.isCancelled) throw const CatalogImportCancelledException();
       final reconciliation = await _databaseAdapter.transaction((txn) async {
+        if (connectionRevision != null) {
+          await _checkXtreamSource(txn, playlistId, connectionRevision);
+        }
         await _telemetry.measure(
           'db.import.stage',
           () => _stageWarmImport(
@@ -170,6 +261,7 @@ extension _CatalogImporterWarm on CatalogImporter {
                   acceptedItems: parsedRows.length - result.itemsRejected,
                   rejectedItems: result.itemsRejected,
                   currentOperation: 'staging_rows',
+                  section: progressSection,
                 ),
               );
             },
@@ -179,17 +271,27 @@ extension _CatalogImporterWarm on CatalogImporter {
         if (reporter.isCancelled) {
           throw const CatalogImportCancelledException();
         }
+        reporter.emit(
+          CatalogImportProgress(
+            phase: CatalogImportPhase.importing,
+            startedAt: reporter.startedAt,
+            currentOperation: 'finalizing',
+            section: progressSection,
+          ),
+        );
         final reconciliation = await _telemetry.measure(
           'db.import.finalize',
           () => _finalizeWarmImport(
             txn,
             playlistId: playlistId,
+            playlistUrl: playlistUrl,
             sessionId: sessionId,
             result: result,
             newCount: newCount,
             changedCount: changedCount,
             movedCount: movedCount,
             totalStopwatch: totalStopwatch,
+            sectionKind: sectionKind,
           ),
           attributes: const {'db.system': 'sqlite', 'import.path': 'warm'},
         );
@@ -225,6 +327,7 @@ extension _CatalogImporterWarm on CatalogImporter {
           total: parsedItems - result.itemsRejected,
           indexedItems: newCount + changedCount,
           currentOperation: 'indexed',
+          section: progressSection,
         ),
       );
       return CatalogImportResult(
@@ -250,6 +353,7 @@ extension _CatalogImporterWarm on CatalogImporter {
           bytesReceived: bytesReceived,
           bytesTotal: bytesTotal,
           parsedItems: parsedItems,
+          rejectedItems: rejectedItems,
           newCount: newCount,
           changedCount: changedCount,
           movedCount: movedCount,
@@ -258,6 +362,89 @@ extension _CatalogImporterWarm on CatalogImporter {
       );
       rethrow;
     }
+  }
+
+  Future<CatalogImportResult> _finishUnchanged({
+    required String playlistId,
+    required int sessionId,
+    required String sourceId,
+    required String etag,
+    required int itemCount,
+    required CatalogImportReporter reporter,
+    required Stopwatch totalStopwatch,
+  }) async {
+    reporter.emit(
+      CatalogImportProgress(
+        phase: CatalogImportPhase.importing,
+        startedAt: reporter.startedAt,
+        currentOperation: 'finalizing',
+      ),
+    );
+    return _databaseAdapter.transaction((txn) async {
+      final rows = await txn.rawQuery(
+        '''
+SELECT p.source_content_hash,
+       (SELECT COUNT(*) FROM items WHERE playlist_id = p.id) AS item_count,
+       (SELECT COUNT(*) FROM groups WHERE playlist_id = p.id) AS group_count
+FROM playlists p
+WHERE p.id = ? AND p.validator_source_id = ? AND p.source_etag = ?
+  AND p.validator_version = ? AND p.validator_item_count = ?
+  AND p.validator_source_revision = p.source_revision
+  AND (SELECT MAX(id) FROM import_sessions WHERE playlist_id = p.id) = ?
+  AND NOT EXISTS (SELECT 1 FROM xtream_series_sources x WHERE x.playlist_id = p.id)
+  AND NOT EXISTS (SELECT 1 FROM import_sessions
+                  WHERE playlist_id = p.id AND id <> ?
+                    AND state IN ('running', 'reconciling'))
+''',
+        [
+          playlistId,
+          sourceId,
+          etag,
+          CatalogImporter._validatorVersion,
+          itemCount,
+          sessionId,
+          sessionId,
+        ],
+      );
+      if (rows.isEmpty || rows.single['item_count'] != itemCount) {
+        throw const FormatException(
+          'Playlist changed during the refresh. Retry.',
+        );
+      }
+      if (reporter.isCancelled) throw const CatalogImportCancelledException();
+      final now = DateTime.now().toUtc().millisecondsSinceEpoch;
+      await txn.update(
+        'import_sessions',
+        {
+          'state': 'unchanged',
+          'finished_at': now,
+          'items_new': 0,
+          'items_changed': 0,
+          'items_moved': 0,
+          'items_removed': 0,
+          'stage_timings': jsonEncode({
+            'total': totalStopwatch.elapsedMilliseconds,
+          }),
+        },
+        where: 'id = ?',
+        whereArgs: [sessionId],
+      );
+      await txn.update(
+        'playlists',
+        {'last_checked_at': now},
+        where: 'id = ?',
+        whereArgs: [playlistId],
+      );
+      if (reporter.isCancelled) throw const CatalogImportCancelledException();
+      return CatalogImportResult(
+        playlistId: playlistId,
+        importSessionId: sessionId,
+        itemCount: itemCount,
+        groupCount: (rows.single['group_count'] as num).toInt(),
+        rejectedCount: 0,
+        bodyHash: (rows.single['source_content_hash'] as int?) ?? 0,
+      );
+    });
   }
 
   Future<Map<int, (int, int)>> _loadWarmItemIndex(
@@ -358,13 +545,18 @@ extension _CatalogImporterWarm on CatalogImporter {
   _finalizeWarmImport(
     DatabaseExecutor txn, {
     required String playlistId,
+    required String playlistUrl,
     required int sessionId,
     required CatalogImportWorkerResult result,
     required int newCount,
     required int changedCount,
     required int movedCount,
     required Stopwatch totalStopwatch,
+    int? sectionKind,
   }) async {
+    final itemScope = sectionKind == null ? '' : ' AND i.kind = ?';
+    final groupScope = sectionKind == null ? '' : ' AND kind = ?';
+    final scopeArgs = <Object?>[?sectionKind];
     await txn.update(
       'import_sessions',
       {
@@ -381,20 +573,24 @@ extension _CatalogImporterWarm on CatalogImporter {
       whereArgs: [sessionId],
     );
 
-    final episodeChanges = await txn.rawQuery(
-      'SELECT EXISTS(SELECT 1 FROM import_rows WHERE import_id = ? AND kind = 3) '
-      'OR EXISTS(SELECT 1 FROM items i WHERE i.playlist_id = ? AND i.kind = 3 '
-      'AND NOT EXISTS(SELECT 1 FROM import_seen s WHERE s.import_id = ? AND s.item_key = i.item_key)) '
-      'AS has_episode_changes',
-      [sessionId, playlistId, sessionId],
-    );
+    final episodeChanges = sectionKind != null && sectionKind != 3
+        ? const <Map<String, Object?>>[]
+        : await txn.rawQuery(
+            'SELECT EXISTS(SELECT 1 FROM import_rows WHERE import_id = ? AND kind = 3) '
+            'OR EXISTS(SELECT 1 FROM items i WHERE i.playlist_id = ? AND i.kind = 3 '
+            'AND NOT EXISTS(SELECT 1 FROM import_seen s WHERE s.import_id = ? AND s.item_key = i.item_key)) '
+            'OR EXISTS(SELECT 1 FROM xtream_series_sources x WHERE x.playlist_id = ?) '
+            'AS has_episode_changes',
+            [sessionId, playlistId, sessionId, playlistId],
+          );
     final rebuildSeries =
+        episodeChanges.isNotEmpty &&
         (episodeChanges.single['has_episode_changes'] as int) == 1;
     final removedRows = result.itemsRejected == 0
         ? await txn.rawQuery(
             'SELECT COUNT(*) AS total FROM items i WHERE i.playlist_id = ? '
-            'AND NOT EXISTS(SELECT 1 FROM import_seen s WHERE s.import_id = ? AND s.item_key = i.item_key)',
-            [playlistId, sessionId],
+            'AND NOT EXISTS(SELECT 1 FROM import_seen s WHERE s.import_id = ? AND s.item_key = i.item_key)$itemScope',
+            [playlistId, sessionId, ...scopeArgs],
           )
         : const <Map<String, Object?>>[];
     final removedCount = removedRows.isEmpty
@@ -446,7 +642,7 @@ SELECT i.id, i.playlist_id, 'delete', i.title, i.kind, ?
 FROM items i
 WHERE i.playlist_id = ? AND NOT EXISTS(
   SELECT 1 FROM import_seen s WHERE s.import_id = ? AND s.item_key = i.item_key
-)
+)$itemScope
 ON CONFLICT(item_id) DO UPDATE SET
   operation = 'delete',
   old_title = CASE
@@ -457,7 +653,12 @@ ON CONFLICT(item_id) DO UPDATE SET
   priority = excluded.priority,
   queued_at = excluded.queued_at
 ''',
-        [DateTime.now().millisecondsSinceEpoch, playlistId, sessionId],
+        [
+          DateTime.now().millisecondsSinceEpoch,
+          playlistId,
+          sessionId,
+          ...scopeArgs,
+        ],
       );
     }
 
@@ -535,9 +736,9 @@ WHERE playlist_id = ? AND item_key IN (
         '''
 DELETE FROM items WHERE playlist_id = ? AND NOT EXISTS (
   SELECT 1 FROM import_seen s WHERE s.import_id = ? AND s.item_key = items.item_key
-)
+)${sectionKind == null ? '' : ' AND kind = ?'}
 ''',
-        [playlistId, sessionId],
+        [playlistId, sessionId, ...scopeArgs],
       );
     }
 
@@ -545,22 +746,22 @@ DELETE FROM items WHERE playlist_id = ? AND NOT EXISTS (
       '''
 UPDATE groups SET item_count = (
   SELECT COUNT(*) FROM items i WHERE i.group_id = groups.id
-) WHERE playlist_id = ?
+) WHERE playlist_id = ?$groupScope
 ''',
-      [playlistId],
+      [playlistId, ...scopeArgs],
     );
     await txn.rawUpdate(
       '''
 UPDATE groups SET ord = (
   SELECT COALESCE(MIN(i.ord), groups.ord) FROM items i WHERE i.group_id = groups.id
-) WHERE playlist_id = ?
+) WHERE playlist_id = ?$groupScope
 ''',
-      [playlistId],
+      [playlistId, ...scopeArgs],
     );
     await txn.delete(
       'groups',
-      where: 'playlist_id = ? AND item_count = 0',
-      whereArgs: [playlistId],
+      where: 'playlist_id = ? AND item_count = 0$groupScope',
+      whereArgs: [playlistId, ...scopeArgs],
     );
 
     if (rebuildSeries) {
@@ -584,7 +785,7 @@ GROUP BY series_key, playlist_id, group_id
 ''',
         [playlistId],
       );
-    } else if (movedCount > 0) {
+    } else if (sectionKind == null && movedCount > 0) {
       await txn.rawUpdate(
         '''
 UPDATE series_v8 SET ord = (
@@ -622,19 +823,33 @@ WHERE playlist_id = ? AND series_key IN (
       where: 'id = ?',
       whereArgs: [sessionId],
     );
-    await txn.update(
-      'playlists',
-      {
-        'source_content_hash': result.bodyHash,
-        'source_content_length': result.bytesReceived,
-        'source_etag': result.headers.etag,
-        'source_last_modified': result.headers.lastModified,
-        'last_checked_at': finishedAt,
-        'last_changed_at': finishedAt,
-      },
-      where: 'id = ?',
-      whereArgs: [playlistId],
-    );
+    if (sectionKind == null) {
+      await _saveValidator(
+        txn,
+        playlistId: playlistId,
+        playlistUrl: playlistUrl,
+        itemCount: itemCount,
+        result: result,
+      );
+      await txn.update(
+        'playlists',
+        {'last_checked_at': finishedAt, 'last_changed_at': finishedAt},
+        where: 'id = ?',
+        whereArgs: [playlistId],
+      );
+    } else {
+      await txn.update(
+        'playlists',
+        {
+          'validator_source_id': null,
+          'validator_version': null,
+          'validator_item_count': null,
+          'validator_source_revision': null,
+        },
+        where: 'id = ?',
+        whereArgs: [playlistId],
+      );
+    }
     await _telemetry.measure('db.import.cleanup', () async {
       await txn.delete(
         'import_rows',
@@ -661,6 +876,7 @@ WHERE playlist_id = ? AND series_key IN (
     required int bytesReceived,
     required int? bytesTotal,
     required int parsedItems,
+    required int rejectedItems,
     required int newCount,
     required int changedCount,
     required int movedCount,
@@ -686,6 +902,7 @@ WHERE playlist_id = ? AND series_key IN (
           'bytes_received': bytesReceived,
           'bytes_total': bytesTotal,
           'items_parsed': parsedItems,
+          'items_rejected': rejectedItems,
           'items_new': newCount,
           'items_changed': changedCount,
           'items_moved': movedCount,

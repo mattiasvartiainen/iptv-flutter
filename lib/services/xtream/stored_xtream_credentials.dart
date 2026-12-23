@@ -7,6 +7,25 @@ class StoredXtreamCredentials {
   const StoredXtreamCredentials(this.settings);
   final SettingsRepository settings;
 
+  Future<int?> importRevision(String playlistId, String playlistUrl) async {
+    final playlist = await settings.getPlaylist(playlistId);
+    final config = playlist?.sourceConfig;
+    final record = playlist?.verificationRecord;
+    if (config != null && config.resolvedUrl != playlistUrl) {
+      throw const FormatException('Playlist source changed during import.');
+    }
+    if (playlist == null ||
+        config?.kind != PlaylistSourceKind.xtream ||
+        !playlist.enabled ||
+        record == null ||
+        record.connectionRevision != playlist.connectionRevision ||
+        !record.apiEnabled ||
+        record.verification != SourceVerificationState.verified) {
+      return null;
+    }
+    return playlist.connectionRevision;
+  }
+
   Future<XtreamCredentials?> resolve(String playlistId, int revision) async {
     final playlist = await settings.getPlaylist(playlistId);
     final record = playlist?.verificationRecord;

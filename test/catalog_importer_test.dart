@@ -842,6 +842,195 @@ https://stream.test/a.m3u8
     },
   );
 
+  test('malformed warm imports preserve the entire last-good catalog', () async {
+    final importer = CatalogImporter(databaseAdapter: adapter);
+    await _importText(importer, 'malformed-refresh', _playlist);
+    await _drainCatalogSearchIndex(adapter, 'malformed-refresh');
+    final db = await adapter.database;
+    final items = await db.query('items', orderBy: 'ord');
+    final groups = await db.query('groups', orderBy: 'ord');
+    final series = await db.query('series_v8', orderBy: 'series_key');
+    final fts = await db.rawQuery(
+      "SELECT rowid FROM items_fts WHERE items_fts MATCH 'Alpha'",
+    );
+    final malformed = [
+      '#EXTINF:-1,Missing stream\n',
+      '#EXTINF:-1,Missing stream\n#EXTINF:-1,Extra\nhttps://stream.test/extra\n',
+      '#EXTINF:-1,Invalid stream\nhttp://[\n',
+    ];
+
+    for (final suffix in malformed) {
+      final payload =
+          _playlist.replaceFirst('Alpha News', 'Alpha Changed') + suffix;
+      await expectLater(
+        _importText(importer, 'malformed-refresh', payload),
+        throwsFormatException,
+      );
+      expect(await db.query('items', orderBy: 'ord'), items);
+      expect(await db.query('groups', orderBy: 'ord'), groups);
+      expect(await db.query('series_v8', orderBy: 'series_key'), series);
+      expect(
+        await db.rawQuery(
+          "SELECT rowid FROM items_fts WHERE items_fts MATCH 'Alpha'",
+        ),
+        fts,
+      );
+      expect(await db.query('items_fts_queue'), isEmpty);
+      expect(await db.query('import_seen'), isEmpty);
+      expect(await db.query('import_rows'), isEmpty);
+      final session = (await db.query(
+        'import_sessions',
+        orderBy: 'id DESC',
+        limit: 1,
+      )).single;
+      expect(session['state'], 'failed');
+      expect(session['items_rejected'], 1);
+    }
+  });
+
+  test(
+    'malformed cold import does not publish valid-looking partial rows',
+    () async {
+      final importer = CatalogImporter(databaseAdapter: adapter);
+      await expectLater(
+        _importText(
+          importer,
+          'malformed-cold',
+          '$_playlist#EXTINF:-1,Missing stream\n',
+        ),
+        throwsFormatException,
+      );
+      final db = await adapter.database;
+      expect(await db.query('items'), isEmpty);
+      expect(await db.query('groups'), isEmpty);
+      expect(await db.query('series_v8'), isEmpty);
+      expect(await db.query('items_fts_queue'), isEmpty);
+      final session = (await db.query('import_sessions')).single;
+      expect(session['state'], 'failed');
+      expect(session['items_rejected'], 1);
+    },
+  );
+
+  for (final partial in [
+    (status: HttpStatus.partialContent, range: null, type: null),
+    (status: HttpStatus.ok, range: 'bytes 0-19/100', type: null),
+    (
+      status: HttpStatus.ok,
+      range: null,
+      type: 'multipart/byteranges; boundary=fixture',
+    ),
+  ]) {
+    test(
+      'partial HTTP response ${partial.status} ${partial.range} ${partial.type} retains the catalog',
+      () async {
+        final importer = CatalogImporter(databaseAdapter: adapter);
+        await _importText(importer, 'partial-refresh', _playlist);
+        final db = await adapter.database;
+        final before = await db.query('items', orderBy: 'ord');
+        final server = await _serve(
+          _playlist.replaceFirst('Alpha News', 'Alpha Changed'),
+          statusCode: partial.status,
+          contentRange: partial.range,
+          contentType: partial.type,
+        );
+        addTearDown(() => server.close(force: true));
+
+        await expectLater(
+          importer.importPlaylist(
+            playlistId: 'partial-refresh',
+            playlistUrl: 'http://127.0.0.1:${server.port}/playlist.m3u',
+          ),
+          throwsFormatException,
+        );
+        expect(await db.query('items', orderBy: 'ord'), before);
+        expect(
+          (await db.query(
+            'import_sessions',
+            orderBy: 'id DESC',
+            limit: 1,
+          )).single['state'],
+          'failed',
+        );
+      },
+    );
+  }
+
+  test('truncated HTTP body preserves the old catalog', () async {
+    final importer = CatalogImporter(databaseAdapter: adapter);
+    await _importText(importer, 'truncated-refresh', _playlist);
+    final db = await adapter.database;
+    final before = await db.query('items', orderBy: 'ord');
+    final server = await ServerSocket.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(server.close);
+    final body = utf8.encode(
+      '#EXTM3U\n#EXTINF:-1,Partial\nhttps://stream.test/partial\n',
+    );
+    server.listen((socket) {
+      var sent = false;
+      socket.listen((_) {
+        if (sent) return;
+        sent = true;
+        socket.write(
+          'HTTP/1.1 200 OK\r\nContent-Length: ${body.length + 100}\r\n'
+          'Connection: close\r\n\r\n',
+        );
+        socket.add(body);
+        unawaited(socket.close());
+      });
+    });
+
+    await expectLater(
+      importer.importPlaylist(
+        playlistId: 'truncated-refresh',
+        playlistUrl: 'http://127.0.0.1:${server.port}/playlist.m3u',
+      ),
+      throwsA(isA<Exception>()),
+    );
+    expect(await db.query('items', orderBy: 'ord'), before);
+    expect(
+      (await db.query(
+        'import_sessions',
+        orderBy: 'id DESC',
+        limit: 1,
+      )).single['state'],
+      'failed',
+    );
+  });
+
+  test(
+    'valid shorter playlist without trailing newline can remove items',
+    () async {
+      final importer = CatalogImporter(databaseAdapter: adapter);
+      await _importText(importer, 'valid-removal', _playlist);
+      final result = await _importText(
+        importer,
+        'valid-removal',
+        '#EXTM3U\n#EXTINF:-1 group-title="News",Alpha News\nhttps://stream.test/alpha.m3u8',
+      );
+      expect(result.itemCount, 1);
+      expect(result.removedCount, 3);
+    },
+  );
+
+  test(
+    'automatic malformed refresh returns cached items with warning',
+    () async {
+      final importer = CatalogImporter(databaseAdapter: adapter);
+      await _importText(importer, 'cached-malformed', _playlist);
+      final server = await _serve('$_playlist#EXTINF:-1,Missing stream\n');
+      addTearDown(() => server.close(force: true));
+
+      final result = await createCatalogSyncService(adapter).load(
+        playlistId: 'cached-malformed',
+        playlistUrl: 'http://127.0.0.1:${server.port}/playlist.m3u',
+        policy: CatalogLoadPolicy.cacheFirst,
+      );
+      expect(result.itemCount, 4);
+      expect(result.warning, isNotNull);
+      expect(await (await adapter.database).query('items'), hasLength(4));
+    },
+  );
+
   test(
     'favorite and playback writes complete while warm download is in flight',
     () async {
@@ -1191,11 +1380,25 @@ Future<int> _drainCatalogSearchIndex(
   autoStartWorker: false,
 ).processQueue(playlistId: playlistId);
 
-Future<HttpServer> _serve(String playlist) async {
+Future<HttpServer> _serve(
+  String playlist, {
+  int statusCode = HttpStatus.ok,
+  String? contentRange,
+  String? contentType,
+}) async {
   final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
   final bytes = utf8.encode(playlist);
   server.listen((request) async {
-    request.response.headers.contentType = ContentType.text;
+    request.response.statusCode = statusCode;
+    if (contentRange != null) {
+      request.response.headers.set(
+        HttpHeaders.contentRangeHeader,
+        contentRange,
+      );
+    }
+    request.response.headers.contentType = contentType == null
+        ? ContentType.text
+        : ContentType.parse(contentType);
     request.response.contentLength = bytes.length;
     request.response.add(bytes);
     await request.response.close();

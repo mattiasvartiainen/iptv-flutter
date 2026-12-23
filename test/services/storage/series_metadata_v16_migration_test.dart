@@ -174,6 +174,9 @@ void main() {
       final items = await db.query('items');
       final cached = await db.query('series_metadata_cache');
       await restoreV15CacheSchema();
+      await db.execute('DROP TABLE epg_staging');
+      await db.execute('DROP TABLE epg_programmes');
+      await db.execute('DROP TABLE xtream_series_sources');
       await db.execute('DROP INDEX idx_items_series_membership');
       await db.delete('schema_migrations', where: 'version >= 16');
       await db.execute('PRAGMA user_version = 15');
@@ -181,7 +184,7 @@ void main() {
       db = await adapter.database;
       expect(
         (await db.rawQuery('PRAGMA user_version')).single.values.single,
-        17,
+        22,
       );
       expect(await db.query('items'), items);
       expect(await db.query('series_metadata_cache'), cached);
