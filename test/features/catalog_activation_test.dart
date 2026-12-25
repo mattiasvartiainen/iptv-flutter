@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/app/navigation/app_route.dart';
@@ -261,19 +262,32 @@ void main() {
     await tester.pump(const Duration(seconds: 1));
     await mouse.moveTo(tester.getCenter(find.text('Fixture next programme')));
     await tester.pump(const Duration(seconds: 2));
-    expect(find.text('A useful description'), findsNothing);
+    final description = find.text(_programmeDescription);
+    expect(description, findsNothing);
     await mouse.moveTo(
       tester.getCenter(find.text('Fixture current programme')),
     );
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 1999));
-    expect(find.text('A useful description'), findsNothing);
+    expect(description, findsNothing);
     await tester.pump(const Duration(milliseconds: 1));
     await tester.pump(const Duration(milliseconds: 200));
-    expect(find.text('A useful description'), findsOneWidget);
+    expect(description, findsOneWidget);
+    final paragraph = tester.renderObject<RenderParagraph>(description);
+    expect(paragraph.size.width, lessThanOrEqualTo(360));
+    final linePositions = paragraph
+        .getBoxesForSelection(
+          const TextSelection(
+            baseOffset: 0,
+            extentOffset: _programmeDescription.length,
+          ),
+        )
+        .map((box) => box.top)
+        .toSet();
+    expect(linePositions.length, greaterThan(1));
     await mouse.moveTo(tester.getCenter(find.text('Fixture next programme')));
     await tester.pumpAndSettle();
-    expect(find.text('A useful description'), findsNothing);
+    expect(description, findsNothing);
     await tester.tap(find.text('Fixture next programme'));
     await tester.pumpAndSettle();
     expect(playback.state.item, isNull);
@@ -1015,6 +1029,12 @@ class _MemoryFavoriteRepository implements FavoriteRepository {
   }
 }
 
+const _programmeDescription =
+    'A local historian visits the old railway station and talks with the '
+    'volunteers who are restoring it. The programme follows the work from '
+    'the first drawings to the opening day, when the town can finally see '
+    'the station in use again.';
+
 class _FixtureLiveEpgRepository implements LiveEpgRepository {
   _FixtureLiveEpgRepository({this.longCurrent = false});
 
@@ -1040,7 +1060,7 @@ class _FixtureLiveEpgRepository implements LiveEpgRepository {
     final now = DateTime.now().toUtc();
     final current = LiveEpgProgram(
       title: 'Fixture current programme',
-      description: 'A useful description',
+      description: _programmeDescription,
       startsAt: now.subtract(
         longCurrent ? const Duration(hours: 4) : const Duration(minutes: 30),
       ),

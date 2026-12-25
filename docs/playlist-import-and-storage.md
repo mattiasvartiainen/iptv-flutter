@@ -404,8 +404,9 @@ million programme limit. Publication replaces the previous guide in a
 transaction only after validation and a source-revision check. Failed updates
 retain the previous guide; cached programmes are matched by `tvg-id`, with
 per-stream Xtream EPG as fallback. Time values require at least minute
-precision; absent offsets use UTC. Incomplete or invalid programmes reject the
-update rather than publish a partial guide. Parsing and database writes still
+precision; absent offsets use UTC. Invalid programme entries are skipped and
+logged by reason. A malformed XML document or a feed with no valid programmes
+leaves the last good guide intact. Parsing and database writes still
 run on the app isolate, and real-provider compatibility, performance and TV
 responsiveness have not been validated.
 

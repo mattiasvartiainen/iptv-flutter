@@ -175,6 +175,14 @@ against the exact matching build. Local debug output continues using
 the existing redaction policy.
 Native plugin output is not automatically intercepted or shipped.
 
+Full XMLTV refresh warnings (`tv_guide_update_failed`) include `guide.stage`,
+`guide.exception_type`, and `guide.failure_reason`, plus the HTTP status,
+bytes received, programme count, and parser offset where available. Reasons
+use app-defined messages and omit request URLs, credentials, XML, and raw
+dependency exception text. Per-channel EPG can still succeed independently.
+The `tv_guide_programmes_skipped` error reports `rejectedItems` per reason
+without logging individual programme content.
+
 Xtream catalog warnings `xtream_section_import_failed` and
 `xtream_section_fallback_failed` include `import.section` and
 `import.failure_reason`. Look for `import.api_action` and `statusCode` when

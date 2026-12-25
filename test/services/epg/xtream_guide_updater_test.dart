@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query.dart';
@@ -7,11 +8,15 @@ import 'package:iptv_flutter/services/epg/cached_guide_repository.dart';
 import 'package:iptv_flutter/services/epg/guide_update.dart';
 import 'package:iptv_flutter/services/epg/live_epg_repository.dart';
 import 'package:iptv_flutter/services/epg/xtream_guide_updater.dart';
+import 'package:iptv_flutter/services/logging/app_logger.dart';
 import 'package:iptv_flutter/services/settings/settings_repository.dart';
 import 'package:iptv_flutter/services/sources/source_contracts.dart';
 import 'package:iptv_flutter/services/sources/source_verification_record.dart';
 import 'package:iptv_flutter/services/storage/database_adapter.dart';
 import 'package:iptv_flutter/services/storage/secure_storage_service.dart';
+import 'package:iptv_flutter/services/telemetry/app_telemetry.dart';
+import 'package:iptv_flutter/services/telemetry/otlp_app_telemetry.dart';
+import 'package:iptv_flutter/services/telemetry/telemetry_config.dart';
 import 'package:iptv_flutter/services/xtream/stored_xtream_credentials.dart';
 import 'package:iptv_flutter/services/xtream/xtream_authentication.dart';
 
@@ -162,6 +167,150 @@ void main() {
     expect((await repository.loadNowNext([_channel(id)])).schedules, isEmpty);
     expect(fallback.calls, 1);
   });
+
+  test(
+    'exports specific guide failures without provider response text',
+    () async {
+      final collector = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final telemetry = OtlpAppTelemetry();
+      final logs = <String>[];
+      collector.listen((request) async {
+        final body = await utf8.decoder.bind(request).join();
+        if (request.uri.path == '/v1/logs') logs.add(body);
+        request.response.headers.contentType = ContentType.json;
+        request.response.write('{}');
+        await request.response.close();
+      });
+      addTearDown(() async {
+        await telemetry.close();
+        await collector.close(force: true);
+      });
+      await telemetry.configure(
+        TelemetryConfig(
+          enabled: true,
+          endpoint: 'http://127.0.0.1:${collector.port}',
+          protocol: 'http/json',
+        ),
+      );
+      var failTransport = false;
+      final monitored = XtreamGuideUpdater(
+        database: adapter,
+        settings: settings,
+        resolveCredentials: credentials.resolve,
+        logger: TelemetryAppLogger(const DebugAppLogger(), telemetry),
+        request: (uri) async {
+          if (failTransport) {
+            throw HttpException('private transport detail', uri: uri);
+          }
+          return XtreamAuthResponse(
+            statusCode: status,
+            body: Stream.value(utf8.encode(xml)),
+          );
+        },
+      );
+      try {
+        status = 503;
+        await monitored.update(id);
+        status = 200;
+        xml = '''
+<tv>
+  <programme channel="station" start="202612231800" stop="202612231900"><title>Before</title></programme>
+  <programme channel="private-channel" start="202612231900" stop="202612231900"><title>Private programme title</title></programme>
+  <programme channel="private-channel" start="202612231900" stop="202612231800"><title>Private programme title</title></programme>
+  <programme channel="private-channel"/>
+  <programme channel="station" start="202612231800" stop="202612232000">
+    <programme channel="station" start="202612231800" stop="202612232000"><title>Nested</title></programme>
+    <title>Outer</title>
+  </programme>
+  <programme channel="station" start="202612231900" stop="202612232000"><title>After</title></programme>
+</tv>''';
+        await monitored.update(id);
+        expect(monitored.stateFor(id)?.phase, GuideUpdatePhase.completed);
+        final db = await adapter.database;
+        final published = await db.query(
+          'epg_programmes',
+          orderBy: 'starts_at',
+        );
+        expect(published.map((row) => row['title']), ['Before', 'After']);
+        xml =
+            '<tv><programme channel="private-channel" start="202612231900">'
+            '<title>Private programme title</title></programme></tv>';
+        await monitored.update(id);
+        expect(monitored.stateFor(id)?.phase, GuideUpdatePhase.failed);
+        expect(
+          await db.query('epg_programmes', orderBy: 'starts_at'),
+          published,
+        );
+        failTransport = true;
+        await monitored.update(id);
+        expect(monitored.stateFor(id)?.phase, GuideUpdatePhase.failed);
+        expect(await telemetry.flush(), isTrue);
+        final payload = logs.join();
+        for (final detail in [
+          'tv_guide_update_failed',
+          'guide.stage',
+          'guide.exception_type',
+          'guide.failure_reason',
+          'statusCode',
+          'request_xmltv',
+          'read_xmltv',
+          'The XMLTV endpoint returned HTTP 503.',
+          'tv_guide_programmes_skipped',
+          'Programme stop must be after start.',
+          'Programme is empty.',
+          'Programme contains a nested <programme>.',
+          'Programme is nested inside another programme.',
+          'XMLTV contains no valid programmes.',
+          'Programme has a missing or invalid stop timestamp.',
+          'HttpException',
+          'The XMLTV HTTP exchange failed.',
+        ]) {
+          expect(payload, contains(detail));
+        }
+        final records = logs
+            .expand(
+              (body) => ((jsonDecode(body) as Map)['resourceLogs'] as List)
+                  .cast<Map>(),
+            )
+            .expand((resource) => (resource['scopeLogs'] as List).cast<Map>())
+            .expand((scope) => (scope['logRecords'] as List).cast<Map>());
+        final timestampErrors =
+            [
+              for (final record in records)
+                if ((record['body'] as Map)['stringValue'] ==
+                    'tv_guide_programmes_skipped')
+                  (
+                    severity: record['severityNumber'],
+                    attributes: {
+                      for (final attr
+                          in (record['attributes'] as List).cast<Map>())
+                        attr['key']: (attr['value'] as Map).values.single,
+                    },
+                  ),
+            ].where(
+              (record) =>
+                  record.attributes['guide.failure_reason'] ==
+                  'Programme stop must be after start.',
+            );
+        final timestampError = timestampErrors.single;
+        expect(timestampError.severity, 17);
+        expect(timestampError.attributes['rejectedItems'].toString(), '2');
+        for (final secret in [
+          'testuser',
+          'testpass',
+          'provider.test',
+          'private-channel',
+          'Private programme title',
+          'private transport detail',
+        ]) {
+          expect(payload, isNot(contains(secret)));
+        }
+      } finally {
+        await monitored.shutdown();
+        monitored.dispose();
+      }
+    },
+  );
 
   test('simultaneous updates share one request', () async {
     final started = Completer<void>();

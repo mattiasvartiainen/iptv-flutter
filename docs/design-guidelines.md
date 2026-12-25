@@ -64,6 +64,7 @@ restarting the stream; Escape returns to
 the workspace. Narrow/short windows temporarily hide the browsing panes without
 discarding their state. The programme guide must say when data is unavailable,
 not substitute channel descriptions or invented schedules for Now / Next.
+Programme descriptions shown on hover wrap at a readable width.
 Touch/remote-first playback retains its existing full-player presentation.
 
 - Treat touch, pointer, keyboard, D-pad, TV remote, text input, and assistive technology as potentially overlapping capabilities. Do not assume each device has exactly one input mechanism.

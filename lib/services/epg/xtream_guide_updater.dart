@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:xml/xml.dart' show XmlException, XmlFormatException;
 import 'package:xml/xml_events.dart';
 
 import '../logging/app_logger.dart';
@@ -58,10 +59,24 @@ class XtreamGuideUpdater extends GuideUpdater {
   Future<void> _update(String playlistId) async {
     HttpClient? http;
     var databaseReady = false;
+    var stage = 'open_database';
+    int? statusCode;
+    var received = 0;
+    var count = 0;
+    var encountered = 0;
+    var rejected = 0;
+    final rejectionReasons = <String, int>{};
+
+    void rejectProgramme(String reason) {
+      rejected++;
+      rejectionReasons.update(reason, (count) => count + 1, ifAbsent: () => 1);
+    }
+
     try {
       final db = await _database.database;
       databaseReady = true;
       _checkOpen();
+      stage = 'check_source';
       _emit(
         playlistId,
         const GuideUpdateState(phase: GuideUpdatePhase.downloading),
@@ -70,7 +85,7 @@ class XtreamGuideUpdater extends GuideUpdater {
       if (playlist == null ||
           playlist.sourceKind != PlaylistSourceKind.xtream ||
           !playlist.enabled) {
-        throw const FormatException(
+        throw const _GuideFailure(
           'TV guide requires an enabled Xtream source.',
         );
       }
@@ -78,7 +93,7 @@ class XtreamGuideUpdater extends GuideUpdater {
       final credentials = await _resolveCredentials(playlistId, revision);
       _checkOpen();
       if (credentials == null || !credentials.confirmed) {
-        throw const FormatException(
+        throw const _GuideFailure(
           'Verify the Xtream source before updating the TV guide.',
         );
       }
@@ -93,6 +108,7 @@ class XtreamGuideUpdater extends GuideUpdater {
           'password': credentials.password,
         },
       );
+      stage = 'request_xmltv';
       final XtreamAuthResponse response;
       if (_request case final request?) {
         response = await request(url).timeout(const Duration(seconds: 30));
@@ -117,24 +133,24 @@ class XtreamGuideUpdater extends GuideUpdater {
         );
       }
       _checkOpen();
-      if (response.statusCode != 200) {
-        throw HttpException(
-          'TV guide request failed: HTTP ${response.statusCode}.',
-        );
+      statusCode = response.statusCode;
+      if (statusCode != 200) {
+        throw _GuideFailure('The XMLTV endpoint returned HTTP $statusCode.');
       }
+      stage = 'prepare_staging';
       await db.delete(
         'epg_staging',
         where: 'playlist_id = ?',
         whereArgs: [playlistId],
       );
-      var received = 0;
-      var count = 0;
       var rootSeen = false;
       var insideProgramme = false;
+      var nestedProgrammeDepth = 0;
       String? channel;
       DateTime? start;
       DateTime? end;
       String? field;
+      String? programmeError;
       final title = StringBuffer();
       final description = StringBuffer();
       final rows = <List<Object?>>[];
@@ -143,6 +159,7 @@ class XtreamGuideUpdater extends GuideUpdater {
       Future<void> flush() async {
         if (rows.isEmpty) return;
         _checkOpen();
+        stage = 'stage_programmes';
         await _database.transaction((txn) async {
           for (var offset = 0; offset < rows.length; offset += 100) {
             final chunk = rows.skip(offset).take(100).toList();
@@ -161,15 +178,17 @@ class XtreamGuideUpdater extends GuideUpdater {
           GuideUpdateState(phase: GuideUpdatePhase.importing, current: count),
         );
         await Future<void>.delayed(Duration.zero);
+        stage = 'read_xmltv';
       }
 
+      stage = 'read_xmltv';
       final bytes = response.body.timeout(const Duration(seconds: 30)).map((
         chunk,
       ) {
         _checkOpen();
         received += chunk.length;
         if (received > 256 * 1024 * 1024) {
-          throw const FormatException('TV guide is too large.');
+          throw const _GuideFailure('XMLTV exceeded the 256 MiB input limit.');
         }
         final now = DateTime.now();
         if (now.difference(lastProgress) >= const Duration(milliseconds: 200)) {
@@ -194,80 +213,109 @@ class XtreamGuideUpdater extends GuideUpdater {
           if (event is XmlStartElementEvent) {
             if (!rootSeen) {
               if (event.name != 'tv') {
-                throw const FormatException('Invalid TV guide document.');
+                throw const _GuideFailure('Expected a <tv> XML root element.');
               }
               rootSeen = true;
             }
             if (event.name == 'programme') {
-              if (insideProgramme || event.isSelfClosing) {
-                throw const FormatException('Invalid TV guide programme.');
+              if (++encountered > 2000000) {
+                throw const _GuideFailure(
+                  'XMLTV exceeded the limit of 2,000,000 programmes.',
+                );
+              }
+              if (insideProgramme) {
+                programmeError = 'Programme contains a nested <programme>.';
+                rejectProgramme(
+                  'Programme is nested inside another programme.',
+                );
+                if (!event.isSelfClosing) nestedProgrammeDepth++;
+                continue;
+              }
+              if (event.isSelfClosing) {
+                rejectProgramme('Programme is empty.');
+                continue;
               }
               insideProgramme = true;
+              programmeError = null;
+              field = null;
               channel = event.getAttribute('channel')?.trim().toLowerCase();
               start = _parseTime(event.getAttribute('start'));
               end = _parseTime(event.getAttribute('stop'));
               title.clear();
               description.clear();
             } else if (insideProgramme &&
+                programmeError == null &&
                 (event.name == 'title' || event.name == 'desc') &&
                 !event.isSelfClosing) {
               field = event.name;
             }
           } else if (event is XmlTextEvent || event is XmlCDATAEvent) {
+            if (programmeError != null || field == null) continue;
             final value = event is XmlTextEvent
                 ? event.value
                 : (event as XmlCDATAEvent).value;
             if (field == 'title') {
               if (title.length + value.length > 4096) {
-                throw const FormatException('TV guide title is too long.');
+                programmeError = 'Programme title exceeds 4,096 characters.';
+                continue;
               }
               title.write(value);
             }
             if (field == 'desc') {
               if (description.length + value.length > 16384) {
-                throw const FormatException(
-                  'TV guide description is too long.',
-                );
+                programmeError =
+                    'Programme description exceeds 16,384 characters.';
+                continue;
               }
               description.write(value);
             }
           } else if (event is XmlEndElementEvent) {
             if (event.name == field) field = null;
             if (event.name == 'programme') {
-              if (!insideProgramme ||
-                  channel == null ||
-                  channel.isEmpty ||
-                  start == null ||
-                  end == null ||
-                  !end.isAfter(start) ||
-                  title.toString().trim().isEmpty) {
-                throw const FormatException('Invalid TV guide programme.');
+              if (nestedProgrammeDepth > 0) {
+                nestedProgrammeDepth--;
+                continue;
               }
-              count++;
-              if (count > 2000000) {
-                throw const FormatException(
-                  'TV guide has too many programmes.',
-                );
-              }
-              rows.add([
-                channel,
-                start.millisecondsSinceEpoch,
-                end.millisecondsSinceEpoch,
-                redactSensitiveText(title.toString().trim()),
-                description.isEmpty
-                    ? null
-                    : redactSensitiveText(description.toString().trim()),
-              ]);
               insideProgramme = false;
-              if (rows.length >= 250) await flush();
+              field = null;
+              if (programmeError != null) {
+                rejectProgramme(programmeError);
+              } else if (channel == null || channel.isEmpty) {
+                rejectProgramme('Programme is missing its channel ID.');
+              } else if (start == null || end == null) {
+                rejectProgramme(
+                  'Programme has a missing or invalid ${start == null ? 'start' : 'stop'} timestamp.',
+                );
+              } else if (!end.isAfter(start)) {
+                rejectProgramme('Programme stop must be after start.');
+              } else if (title.toString().trim().isEmpty) {
+                rejectProgramme('Programme is missing a title.');
+              } else {
+                count++;
+                rows.add([
+                  channel,
+                  start.millisecondsSinceEpoch,
+                  end.millisecondsSinceEpoch,
+                  redactSensitiveText(title.toString().trim()),
+                  description.isEmpty
+                      ? null
+                      : redactSensitiveText(description.toString().trim()),
+                ]);
+                if (rows.length >= 250) await flush();
+              }
             }
           }
         }
       }
       if (!rootSeen || count == 0) {
-        throw const FormatException('TV guide is empty.');
+        throw _GuideFailure(
+          rejected == 0
+              ? 'XMLTV contains no programmes.'
+              : 'XMLTV contains no valid programmes.',
+        );
       }
       await flush();
+      stage = 'recheck_source';
       final current = await _resolveCredentials(playlistId, revision);
       _checkOpen();
       if (current == null ||
@@ -275,10 +323,11 @@ class XtreamGuideUpdater extends GuideUpdater {
           current.endpoint != credentials.endpoint ||
           current.username != credentials.username ||
           current.password != credentials.password) {
-        throw const FormatException(
+        throw const _GuideFailure(
           'Playlist source changed during guide update.',
         );
       }
+      stage = 'publish_guide';
       await _database.transaction((txn) async {
         _checkOpen();
         final source = await txn.query(
@@ -289,7 +338,7 @@ class XtreamGuideUpdater extends GuideUpdater {
           whereArgs: [playlistId, revision],
         );
         if (source.isEmpty) {
-          throw const FormatException(
+          throw const _GuideFailure(
             'Playlist source changed during guide update.',
           );
         }
@@ -332,7 +381,9 @@ FROM epg_staging WHERE playlist_id = ?
             'tv_guide_staging_cleanup_failed',
             context: {
               'playlistId': playlistId,
-              'errorType': cleanupError.runtimeType.toString(),
+              'guide.exception_type': cleanupError.runtimeType.toString(),
+              'guide.stage': 'cleanup_staging',
+              'guide.failure_reason': 'Could not clear temporary guide rows.',
             },
           );
         }
@@ -342,7 +393,15 @@ FROM epg_staging WHERE playlist_id = ?
           'tv_guide_update_failed',
           context: {
             'playlistId': playlistId,
-            'errorType': error.runtimeType.toString(),
+            'guide.exception_type': error.runtimeType.toString(),
+            'guide.stage': stage,
+            'guide.failure_reason': _guideFailureReason(error, stage),
+            'bytesReceived': received,
+            'parsedItems': count,
+            'rejectedItems': rejected,
+            'statusCode': ?statusCode,
+            if (error is XmlFormatException)
+              'guide.xml_offset': ?error.position,
           },
         );
         _emit(
@@ -353,6 +412,17 @@ FROM epg_staging WHERE playlist_id = ?
     } finally {
       http?.close(force: true);
       _clients.remove(http);
+      for (final entry in rejectionReasons.entries) {
+        _logger.error(
+          'tv_guide_programmes_skipped',
+          context: {
+            'playlistId': playlistId,
+            'guide.stage': 'read_xmltv',
+            'guide.failure_reason': entry.key,
+            'rejectedItems': entry.value,
+          },
+        );
+      }
     }
   }
 
@@ -376,6 +446,42 @@ FROM epg_staging WHERE playlist_id = ?
   void _checkOpen() {
     if (_closed || _disposed) throw const _GuideShutdownException();
   }
+}
+
+class _GuideFailure extends FormatException {
+  const _GuideFailure(super.message);
+}
+
+String _guideFailureReason(Exception error, String stage) {
+  // Dependency exceptions can contain URLs, XML, or database bind values.
+  if (error is _GuideFailure) return error.message;
+  if (error is TimeoutException) {
+    if (stage == 'read_xmltv') {
+      return 'Timed out waiting for the next XMLTV response chunk.';
+    }
+    if (stage == 'request_xmltv') {
+      return 'Timed out opening the XMLTV connection or waiting for response headers.';
+    }
+  }
+  if (error is HandshakeException) return 'The XMLTV TLS handshake failed.';
+  if (error is SocketException) return 'The XMLTV network connection failed.';
+  if (error is HttpException) return 'The XMLTV HTTP exchange failed.';
+  if (error is XmlException) {
+    return 'The XML parser rejected the XMLTV document.';
+  }
+  if (stage == 'read_xmltv' && error is FormatException) {
+    return 'The XMLTV response could not be decoded.';
+  }
+  return switch (stage) {
+    'open_database' => 'Could not open the guide database.',
+    'check_source' ||
+    'recheck_source' => 'Could not read or verify the playlist source.',
+    'request_xmltv' => 'Could not request the XMLTV document.',
+    'prepare_staging' => 'Could not clear the staging rows before importing.',
+    'stage_programmes' => 'Could not write the programme batch to staging.',
+    'publish_guide' => 'Could not commit the new guide to the database.',
+    _ => 'Could not read the XMLTV document.',
+  };
 }
 
 class _GuideShutdownException implements Exception {

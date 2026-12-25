@@ -369,6 +369,8 @@ class _DesktopEpgTimelineState extends State<DesktopEpgTimeline> {
     if (description != null && description.isNotEmpty) {
       cell = Tooltip(
         message: safePlaybackLabel(description, maxLength: 512),
+        constraints: const BoxConstraints(minHeight: 24, maxWidth: 360),
+        textAlign: TextAlign.start,
         waitDuration: const Duration(seconds: 2),
         exitDuration: Duration.zero,
         child: cell,
