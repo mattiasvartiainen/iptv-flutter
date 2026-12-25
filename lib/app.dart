@@ -66,8 +66,11 @@ class _IptvAppState extends State<IptvApp> with WidgetsBindingObserver {
   Future<void> _initialize() async {
     try {
       await widget.dependencies.initialize();
-    } catch (_) {
-      widget.dependencies.logger.error('app_startup_failed');
+    } catch (error) {
+      widget.dependencies.logger.error(
+        'app_startup_failed',
+        context: {'errorType': error.runtimeType.toString()},
+      );
       rethrow;
     }
   }

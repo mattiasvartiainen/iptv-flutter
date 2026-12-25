@@ -30,7 +30,14 @@ try {
         if ($LASTEXITCODE -ne 0) {
             exit $LASTEXITCODE
         }
-        $windowsDevice = $devicesJson | ConvertFrom-Json | Where-Object { $_.id -eq 'windows' }
+        # Cold Flutter caches can print progress before the JSON array.
+        $deviceOutput = $devicesJson -join "`n"
+        $jsonStart = [regex]::Match($deviceOutput, '(?m)^\s*\[(?=\s*(?:\{|\]))')
+        if (-not $jsonStart.Success) {
+            throw 'Flutter devices --machine did not return a JSON device array.'
+        }
+        $devices = $deviceOutput.Substring($jsonStart.Index) | ConvertFrom-Json
+        $windowsDevice = $devices | Where-Object { $_.id -eq 'windows' }
         if (-not $windowsDevice -or $windowsDevice.targetPlatform -ne "windows-$Architecture") {
             throw "The selected Flutter SDK cannot target windows-$Architecture on this host. Use a Flutter SDK with Windows architecture selection support."
         }

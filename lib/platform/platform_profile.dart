@@ -93,6 +93,24 @@ abstract base class _PlatformProfile implements PlatformProfile {
 
   @override
   Future<String> getDatabaseDirectory(DatabaseFactory databaseFactory) async {
+    if (platform == AppPlatform.windows && build_flags.isWindowsInstallerBuild) {
+      final localAppData = Platform.environment['LOCALAPPDATA'];
+      if (localAppData == null || !p.isAbsolute(localAppData)) {
+        throw StateError('Windows Local AppData directory is unavailable.');
+      }
+      // Preserve the database created by the original installer shortcut.
+      final directory = Directory(
+        p.join(
+          localAppData,
+          'Bubo IPTV Player',
+          '.dart_tool',
+          'sqflite_common_ffi',
+          'databases',
+        ),
+      );
+      await directory.create(recursive: true);
+      return directory.path;
+    }
     if (platform == AppPlatform.android) {
       final supportDirectory = await getApplicationSupportDirectory();
       final directory = Directory(p.join(supportDirectory.path, 'databases'));

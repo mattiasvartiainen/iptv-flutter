@@ -2,6 +2,7 @@
 .dart_tool/
 .pub/
 build/
+/artifacts/
 .flutter-plugins
 .flutter-plugins-dependencies
 .packages

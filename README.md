@@ -304,6 +304,46 @@ another SDK. The architecture option temporarily sets Flutter's
 `FLUTTER_HOST_ARCH` override and restores its previous value. Cross-building
 ARM64 from an x64 host has not been verified.
 
+### Package the Windows installers
+
+Build each release, then compile its per-user installer with Inno Setup 6.3
+or newer (adjust the compiler path for a per-user Inno Setup installation):
+
+```powershell
+.\tool\build-windows.ps1 -Architecture x64 --build-name=0.0.1 --dart-define=IPTV_WINDOWS_INSTALLER=true
+$iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+& $iscc installer\windows\bubo.iss
+
+.\tool\build-windows.ps1 -Architecture arm64 --build-name=0.0.1 --dart-define=IPTV_WINDOWS_INSTALLER=true
+& $iscc /DAppArchitecture=arm64 installer\windows\bubo.iss
+```
+
+The results are `artifacts\BuboIPTVPlayer-0.0.1-x64.exe` and
+`artifacts\BuboIPTVPlayer-0.0.1-arm64.exe`. Both variants share the same
+installation identity; use the ARM64 variant on Windows on Arm. Keep `AppId`
+stable across releases and pass the same version to Flutter's `--build-name`
+and Inno Setup's `/DAppVersion=...` when changing the Windows release version.
+This leaves the shared version in `pubspec.yaml` unchanged. The installer build
+flag keeps the database under `%LOCALAPPDATA%\Bubo IPTV Player` regardless of
+the launch directory. Uninstalling doesn't remove it. Existing databases from
+development or portable runs are not migrated by the installer.
+If Bubo is already installed, rerun Setup and choose **Uninstall**. Setup
+asks for confirmation before removing the app and keeps saved app data.
+Silent installs still run without this prompt.
+
+To build both variants on GitHub, open **Actions > Build Windows installers >
+Run workflow** and enter the Windows version, such as `0.0.1`. Each architecture
+has its own downloadable installer and SHA-256 checksum in the run's
+**Artifacts**. The workflow does not create a GitHub Release or submit to WinGet.
+
+To publish to WinGet, attach the installer to a public, versioned GitHub
+Release and [submit a WinGet manifest](https://learn.microsoft.com/en-us/windows/package-manager/package/manifest)
+with a separate asset URL and SHA-256 for each architecture (`x64` and `arm64`).
+The release assets alone do not make `winget install Smulsoft.BuboIPTVPlayer`
+available. Before publishing, test on a clean Windows machine without Visual
+Studio to confirm the required Microsoft Visual C++ runtime is present or
+installed as a prerequisite.
+
 The local Windows media-libraries plugin keeps the upstream x64 binaries and
 uses pinned, SHA-256-verified ARM64 libmpv and ANGLE archives. Its ARM64 ANGLE
 binaries come from [swift-gamedev/angle-prebuilt](https://github.com/swift-gamedev/angle-prebuilt).

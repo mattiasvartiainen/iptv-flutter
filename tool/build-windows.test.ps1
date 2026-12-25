@@ -11,7 +11,13 @@ try {
     @'
 @echo off
 echo %FLUTTER_HOST_ARCH%:%*>>"%IPTV_TEST_LOG%"
-if "%1"=="devices" echo [{"id":"windows","targetPlatform":"windows-%IPTV_TEST_TARGET_ARCH%"}]
+if "%1"=="devices" (
+    echo [1/4] Flutter SDK
+    echo [
+    echo {"id":"windows","targetPlatform":"windows-%IPTV_TEST_TARGET_ARCH%"},
+    echo {"id":"chrome","targetPlatform":"web-javascript"}
+    echo ]
+)
 exit /b 0
 '@ | Set-Content -LiteralPath (Join-Path $bin 'flutter.bat') -Encoding Ascii
     $env:IPTV_TEST_LOG = Join-Path $temp 'calls.txt'

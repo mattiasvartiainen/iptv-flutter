@@ -27,3 +27,7 @@ const bool playbackEndTraceEnabled = bool.fromEnvironment(
   'IPTV_PLAYBACK_END_TRACE',
   defaultValue: false,
 );
+
+const bool isWindowsInstallerBuild = bool.fromEnvironment(
+  'IPTV_WINDOWS_INSTALLER',
+);

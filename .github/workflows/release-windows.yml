@@ -1,0 +1,90 @@
+name: Build Windows installers
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Windows release version (major.minor.patch)
+        required: true
+        default: '0.0.1'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    name: Windows ${{ matrix.architecture }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: x64
+            runner: windows-2025-vs2026
+          - architecture: arm64
+            runner: windows-11-arm
+    env:
+      RELEASE_VERSION: ${{ inputs.version }}
+      BUILD_ARCHITECTURE: ${{ matrix.architecture }}
+      INSTALLER_BASENAME: BuboIPTVPlayer-${{ inputs.version }}-${{ matrix.architecture }}.exe
+    defaults:
+      run:
+        shell: powershell
+
+    steps:
+      - name: Validate version
+        run: |
+          $version = $env:RELEASE_VERSION
+          if ($version -cnotmatch '\A(0|[1-9][0-9]{0,4})(\.(0|[1-9][0-9]{0,4})){2}\z' -or
+              ($version.Split('.') | Where-Object { [int]$_ -gt 65535 })) {
+            throw 'Enter a major.minor.patch version with each component between 0 and 65535.'
+          }
+
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Check out Flutter 3.50.2
+        uses: actions/checkout@v6
+        with:
+          repository: flutter/flutter
+          ref: refs/tags/3.50.2
+          path: .flutter-sdk
+          persist-credentials: false
+
+      - name: Build Flutter release
+        run: |
+          $sdk = Join-Path $env:GITHUB_WORKSPACE '.flutter-sdk'
+          $revision = git -C $sdk rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $revision -ne '7ba05ddf9b7af365a5d690bd7c42718d74a17a75') {
+            throw 'Unexpected Flutter 3.50.2 revision.'
+          }
+          .\tool\build-windows.ps1 -FlutterSdkPath $sdk -Architecture $env:BUILD_ARCHITECTURE `
+            "--build-name=$env:RELEASE_VERSION" --dart-define=IPTV_WINDOWS_INSTALLER=true
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Compile installer and generate SHA-256
+        run: |
+          $iscc = Join-Path ${env:ProgramFiles(x86)} 'Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path -LiteralPath $iscc -PathType Leaf)) {
+            throw 'Inno Setup 6 was not found on the Windows runner.'
+          }
+          & $iscc "/DAppArchitecture=$env:BUILD_ARCHITECTURE" "/DAppVersion=$env:RELEASE_VERSION" installer\windows\bubo.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $installer = Get-Item -LiteralPath (Join-Path 'artifacts' $env:INSTALLER_BASENAME)
+          if ($installer.VersionInfo.ProductVersion.Trim() -ne $env:RELEASE_VERSION) {
+            throw 'The compiled installer does not report the requested version.'
+          }
+          $hash = (Get-FileHash -LiteralPath $installer.FullName -Algorithm SHA256).Hash
+          Set-Content -LiteralPath "$($installer.FullName).sha256" -Encoding Ascii `
+            -Value "$hash  $($installer.Name)"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: BuboIPTVPlayer-${{ inputs.version }}-${{ matrix.architecture }}
+          path: |
+            artifacts/${{ env.INSTALLER_BASENAME }}
+            artifacts/${{ env.INSTALLER_BASENAME }}.sha256
+          if-no-files-found: error
