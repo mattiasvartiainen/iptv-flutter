@@ -4,6 +4,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../../state/catalog_view_state.dart';
+import 'media_artwork.dart';
 import 'state_views.dart';
 
 const int _defaultPrefetchThreshold = 30;
@@ -21,6 +22,7 @@ class PagedGridView<T> extends StatefulWidget {
     this.displayItems,
     this.resetScrollOnLoad = false,
     this.preserveFocusedItemOnLayoutChange = false,
+    this.revealArtwork = false,
   }) : assert(prefetchThreshold > 0);
 
   final PagedCollection<T> collection;
@@ -34,6 +36,7 @@ class PagedGridView<T> extends StatefulWidget {
   final List<T>? displayItems;
   final bool resetScrollOnLoad;
   final bool preserveFocusedItemOnLayoutChange;
+  final bool revealArtwork;
 
   @override
   State<PagedGridView<T>> createState() => _PagedGridViewState<T>();
@@ -268,7 +271,7 @@ class _PagedGridViewState<T> extends State<PagedGridView<T>> {
           builder: (context, constraints) {
             _viewportWidth = constraints.maxWidth;
             _preserveFocusOnLayoutChange(constraints);
-            return NotificationListener<ScrollUpdateNotification>(
+            final grid = NotificationListener<ScrollUpdateNotification>(
               onNotification: (notification) {
                 if (notification.metrics.extentAfter <=
                     _prefetchExtentForWidth(_viewportWidth)) {
@@ -292,11 +295,14 @@ class _PagedGridViewState<T> extends State<PagedGridView<T>> {
                     }
                     return const LoadingView();
                   }
-                  final child = widget.itemBuilder(
+                  final item = widget.itemBuilder(
                     context,
                     items[index],
                     index == 0 && _autofocusFirstItem,
                   );
+                  final child = widget.revealArtwork
+                      ? ArtworkEntrance.item(context, index, item)
+                      : item;
                   if (!widget.preserveFocusedItemOnLayoutChange) return child;
                   return Focus(
                     canRequestFocus: false,
@@ -314,6 +320,7 @@ class _PagedGridViewState<T> extends State<PagedGridView<T>> {
                 },
               ),
             );
+            return widget.revealArtwork ? ArtworkEntrance(child: grid) : grid;
           },
         );
       },

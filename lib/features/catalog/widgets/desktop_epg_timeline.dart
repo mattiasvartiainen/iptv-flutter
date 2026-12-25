@@ -175,6 +175,7 @@ class _DesktopEpgTimelineState extends State<DesktopEpgTimeline> {
         ),
         Expanded(
           child: PagedGridView<CatalogItemSummary>(
+            revealArtwork: true,
             collection: widget.collection,
             displayItems: widget.channels,
             resetScrollOnLoad: true,

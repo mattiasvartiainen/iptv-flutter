@@ -363,6 +363,30 @@ WHERE s.playlist_id = ?
             ],
           );
         }
+        final provisionalCovers = [
+          for (final row in rows)
+            if (!row.verified)
+              if (safeArtworkUrl(row.art) case final String cover)
+                (row.key, cover),
+        ];
+        for (final chunk in _warmChunks(provisionalCovers, 100)) {
+          if (reporter.isCancelled) {
+            throw const CatalogImportCancelledException();
+          }
+          changedCount += await txn.rawUpdate(
+            '''
+WITH covers(series_key, url) AS (VALUES ${List.filled(chunk.length, '(?, ?)').join(', ')})
+UPDATE series_v8
+SET artwork_url = (SELECT url FROM covers WHERE covers.series_key = series_v8.series_key)
+WHERE playlist_id = ? AND series_key IN (SELECT series_key FROM covers)
+  AND (artwork_url IS NULL OR trim(artwork_url) = '')
+''',
+            [
+              ...chunk.expand((row) => [row.$1, row.$2]),
+              playlistId,
+            ],
+          );
+        }
         for (final chunk in _warmChunks(rows, 50)) {
           if (reporter.isCancelled) {
             throw const CatalogImportCancelledException();

@@ -176,6 +176,48 @@ void main() {
     }
   });
 
+  artworkTest('cached artwork still fades in at its entrance slot', (
+    tester,
+  ) async {
+    const url = 'https://example.invalid/portrait.png';
+    const size = Size(160, 240);
+    await pumpArtwork(tester, size: size, url: url);
+    await waitFor(
+      tester,
+      find.byWidgetPredicate((w) => w is RawImage && w.image != null),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Center(
+          child: SizedBox.fromSize(
+            size: size,
+            child: ArtworkEntrance(
+              child: Builder(
+                builder: (context) => ArtworkEntrance.item(
+                  context,
+                  0,
+                  const MediaArtwork(imageUrl: url),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byType(Image), findsNothing);
+    await tester.pump(const Duration(milliseconds: 16));
+    final raw = find.byWidgetPredicate((w) => w is RawImage && w.image != null);
+    expect(raw, findsOneWidget);
+    final fade = find.ancestor(of: raw, matching: find.byType(Opacity)).first;
+    expect(tester.widget<Opacity>(fade).opacity, 0);
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(tester.widget<Opacity>(fade).opacity, inExclusiveRange(0, 1));
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(tester.widget<Opacity>(fade).opacity, 1);
+    expect(tester.getSize(find.byType(MediaArtwork)), size);
+  });
+
   artworkTest('loading uses the same fallback until the image is ready', (
     tester,
   ) async {

@@ -162,6 +162,12 @@ Use Flutter's standard focus and keyboard mechanisms as the foundation. Define e
 - The focus indicator must remain visible against adjacent surfaces and content, meet the contract's contrast requirements, and avoid relying on color alone.
 - Focus emphasis must not resize grid tracks, clip content, cover neighboring controls, or move hit targets. Prefer an outline, border, or non-layout-changing visual treatment.
 - Focus visibility must not depend on animation. Reduced-motion settings must preserve an equally clear static focus indicator.
+- On catalog entry, stagger poster and channel-logo requests in grid order
+  for the first quarter-second. Fade artwork in when it is ready without
+  blocking other images, titles, focus or activation. Skip the stagger and
+  fade when reduced motion is enabled.
+ - Home movie and series cards, including Recent, use the catalogs' poster
+  presentation and sizing rules within their horizontal rows.
 - A control must have an accessible name, appropriate role, and relevant state. Custom controls must expose semantics and activation behavior equivalent to standard Flutter controls.
 - Decorative elements, headings, and non-actionable containers must not enter normal Tab or D-pad traversal unless they serve a deliberate, documented accessibility purpose.
 - Use native or standard Flutter controls whenever they provide the required interaction and accessibility behavior. Custom controls must reproduce keyboard, focus, activation, disabled-state, and semantics behavior explicitly.

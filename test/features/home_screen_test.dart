@@ -400,7 +400,29 @@ https://example.invalid/series/$index.mkv
         );
         final bounds = tester.getRect(strip);
         final first = tester.getRect(tiles.first);
-        if (input == PrimaryInput.touch && width < 600) {
+        if (index != 1) {
+          final posters = tiles.evaluate().where(
+            (element) =>
+                (element.widget as MediaTile).presentation !=
+                MediaTilePresentation.livePreview,
+          );
+          expect(posters, isNotEmpty);
+          for (final element in posters) {
+            expect(
+              (element.widget as MediaTile).presentation,
+              MediaTilePresentation.poster,
+            );
+            final size = (element.findRenderObject()! as RenderBox).size;
+            expect(
+              size.width,
+              closeTo(AppTokens.posterTileWidthFor(bounds.width), 0.1),
+            );
+            expect(
+              size.height,
+              AppTokens.posterTileHeightFor(MediaQuery.textScalerOf(element)),
+            );
+          }
+        } else if (input == PrimaryInput.touch && width < 600) {
           expect(tiles.evaluate().length, greaterThanOrEqualTo(3));
           final third = tester.getRect(tiles.at(2));
           expect(first.left, closeTo(bounds.left, 0.1));
@@ -415,7 +437,7 @@ https://example.invalid/series/$index.mkv
       }
       expect(tester.takeException(), isNull);
       if (width == 390 && scale == 1 && input == PrimaryInput.touch) {
-        await tester.drag(strips.at(2), const Offset(-240, 0));
+        await tester.drag(strips.at(2), const Offset(-420, 0));
         await tester.pumpAndSettle();
         final fourthMovie = find.byWidgetPredicate(
           (widget) => widget is MediaTile && widget.title == 'Movie 3',
@@ -767,7 +789,7 @@ https://example.invalid/series/$index.mkv
     final seriesTile = find.byWidgetPredicate(
       (widget) =>
           widget is MediaTile &&
-          widget.presentation == MediaTilePresentation.artwork &&
+          widget.presentation == MediaTilePresentation.poster &&
           widget.subtitle?.contains('episodes') == true,
     );
     await tester.scrollUntilVisible(

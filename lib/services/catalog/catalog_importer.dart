@@ -5,6 +5,7 @@ import 'package:sqflite_common/sqlite_api.dart';
 
 import '../../models/content_item.dart';
 import '../logging/app_logger.dart';
+import '../metadata/content_metadata.dart' show safeArtworkUrl;
 import '../security/url_redaction.dart';
 import '../storage/storage_contracts.dart';
 import '../telemetry/app_telemetry.dart';

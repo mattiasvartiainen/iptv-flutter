@@ -138,7 +138,6 @@ class HomeScreen extends StatelessWidget {
                       _SeriesStrip(
                         series: c.catalogView.homeSeries,
                         autofocusFirst: focusSeries,
-                        compactTouch: compactTouch,
                       ),
                     ],
                     if (!preferences.showHomeLiveTv &&
@@ -409,20 +408,23 @@ class _ContentStripState extends State<_ContentStrip> {
       );
     }
 
+    final live = items.every((item) => item.kind == CatalogItemKind.live);
     return LayoutBuilder(
       builder: (context, constraints) => SizedBox(
-        height: items.every((item) => item.kind == CatalogItemKind.live)
+        height: live
             ? _liveHeight(context)
-            : _posterHeight(context, constraints.maxWidth, widget.compactTouch),
+            : _posterHeight(context),
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: items.length,
           separatorBuilder: (_, _) =>
-              SizedBox(width: _homeStripGap(widget.compactTouch)),
+              SizedBox(width: live ? _homeStripGap(widget.compactTouch) : AppTokens.gridGap),
           itemBuilder: (context, index) {
             final item = items[index];
             return SizedBox(
-              width: _homeTileWidth(widget.compactTouch, constraints.maxWidth),
+              width: live
+                  ? _homeTileWidth(widget.compactTouch, constraints.maxWidth)
+                  : AppTokens.posterTileWidthFor(constraints.maxWidth),
               child: _homeMediaTile(
                 context,
                 item,
@@ -430,10 +432,10 @@ class _ContentStripState extends State<_ContentStrip> {
                 builder: (imageUrl) => MediaTile(
                   key: ValueKey<String>(item.id),
                   autofocus: widget.autofocusFirst && index == 0,
-                  compactHomePreview: widget.compactTouch,
+                  compactHomePreview: live && widget.compactTouch,
                   presentation: item.kind == CatalogItemKind.live
                       ? MediaTilePresentation.livePreview
-                      : MediaTilePresentation.artwork,
+                      : MediaTilePresentation.poster,
                   title: _title(item),
                   subtitle: _subtitle(context, item),
                   icon: item.kind.icon,
@@ -477,14 +479,8 @@ double _homeTileWidth(bool compactTouch, double width) => compactTouch
     ? math.max(56, (width - 2 * _homeStripGap(compactTouch)) / 3)
     : AppTokens.homeTileWidthFor(width);
 
-double _posterHeight(BuildContext context, double width, bool compactTouch) {
-  final scaler = MediaQuery.textScalerOf(context);
-  final height =
-      _homeTileWidth(compactTouch, width) * 1.5 +
-      AppTokens.tileFocusInset * 2 +
-      scaler.scale(24);
-  return compactTouch ? math.max(height, 66 + scaler.scale(80)) : height;
-}
+double _posterHeight(BuildContext context) =>
+    AppTokens.posterTileHeightFor(MediaQuery.textScalerOf(context));
 
 Widget _homeMediaTile(
   BuildContext context,
@@ -548,6 +544,10 @@ class _RecentStrip extends StatelessWidget {
       }
       return true;
     }).toList();
+    bool isLive(RecentEntry entry) =>
+        entry is RecentMediaEntry && entry.item.kind == CatalogItemKind.live;
+    final onlyLive = visible.every(isLive);
+
     Widget tile(int index) => switch (visible[index]) {
       RecentMediaEntry(:final item) => _homeMediaTile(
         context,
@@ -565,12 +565,13 @@ class _RecentStrip extends StatelessWidget {
           listView: listView,
           showListArtwork: true,
           autofocus: autofocusFirst && index == 0,
-          compactHomePreview: !listView && compactTouch,
+          compactHomePreview:
+              item.kind == CatalogItemKind.live && !listView && compactTouch,
           presentation: item.kind == CatalogItemKind.live
               ? MediaTilePresentation.livePreview
               : listView
               ? MediaTilePresentation.standard
-              : MediaTilePresentation.artwork,
+              : MediaTilePresentation.poster,
           onActivate: () => AppScope.activateSummary(context, item),
         ),
       ),
@@ -587,10 +588,9 @@ class _RecentStrip extends StatelessWidget {
           listView: listView,
           showListArtwork: true,
           autofocus: autofocusFirst && index == 0,
-          compactHomePreview: !listView && compactTouch,
           presentation: listView
               ? MediaTilePresentation.standard
-              : MediaTilePresentation.artwork,
+              : MediaTilePresentation.poster,
           onActivate: () =>
               AppScope.appControllerOf(context).openSeriesSeasons(series),
         ),
@@ -617,26 +617,26 @@ class _RecentStrip extends StatelessWidget {
     }
     return LayoutBuilder(
       builder: (context, constraints) => SizedBox(
-        height:
-            compactTouch &&
-                visible.any(
-                  (entry) =>
-                      entry is RecentMediaEntry &&
-                      entry.item.kind == CatalogItemKind.live,
-                )
-            ? math.max(
-                _liveHeight(context),
-                _posterHeight(context, constraints.maxWidth, compactTouch),
-              )
-            : _posterHeight(context, constraints.maxWidth, compactTouch),
+        height: onlyLive ? _liveHeight(context) : _posterHeight(context),
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: visible.length,
           separatorBuilder: (_, _) =>
-              SizedBox(width: _homeStripGap(compactTouch)),
+              SizedBox(width: onlyLive ? _homeStripGap(compactTouch) : AppTokens.gridGap),
           itemBuilder: (_, index) => SizedBox(
-            width: _homeTileWidth(compactTouch, constraints.maxWidth),
-            child: tile(index),
+            width: isLive(visible[index])
+                ? _homeTileWidth(compactTouch, constraints.maxWidth)
+                : AppTokens.posterTileWidthFor(constraints.maxWidth),
+            child: isLive(visible[index])
+                ? Align(
+                    alignment: Alignment.topCenter,
+                    child: SizedBox(
+                      width: double.infinity,
+                      height: _liveHeight(context),
+                      child: tile(index),
+                    ),
+                  )
+                : tile(index),
           ),
         ),
       ),
@@ -648,12 +648,10 @@ class _SeriesStrip extends StatelessWidget {
   const _SeriesStrip({
     required this.series,
     required this.autofocusFirst,
-    required this.compactTouch,
   });
 
   final List<SeriesSummary> series;
   final bool autofocusFirst;
-  final bool compactTouch;
 
   @override
   Widget build(BuildContext context) {
@@ -694,24 +692,23 @@ class _SeriesStrip extends StatelessWidget {
 
     return LayoutBuilder(
       builder: (context, constraints) => SizedBox(
-        height: _posterHeight(context, constraints.maxWidth, compactTouch),
+        height: _posterHeight(context),
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           itemCount: series.length,
           separatorBuilder: (_, _) =>
-              SizedBox(width: _homeStripGap(compactTouch)),
+              const SizedBox(width: AppTokens.gridGap),
           itemBuilder: (context, index) {
             final value = series[index];
             return SizedBox(
-              width: _homeTileWidth(compactTouch, constraints.maxWidth),
+              width: AppTokens.posterTileWidthFor(constraints.maxWidth),
               child: _homeSeriesTile(
                 context,
                 value,
                 builder: (imageUrl) => MediaTile(
                   key: ValueKey<String>(value.id),
                   autofocus: autofocusFirst && index == 0,
-                  compactHomePreview: compactTouch,
-                  presentation: MediaTilePresentation.artwork,
+                  presentation: MediaTilePresentation.poster,
                   title: value.title,
                   subtitle:
                       '${value.seasonCount} seasons · ${value.episodeCount} episodes',

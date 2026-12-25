@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
 abstract final class AppTokens {
@@ -15,6 +17,14 @@ abstract final class AppTokens {
   static const tileWidth = 300.0;
   static const tileHeight = 180.0;
   static const posterTileWidth = 220.0;
+  static double posterTileWidthFor(double availableWidth) {
+    final columns = math.max(
+      1,
+      (availableWidth / (posterTileWidth + gridGap)).ceil(),
+    );
+    return math.max(0.0, availableWidth - gridGap * (columns - 1)) / columns;
+  }
+
   static double posterTileHeightFor(TextScaler textScaler) =>
       316 + textScaler.scale(80);
   static const seasonTileHeight = 150.0;
@@ -62,6 +72,8 @@ abstract final class AppTokens {
   static const compactTargetSize = 48.0;
   static const remoteTargetSize = 56.0;
   static const focusDuration = Duration(milliseconds: 150);
+  static const artworkEntranceDuration = Duration(milliseconds: 256);
+  static const artworkFadeDuration = Duration(milliseconds: 100);
   static const tileFocusInset = 6.0;
   static const tileFocusScale = 1.02;
   static const artworkDecodeWidth = 640;

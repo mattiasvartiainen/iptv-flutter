@@ -128,6 +128,64 @@ class _ContentGrid extends StatelessWidget {
     final listView = isLive
         ? preferences.liveUseListView
         : preferences.useListView;
+    Widget buildGrid(
+      BuildContext context, [
+      ValueChanged<CatalogContextSummary>? showContext,
+    ]) => PagedGridView<CatalogItemSummary>(
+      revealArtwork: true,
+      resetScrollOnLoad: true,
+      preserveFocusedItemOnLayoutChange: true,
+      collection: collection,
+      emptyMessage: controller.catalogView.recentGroupSelected
+          ? 'Nothing watched in this section yet.'
+          : controller.catalogView.continueWatchingSelected
+          ? 'No movies in progress.'
+          : controller.catalogView.favoriteGroupSelected
+          ? 'No favourites in this section yet.'
+          : controller.catalogView.awaitingGroupSelection
+          ? 'No automatically selected group. Choose a group to browse.'
+          : emptyText,
+      gridDelegate: _viewGrid(
+        context,
+        isLive ? _cardGrid : _posterGrid(context),
+        listView: listView,
+        extraListExtent: isLive ? 8 : 0,
+      ),
+      itemBuilder: (context, item, autofocus) => MediaTile(
+        listView: listView,
+        presentation: isLive
+            ? MediaTilePresentation.standard
+            : MediaTilePresentation.poster,
+        showListArtwork: isLive,
+        keepAliveWhileFocused: true,
+        onFocusChanged: showContext == null
+            ? null
+            : (focused) {
+                if (focused) {
+                  showContext(
+                    CatalogContextSummary(
+                      id: item.id,
+                      title: item.title,
+                      group: item.group,
+                      icon: item.kind.icon,
+                      artworkUrl: item.artworkUrl ?? item.logoUrl,
+                    ),
+                  );
+                }
+              },
+        key: ValueKey<String>(item.id),
+        autofocus: autofocus,
+        title: item.title,
+        subtitle: item.inProgress
+            ? item.group == null || item.group!.isEmpty
+                  ? 'In progress'
+                  : 'In progress · ${item.group}'
+            : item.group,
+        icon: item.kind.icon,
+        imageUrl: item.artworkUrl ?? item.logoUrl,
+        onActivate: () => AppScope.activateSummary(context, item),
+      ),
+    );
     return AppShellScaffold(
       showBack: true,
       title: title,
@@ -151,65 +209,13 @@ class _ContentGrid extends StatelessWidget {
                   kind: groupKind,
                   collection: collection,
                   seriesCollection: null,
-                  child: CatalogFocusContext<CatalogItemSummary>(
-                    collection: collection,
-                    idOf: (item) => item.id,
-                    builder: (context, showContext) =>
-                        PagedGridView<CatalogItemSummary>(
-                          resetScrollOnLoad: true,
-                          preserveFocusedItemOnLayoutChange: true,
+                  child: isLive
+                      ? CatalogFocusContext<CatalogItemSummary>(
                           collection: collection,
-                          emptyMessage:
-                              controller.catalogView.recentGroupSelected
-                              ? 'Nothing watched in this section yet.'
-                              : controller.catalogView.continueWatchingSelected
-                              ? 'No movies in progress.'
-                              : controller.catalogView.favoriteGroupSelected
-                              ? 'No favourites in this section yet.'
-                              : controller.catalogView.awaitingGroupSelection
-                              ? 'No automatically selected group. Choose a group to browse.'
-                              : emptyText,
-                          gridDelegate: _viewGrid(
-                            context,
-                            isLive ? _cardGrid : _posterGrid(context),
-                            listView: listView,
-                            extraListExtent: isLive ? 8 : 0,
-                          ),
-                          itemBuilder: (context, item, autofocus) => MediaTile(
-                            listView: listView,
-                            presentation: isLive
-                                ? MediaTilePresentation.standard
-                                : MediaTilePresentation.poster,
-                            showListArtwork: isLive,
-                            keepAliveWhileFocused: true,
-                            onFocusChanged: (focused) {
-                              if (focused) {
-                                showContext(
-                                  CatalogContextSummary(
-                                    id: item.id,
-                                    title: item.title,
-                                    group: item.group,
-                                    icon: item.kind.icon,
-                                    artworkUrl: item.artworkUrl ?? item.logoUrl,
-                                  ),
-                                );
-                              }
-                            },
-                            key: ValueKey<String>(item.id),
-                            autofocus: autofocus,
-                            title: item.title,
-                            subtitle: item.inProgress
-                                ? item.group == null || item.group!.isEmpty
-                                      ? 'In progress'
-                                      : 'In progress · ${item.group}'
-                                : item.group,
-                            icon: item.kind.icon,
-                            imageUrl: item.artworkUrl ?? item.logoUrl,
-                            onActivate: () =>
-                                AppScope.activateSummary(context, item),
-                          ),
-                        ),
-                  ),
+                          idOf: (item) => item.id,
+                          builder: buildGrid,
+                        )
+                      : buildGrid(context),
                 ),
               ),
             ),
@@ -252,10 +258,8 @@ class _SeriesGrid extends StatelessWidget {
                   kind: groupKind,
                   collection: null,
                   seriesCollection: collection,
-                  child: CatalogFocusContext<SeriesSummary>(
-                    collection: collection,
-                    idOf: (item) => item.id,
-                    builder: (context, showContext) => PagedGridView<SeriesSummary>(
+                  child: PagedGridView<SeriesSummary>(
+                      revealArtwork: true,
                       resetScrollOnLoad: true,
                       preserveFocusedItemOnLayoutChange: true,
                       collection: collection,
@@ -273,24 +277,6 @@ class _SeriesGrid extends StatelessWidget {
                         ).useListView,
                         presentation: MediaTilePresentation.poster,
                         keepAliveWhileFocused: true,
-                        onFocusChanged: (focused) {
-                          if (focused) {
-                            showContext(
-                              CatalogContextSummary(
-                                id: item.id,
-                                title: item.title,
-                                group: _seriesGroup(
-                                  controller.catalogView,
-                                  item,
-                                ),
-                                counts:
-                                    '${item.seasonCount} seasons · ${item.episodeCount} episodes',
-                                icon: Icons.tv,
-                                artworkUrl: item.artworkUrl,
-                              ),
-                            );
-                          }
-                        },
                         key: ValueKey<String>(item.id),
                         autofocus: autofocus,
                         title: item.title,
@@ -298,7 +284,6 @@ class _SeriesGrid extends StatelessWidget {
                         icon: Icons.tv,
                         imageUrl: item.artworkUrl,
                         onActivate: () => controller.openSeriesSeasons(item),
-                      ),
                     ),
                   ),
                 ),
@@ -403,6 +388,7 @@ class _EpisodeGrid extends StatelessWidget {
                     textScaler: MediaQuery.textScalerOf(context),
                   );
                   return PagedGridView<CatalogItemSummary>(
+                    revealArtwork: true,
                     collection: collection,
                     emptyMessage: 'No episodes found.',
                     preserveFocusedItemOnLayoutChange: true,

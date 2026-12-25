@@ -381,6 +381,9 @@ Implemented Xtream behavior:
   and cached for offline use. Matching existing series by title and group alone
   remains provisional until membership is verified. Episode-level search cannot
   include episodes that have not yet been loaded.
+  Series refresh can fill a missing cover on a provisional match from the
+  `get_series` summary without replacing existing artwork, verifying episode
+  membership, or fetching episodes.
   If multiple Xtream IDs match the same unbound M3U series, the Series
   transaction publishes separate provider-keyed summaries and retires only
   that M3U summary and its cached episodes. Watch history, favorites and resume

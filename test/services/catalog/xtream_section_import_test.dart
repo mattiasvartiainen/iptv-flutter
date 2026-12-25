@@ -1406,6 +1406,52 @@ END
     expect((await db.query('series_v8')).single['title'], 'Example');
   });
 
+  test(
+    'refresh fills missing artwork for a provisional series binding',
+    () async {
+      const cover = 'https://images.test/example.jpg';
+      final db = await adapter.database;
+      final cachedEpisodes = await db.query('items', where: 'kind = 3');
+      await importSection(XtreamCatalogSection.series);
+      final actions = <String>[];
+      transport.onRequest = (action) async => actions.add(action);
+      transport.responses['get_series'] = [
+        {
+          'series_id': 101,
+          'name': 'Example',
+          'category_id': '3',
+          'cover': cover,
+        },
+      ];
+      await importSection(XtreamCatalogSection.series);
+
+      final queries = SqliteCatalogQueryService(
+        databaseAdapter: adapter,
+        searchIndexer: indexer,
+      );
+      final series = (await queries.querySeries(_playlistId)).items.single;
+      expect(series.artworkUrl, cover);
+      final binding = (await db.query('xtream_series_sources')).single;
+      expect(binding['membership_verified'], 0);
+      expect(await db.query('items', where: 'kind = 3'), cachedEpisodes);
+      expect(actions, isNot(contains('get_series_info')));
+
+      transport.responses['get_series'] = [
+        {
+          'series_id': 101,
+          'name': 'Example',
+          'category_id': '3',
+          'cover': 'https://images.test/different.jpg',
+        },
+      ];
+      await importSection(XtreamCatalogSection.series);
+      expect(
+        (await queries.querySeries(_playlistId)).items.single.artworkUrl,
+        cover,
+      );
+    },
+  );
+
   test('failed series import leaves prior catalog untouched', () async {
     await importSection(XtreamCatalogSection.series);
     final db = await adapter.database;

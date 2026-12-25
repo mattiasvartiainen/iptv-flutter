@@ -4,6 +4,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/services/catalog/catalog_query.dart';
 import 'package:iptv_flutter/services/logging/app_logger.dart';
 import 'package:iptv_flutter/state/catalog_view_state.dart';
+import 'package:iptv_flutter/ui/widgets/media_artwork.dart';
+import 'package:iptv_flutter/ui/widgets/media_tile.dart';
 import 'package:iptv_flutter/ui/widgets/paged_grid_view.dart';
 import 'package:iptv_flutter/ui/widgets/paged_list_view.dart';
 import 'package:material_ui/material_ui.dart';
@@ -178,6 +180,67 @@ void main() {
   });
 
   group('PagedGridView', () {
+    for (final reducedMotion in [false, true]) {
+      testWidgets('artwork entrance respects reduced motion: $reducedMotion', (
+        tester,
+      ) async {
+        final collection = PagedCollection<int>();
+        await collection.load((offset, limit) async => _page(offset, limit, 4));
+        final activated = <int>[];
+
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(
+                context,
+              ).copyWith(disableAnimations: reducedMotion),
+              child: child!,
+            ),
+            home: Scaffold(
+              body: PagedGridView<int>(
+                collection: collection,
+                emptyMessage: 'No results',
+                revealArtwork: true,
+                gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: 2,
+                  mainAxisExtent: 240,
+                ),
+                itemBuilder: (context, item, autofocus) => MediaTile(
+                  autofocus: autofocus,
+                  title: 'Tile $item',
+                  imageUrl: 'https://example.invalid/$item.png',
+                  onActivate: () => activated.add(item),
+                ),
+              ),
+            ),
+          ),
+        );
+        Finder imageFor(int index) => find.descendant(
+          of: find.ancestor(
+            of: find.text('Tile $index'),
+            matching: find.byType(MediaTile),
+          ),
+          matching: find.byType(Image),
+        );
+        expect(find.byType(MediaArtwork), findsNWidgets(4));
+        if (reducedMotion) {
+          expect(find.byType(Image), findsNWidgets(4));
+          expect(tester.widget<Image>(imageFor(0)).frameBuilder, isNull);
+        } else {
+          expect(find.byType(Image), findsNothing);
+          for (var index = 0; index < 4; index++) {
+            await tester.pump(const Duration(milliseconds: 16));
+            expect(find.byType(Image), findsNWidgets(index + 1));
+            expect(imageFor(index), findsOneWidget);
+          }
+        }
+        await tester.tap(find.text('Tile 0'));
+        expect(activated, [0]);
+        await tester.pumpWidget(const SizedBox.shrink());
+        collection.dispose();
+      });
+    }
+
     testWidgets('loads another page when the first page underfills the view', (
       tester,
     ) async {
