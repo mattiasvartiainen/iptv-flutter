@@ -334,7 +334,12 @@ Import and refresh progress appears without enabling verbose diagnostics.
 Item counts describe the current phase; search indexing continues in the
 background after the catalog is published.
 
-Verified Xtream Codes sources import Live TV, Movies and Series separately.
+Verified Xtream Codes sources and standard Xtream playlist URLs with the API
+enabled import Live TV, Movies and Series separately. URL sources must use
+`get.php` with only username, password, optional `type=m3u` or `m3u_plus`, and
+an explicit `output=ts` or `output=m3u8`. URLs with custom parameters or an
+unspecified/unsupported output keep the M3U importer to preserve provider
+options.
 Episodes load when a series is opened and remain cached for offline use.
 If a section's API fails, the app tries that section from the M3U playlist;
 other successfully imported sections are retained. Other playlist types keep

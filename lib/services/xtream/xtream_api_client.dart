@@ -61,6 +61,7 @@ class XtreamApiClient {
     if (categories.failure != null) {
       return XtreamCatalogSectionResult(
         failure: categories.failure,
+        failedAction: section.categoriesAction,
         statusCode: categories.status,
         retryAfter: categories.retryAfter,
       );
@@ -77,6 +78,7 @@ class XtreamApiClient {
     if (entries.failure != null) {
       return XtreamCatalogSectionResult(
         failure: entries.failure,
+        failedAction: section.entriesAction,
         statusCode: entries.status,
         retryAfter: entries.retryAfter,
         bytesReceived: categories.bytesReceived!,

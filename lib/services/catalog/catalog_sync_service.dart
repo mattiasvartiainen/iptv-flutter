@@ -4,6 +4,7 @@ import '../errors/app_issue.dart';
 import '../errors/playlist_issue_mapper.dart';
 import '../logging/app_logger.dart';
 import '../security/url_redaction.dart';
+import '../sources/xtream_source_detection.dart';
 import '../storage/storage_contracts.dart';
 import '../xtream/xtream_api_client.dart';
 import '../xtream/xtream_catalog_source.dart';
@@ -113,32 +114,25 @@ class CatalogSyncService implements CatalogRepository {
             playlistUrl: playlistUrl,
             connectionRevision: revision,
             client: client,
-            liveOutputFormat: 'm3u8',
+            liveOutputFormat:
+                standardXtreamPlaylistOutput(playlistUrl) ?? 'm3u8',
             onProgress: onProgress,
           );
           final count = await _countItems(db, resolvedPlaylistId);
           for (final entry in result.apiFailures.entries) {
             _logger.warning(
               'xtream_section_import_failed',
-              context: {
-                'playlistId': resolvedPlaylistId,
-                'section': entry.key.name,
-                'error': redactSensitiveText(entry.value.toString()),
-              },
+              context: _sectionFailureContext(resolvedPlaylistId, entry),
             );
-          }
-          if (result.failedSections.isNotEmpty && count == 0) {
-            throw result.failedSections.values.first;
           }
           for (final entry in result.failedSections.entries) {
             _logger.warning(
               'xtream_section_fallback_failed',
-              context: {
-                'playlistId': resolvedPlaylistId,
-                'section': entry.key.name,
-                'error': redactSensitiveText(entry.value.toString()),
-              },
+              context: _sectionFailureContext(resolvedPlaylistId, entry),
             );
+          }
+          if (result.failedSections.isNotEmpty && count == 0) {
+            throw result.failedSections.values.first;
           }
           if (result.failedSections.isEmpty) {
             await _markRefreshSuccess(
@@ -165,7 +159,7 @@ class CatalogSyncService implements CatalogRepository {
                   source: AppIssueSource.playlistImport,
                   title: 'Compatibility import used',
                   message:
-                      'Some sections were imported from the playlist because the provider API was unavailable.',
+                      'Some sections were imported from the playlist because the Xtream API import could not complete.',
                 )
               : null;
           return CatalogLoadResult(
@@ -203,6 +197,52 @@ class CatalogSyncService implements CatalogRepository {
   }
 
   Future<void> cancelImport(String playlistId) => _importer.cancel(playlistId);
+
+  Map<String, Object?> _sectionFailureContext(
+    String playlistId,
+    MapEntry<XtreamCatalogSection, Object> entry,
+  ) {
+    final error = entry.value;
+    return {
+      'playlistId': playlistId,
+      'import.section': entry.key.name,
+      'import.failure_reason': switch (error) {
+        XtreamCatalogImportException(:final failure) => failure.name,
+        XtreamSeriesIdentityException(:final message) => message,
+        FormatException(:final message) => switch (message) {
+          'Playlist source changed during import.' ||
+          'Invalid Xtream series category.' ||
+          'Ambiguous existing Xtream stream identity.' ||
+          'Invalid Xtream stream identity.' ||
+          'Invalid Xtream section category.' ||
+          'Invalid Xtream stream format.' ||
+          'Conflicting Xtream stream identity.' ||
+          'Xtream section is empty.' ||
+          'Playlist fallback section is empty.' ||
+          'Playlist contains invalid or incomplete entries.' ||
+          'Playlist contains no playable entries.' ||
+          'Conflicting playlist item identity.' => message,
+          _ => 'Playlist data failed validation.',
+        },
+        CatalogImportWorkerException(:final errorType) => switch (errorType) {
+          'HttpException' => 'The playlist HTTP request failed.',
+          'TimeoutException' => 'The playlist request timed out.',
+          'HandshakeException' => 'The playlist TLS negotiation failed.',
+          'SocketException' => 'The playlist connection failed.',
+          'FormatException' => 'The playlist response could not be parsed.',
+          _ => 'The playlist worker could not complete the import.',
+        },
+        _ => 'The section import could not complete.',
+      },
+      if (error is XtreamCatalogImportException) ...{
+        'import.api_action': error.failedAction,
+        'statusCode': error.statusCode,
+      },
+      if (error is CatalogImportWorkerException)
+        'statusCode': error.diagnostics['http.response.status_code'],
+      'error': redactSensitiveText(error.toString()),
+    };
+  }
 
   Future<XtreamSectionImportResult> importXtreamSection({
     required String playlistId,

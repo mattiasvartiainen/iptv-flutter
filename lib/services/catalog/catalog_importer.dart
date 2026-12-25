@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:sqflite_common/sqlite_api.dart';
 
 import '../../models/content_item.dart';
+import '../logging/app_logger.dart';
 import '../security/url_redaction.dart';
 import '../storage/storage_contracts.dart';
 import '../telemetry/app_telemetry.dart';
@@ -67,12 +68,15 @@ class CatalogImporter {
     required DatabaseAdapter databaseAdapter,
     CatalogImportCoordinator? coordinator,
     AppTelemetry telemetry = const NoopAppTelemetry(),
+    AppLogger localSeriesCollisionLogger = const DebugAppLogger(),
   }) : _databaseAdapter = databaseAdapter,
        _telemetry = telemetry,
+       _localSeriesCollisionLogger = localSeriesCollisionLogger,
        _coordinator =
            coordinator ?? CatalogImportCoordinator(telemetry: telemetry);
 
   final AppTelemetry _telemetry;
+  final AppLogger _localSeriesCollisionLogger;
   final DatabaseAdapter _databaseAdapter;
   final CatalogImportCoordinator _coordinator;
   // Bump when parsing, identity, classification or request representation changes.

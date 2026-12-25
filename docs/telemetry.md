@@ -175,6 +175,23 @@ against the exact matching build. Local debug output continues using
 the existing redaction policy.
 Native plugin output is not automatically intercepted or shipped.
 
+Xtream catalog warnings `xtream_section_import_failed` and
+`xtream_section_fallback_failed` include `import.section` and
+`import.failure_reason`. Look for `import.api_action` and `statusCode` when
+available to distinguish endpoint errors from local validation failures. These
+fields contain fixed diagnostic values, not provider responses or credentials.
+Series identity warnings distinguish ambiguous cached title/group matches,
+multiple API entries resolving to the same local key, and key collisions
+within the current playlist or across playlists. Titles and keys are not
+exported. The Series import still rolls back and tries the M3U fallback.
+
+When two Xtream entries resolve to the same local key, the app immediately
+logs `xtream_series_key_collision` in the local Flutter console, with both
+provider series IDs and sanitized titles. No flag is needed. The entry is not
+sent to Aspire. When the shared key comes from two provisional claims on one
+M3U series, the importer recovers without a section failure by publishing
+separate Xtream summaries and retiring the contested cache entry.
+
 SDK 0.12.0 caches named providers. Each endpoint change shuts down old exporters
 and creates a fresh named generation; closed registrations remain in the SDK
 registry for the process lifetime. Avoid repeatedly applying settings in a loop.

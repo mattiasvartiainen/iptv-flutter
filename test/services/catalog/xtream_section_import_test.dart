@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iptv_flutter/services/catalog/catalog_hash.dart';
 import 'package:iptv_flutter/services/catalog/catalog_import_coordinator.dart';
@@ -13,10 +14,19 @@ import 'package:iptv_flutter/services/catalog/catalog_search_indexer.dart';
 import 'package:iptv_flutter/services/catalog/catalog_sync_service.dart';
 import 'package:iptv_flutter/services/catalog/sqlite_catalog_query_service.dart';
 import 'package:iptv_flutter/services/catalog/xtream_episode_loader.dart';
+import 'package:iptv_flutter/services/logging/app_logger.dart';
+import 'package:iptv_flutter/services/settings/settings_repository.dart';
+import 'package:iptv_flutter/services/sources/source_contracts.dart';
+import 'package:iptv_flutter/services/sources/source_verification_record.dart';
 import 'package:iptv_flutter/services/storage/database_adapter.dart';
+import 'package:iptv_flutter/services/telemetry/app_telemetry.dart';
+import 'package:iptv_flutter/services/telemetry/otlp_app_telemetry.dart';
+import 'package:iptv_flutter/services/telemetry/telemetry_config.dart';
+import 'package:iptv_flutter/services/xtream/stored_xtream_credentials.dart';
 import 'package:iptv_flutter/services/xtream/xtream_api_client.dart';
 import 'package:iptv_flutter/services/xtream/xtream_authentication.dart';
 import 'package:iptv_flutter/services/xtream/xtream_catalog_source.dart';
+import 'package:sqflite_common/sqlite_api.dart' show DatabaseException;
 
 import '../../support/database_adapter.dart';
 
@@ -123,16 +133,62 @@ void main() {
     onProgress: onProgress,
   );
 
-  CatalogSyncService automaticSync() => CatalogSyncService(
+  CatalogSyncService automaticSync({
+    AppLogger logger = const DebugAppLogger(),
+    AppLogger? localSeriesCollisionLogger,
+  }) => CatalogSyncService(
     databaseAdapter: adapter,
-    importer: importer,
+    importer: localSeriesCollisionLogger == null
+        ? importer
+        : CatalogImporter(
+            databaseAdapter: adapter,
+            coordinator: coordinator,
+            localSeriesCollisionLogger: localSeriesCollisionLogger,
+          ),
     searchIndexer: indexer,
     xtreamClient: XtreamApiClient(
       resolveCredentials: resolve,
       createTransport: transport.create,
     ),
     resolveXtreamImportRevision: (_, _) async => 1,
+    logger: logger,
   );
+
+  Future<({CatalogSyncService sync, String url})> automaticUrlSync({
+    String extraQuery = '',
+  }) async {
+    final settings = SqliteSettingsRepository(databaseAdapter: adapter);
+    final url =
+        'http://127.0.0.1:${server.port}/get.php?username=user&password=pass&type=m3u_plus&output=ts$extraQuery';
+    await settings.upsertPlaylist(
+      PlaylistSourceConfig.url(
+        playlistId: _playlistId,
+        name: 'Test',
+        url: url,
+        verificationRecord: SourceVerificationRecord(
+          verification: SourceVerificationState.verified,
+          accountState: SourceAccountState.active,
+          checkedAt: DateTime.utc(2026),
+          connectionRevision: 2,
+          apiEnabled: true,
+        ),
+      ),
+    );
+    final credentials = StoredXtreamCredentials(settings);
+    return (
+      url: url,
+      sync: CatalogSyncService(
+        databaseAdapter: adapter,
+        importer: importer,
+        searchIndexer: indexer,
+        xtreamClient: XtreamApiClient(
+          resolveCredentials: credentials.resolve,
+          createTransport: transport.create,
+        ),
+        resolveXtreamImportRevision: credentials.importRevision,
+      ),
+    );
+  }
 
   Future<void> addSummary() async {
     final db = await adapter.database;
@@ -187,6 +243,81 @@ void main() {
     expect(await db.query('xtream_series_sources'), hasLength(2));
   });
 
+  test(
+    'verified standard Xtream URL imports sections with its live format',
+    () async {
+      final source = await automaticUrlSync();
+      playlistStatus = 503;
+      final events = <CatalogImportProgress>[];
+      final actions = <String>[];
+      transport.onRequest = (action) async => actions.add(action);
+      final result = await source.sync.load(
+        playlistId: _playlistId,
+        playlistUrl: source.url,
+        policy: CatalogLoadPolicy.networkOnly,
+        onProgress: events.add,
+      );
+      expect(result.warning, isNull);
+      expect(actions, [
+        'get_live_categories',
+        'get_live_streams',
+        'get_vod_categories',
+        'get_vod_streams',
+        'get_series_categories',
+        'get_series',
+      ]);
+      expect(
+        events
+            .where((event) => event.phase == CatalogImportPhase.importing)
+            .map((event) => event.section)
+            .toSet(),
+        containsAll([
+          CatalogImportSection.live,
+          CatalogImportSection.movies,
+          CatalogImportSection.series,
+        ]),
+      );
+      final db = await adapter.database;
+      expect(
+        (await db.query(
+          'items',
+          where: "title = 'New channel'",
+        )).single['stream_url'],
+        endsWith('/44.ts'),
+      );
+      expect(await db.query('xtream_series_sources'), hasLength(2));
+    },
+  );
+
+  test(
+    'verified Xtream URL with custom parameters retains M3U import',
+    () async {
+      final source = await automaticUrlSync(extraQuery: '&custom=filter');
+      final actions = <String>[];
+      transport.onRequest = (action) async => actions.add(action);
+      final events = <CatalogImportProgress>[];
+      await source.sync.load(
+        playlistId: _playlistId,
+        playlistUrl: source.url,
+        policy: CatalogLoadPolicy.networkOnly,
+        onProgress: events.add,
+      );
+      expect(actions, isEmpty);
+      expect(
+        events.any(
+          (event) =>
+              event.phase == CatalogImportPhase.parsing &&
+              event.section == null,
+        ),
+        isTrue,
+      );
+      expect(
+        await (await adapter.database).query('xtream_series_sources'),
+        isEmpty,
+      );
+    },
+  );
+
   test('movie fallback does not overwrite successful API sections', () async {
     transport.statuses['get_vod_streams'] = 503;
     final result = await automaticSync().load(
@@ -227,6 +358,308 @@ void main() {
       expect(await db.query('xtream_series_sources'), isEmpty);
     },
   );
+
+  test(
+    'replaces a contested M3U series with two stable Xtream entries',
+    () async {
+      final db = await adapter.database;
+      final original = (await db.query('series_v8')).single;
+      final episode = (await db.query('items', where: 'kind = 3')).single;
+      await db.insert('watch_history_v8', {
+        'profile_id': 'default',
+        'playlist_id': _playlistId,
+        'item_key': episode['item_key'],
+        'watched_at': 1,
+      });
+      final history = await db.query('watch_history_v8');
+      await indexer.processQueue(playlistId: _playlistId);
+      var m3uRequests = 0;
+      onPlaylistRequest = () async => m3uRequests++;
+      final apiActions = <String>[];
+      transport.onRequest = (action) async => apiActions.add(action);
+      final entries = [
+        {'series_id': 101, 'name': 'Example', 'category_id': '3'},
+        {'series_id': 102, 'name': 'Example', 'category_id': '3'},
+      ];
+      transport.responses['get_series'] = entries;
+      final localLogs = <String>[];
+      final originalDebugPrint = debugPrint;
+      debugPrint = (message, {wrapWidth}) {
+        if (message != null) localLogs.add(message);
+      };
+      addTearDown(() => debugPrint = originalDebugPrint);
+
+      final service = automaticSync();
+      final result = await service.load(
+        playlistId: _playlistId,
+        playlistUrl: playlistUrl,
+        policy: CatalogLoadPolicy.networkOnly,
+      );
+      expect(result.warning, isNull);
+      expect(m3uRequests, 0);
+      final collision = localLogs.singleWhere(
+        (message) => message.startsWith('[WARN] xtream_series_key_collision '),
+      );
+      expect(collision, contains('firstSeriesId=101'));
+      expect(collision, contains('secondSeriesId=102'));
+      final summaries = await db.query('series_v8');
+      expect(summaries.map((row) => row['title']), ['Example', 'Example']);
+      expect(
+        summaries.map((row) => row['series_key']),
+        isNot(contains(original['series_key'])),
+      );
+      expect(await db.query('items', where: 'kind = 3'), isEmpty);
+      expect(await db.query('watch_history_v8'), history);
+      await indexer.processQueue(playlistId: _playlistId);
+      expect(
+        await db.rawQuery(
+          "SELECT rowid FROM items_fts WHERE items_fts MATCH 'Example'",
+        ),
+        isEmpty,
+      );
+
+      Future<Map<Object?, Object?>> keysByProvider() async => {
+        for (final row in await db.query('xtream_series_sources'))
+          row['provider_series_id']: row['series_key'],
+      };
+      final keys = await keysByProvider();
+      expect(keys.keys, unorderedEquals(['101', '102']));
+      expect(keys.values.toSet(), hasLength(2));
+      transport.responses['get_series'] = entries.reversed.toList();
+      await importSection(XtreamCatalogSection.series);
+      expect(await keysByProvider(), keys);
+      expect(apiActions, isNot(contains('get_series_info')));
+
+      final loader = XtreamEpisodeLoader(
+        databaseAdapter: adapter,
+        coordinator: coordinator,
+        searchIndexer: indexer,
+        client: XtreamApiClient(
+          resolveCredentials: resolve,
+          createTransport: transport.create,
+        ),
+      );
+      final queries = SqliteCatalogQueryService(
+        databaseAdapter: adapter,
+        searchIndexer: indexer,
+        ensureSeriesEpisodes: loader.ensureEpisodes,
+      );
+      final firstKey = keys['101'];
+      final seasons = await queries.seasons('$firstKey');
+      expect(seasons.single.episodeCount, 2);
+      final loaded = await db.query('items', where: 'kind = 3');
+      expect(loaded.map((row) => row['series_key']).toSet(), {firstKey});
+      expect(
+        loaded.map((row) => row['item_key']),
+        contains(episode['item_key']),
+      );
+      expect(await db.query('watch_history_v8'), history);
+    },
+  );
+
+  test(
+    'rolls back both replacements if retiring the M3U series fails',
+    () async {
+      final db = await adapter.database;
+      final summaries = await db.query('series_v8');
+      final episodes = await db.query('items', where: 'kind = 3');
+      final queue = await db.query('items_fts_queue');
+      transport.responses['get_series'] = [
+        {'series_id': 101, 'name': 'Example', 'category_id': '3'},
+        {'series_id': 102, 'name': 'Example', 'category_id': '3'},
+      ];
+      await db.execute('''
+CREATE TRIGGER reject_contested_series_delete BEFORE DELETE ON series_v8
+BEGIN SELECT RAISE(ABORT, 'test retirement failure'); END
+''');
+      await expectLater(
+        importSection(XtreamCatalogSection.series),
+        throwsA(isA<DatabaseException>()),
+      );
+      expect(await db.query('series_v8'), summaries);
+      expect(await db.query('items', where: 'kind = 3'), episodes);
+      expect(await db.query('items_fts_queue'), queue);
+      expect(await db.query('xtream_series_sources'), isEmpty);
+    },
+  );
+
+  for (final (owner, expectedReason) in [
+    (
+      _playlistId,
+      'A generated Xtream series key is already used by this playlist.',
+    ),
+    (
+      'other-playlist',
+      'An Xtream series key is already used by another playlist.',
+    ),
+  ]) {
+    test(
+      'Series fallback logs the specific conflict: $expectedReason',
+      () async {
+        final db = await adapter.database;
+        final groupId = await db.insert('groups', {
+          'playlist_id': owner,
+          'kind': 3,
+          'title': 'Other group',
+          'sort_title': 'other group',
+          'ord': 0,
+        });
+        const revision = 1;
+        const providerId = 102;
+        await db.insert('series_v8', {
+          'series_key': hash64(
+            '$_playlistId\u0000xtream-series\u0000$revision\u0000$providerId',
+          ),
+          'playlist_id': owner,
+          'group_id': groupId,
+          'title': 'Unrelated series',
+          'sort_title': 'unrelated series',
+          'ord': 0,
+        });
+        final telemetry = _SectionWarningTelemetry();
+        final result =
+            await automaticSync(
+              logger: TelemetryAppLogger(const DebugAppLogger(), telemetry),
+            ).load(
+              playlistId: _playlistId,
+              playlistUrl: playlistUrl,
+              policy: CatalogLoadPolicy.networkOnly,
+            );
+        expect(result.warning?.title, 'Compatibility import used');
+        expect(
+          telemetry.warnings.single,
+          containsPair('import.section', 'series'),
+        );
+        expect(
+          telemetry.warnings.single,
+          containsPair('import.failure_reason', expectedReason),
+        );
+        expect(await db.query('xtream_series_sources'), isEmpty);
+      },
+    );
+  }
+
+  test('logs both colliding series locally with credentials removed', () async {
+    const suffix = ' pass https://private.test/show';
+    final db = await adapter.database;
+    await db.update('series_v8', {'title': 'Example$suffix'});
+    transport.responses['get_series'] = [
+      {'series_id': 101, 'name': 'Example$suffix', 'category_id': '3'},
+      {'series_id': 102, 'name': 'EXAMPLE$suffix', 'category_id': '3'},
+    ];
+    final telemetry = _SectionWarningTelemetry();
+    final local = _SeriesCollisionLogger();
+    final result =
+        await automaticSync(
+          logger: TelemetryAppLogger(const DebugAppLogger(), telemetry),
+          localSeriesCollisionLogger: local,
+        ).load(
+          playlistId: _playlistId,
+          playlistUrl: playlistUrl,
+          policy: CatalogLoadPolicy.networkOnly,
+        );
+    expect(result.warning, isNull);
+    expect(local.collisions.single, {
+      'firstSeriesId': '101',
+      'firstTitle': 'Example [redacted] [redacted]',
+      'secondSeriesId': '102',
+      'secondTitle': 'EXAMPLE [redacted] [redacted]',
+    });
+    expect(telemetry.warningNames, isEmpty);
+  });
+
+  test('exports safe reasons for failed Series API and M3U fallback', () async {
+    final collector = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final telemetry = OtlpAppTelemetry();
+    final logs = <String>[];
+    collector.listen((request) async {
+      final body = await utf8.decoder.bind(request).join();
+      if (request.uri.path == '/v1/logs') logs.add(body);
+      request.response.headers.contentType = ContentType.json;
+      request.response.write('{}');
+      await request.response.close();
+    });
+    addTearDown(() async {
+      await telemetry.close();
+      await collector.close(force: true);
+    });
+    await telemetry.configure(
+      TelemetryConfig(
+        enabled: true,
+        endpoint: 'http://127.0.0.1:${collector.port}',
+        protocol: 'http/json',
+      ),
+    );
+    transport.statuses['get_series'] = 429;
+    playlistStatus = 503;
+    await automaticSync(
+      logger: TelemetryAppLogger(const DebugAppLogger(), telemetry),
+    ).load(
+      playlistId: _playlistId,
+      playlistUrl: '$playlistUrl?password=fixture-secret',
+      policy: CatalogLoadPolicy.networkOnly,
+    );
+    expect(await telemetry.flush(), isTrue);
+    final payload = logs.join();
+    expect(payload, isNot(contains('fixture-secret')));
+    expect(payload, isNot(contains(playlistUrl)));
+    final records = logs
+        .expand(
+          (body) =>
+              (jsonDecode(body) as Map<String, dynamic>)['resourceLogs']
+                  as List,
+        )
+        .cast<Map<String, dynamic>>()
+        .expand(
+          (resource) =>
+              (resource['scopeLogs'] as List).cast<Map<String, dynamic>>(),
+        )
+        .expand(
+          (scope) => (scope['logRecords'] as List).cast<Map<String, dynamic>>(),
+        );
+    Map<String, Object?> attributesFor(String event) {
+      final record = records.singleWhere(
+        (record) => (record['body'] as Map)['stringValue'] == event,
+      );
+      return {
+        for (final attr
+            in (record['attributes'] as List).cast<Map<String, dynamic>>())
+          attr['key'] as String: (attr['value'] as Map).values.single,
+      };
+    }
+
+    expect(
+      attributesFor('xtream_section_import_failed'),
+      containsPair('import.section', 'series'),
+    );
+    expect(
+      attributesFor('xtream_section_import_failed'),
+      containsPair('import.failure_reason', 'rateLimited'),
+    );
+    expect(
+      attributesFor('xtream_section_import_failed'),
+      containsPair('import.api_action', 'get_series'),
+    );
+    expect(
+      attributesFor('xtream_section_import_failed')['statusCode'].toString(),
+      '429',
+    );
+    expect(
+      attributesFor('xtream_section_fallback_failed'),
+      containsPair('import.section', 'series'),
+    );
+    expect(
+      attributesFor('xtream_section_fallback_failed'),
+      containsPair(
+        'import.failure_reason',
+        'The playlist HTTP request failed.',
+      ),
+    );
+    expect(
+      attributesFor('xtream_section_fallback_failed')['statusCode'].toString(),
+      '503',
+    );
+  });
 
   test(
     'failed fallback retains old section and reports partial refresh',
@@ -1247,6 +1680,26 @@ END
       0,
     );
   });
+}
+
+class _SectionWarningTelemetry extends NoopAppTelemetry {
+  final warnings = <Map<String, Object?>>[];
+  final warningNames = <String>[];
+
+  @override
+  void event(String name, {Map<String, Object?> attributes = const {}}) {
+    if (attributes['severity'] == 'warning') warningNames.add(name);
+    if (name == 'xtream_section_import_failed') warnings.add(attributes);
+  }
+}
+
+class _SeriesCollisionLogger extends DebugAppLogger {
+  final collisions = <Map<String, Object?>>[];
+
+  @override
+  void warning(String message, {Map<String, Object?> context = const {}}) {
+    if (message == 'xtream_series_key_collision') collisions.add(context);
+  }
 }
 
 class _TransportFactory {

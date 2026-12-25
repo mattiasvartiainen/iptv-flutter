@@ -1,6 +1,65 @@
 part of 'catalog_importer.dart';
 
+final class XtreamSeriesIdentityException extends FormatException {
+  const XtreamSeriesIdentityException.ambiguousMatch()
+    : super(
+        'Multiple cached series match one Xtream series by title and group.',
+      );
+
+  const XtreamSeriesIdentityException.sharedKey()
+    : super('Multiple Xtream series resolve to the same local series key.');
+
+  const XtreamSeriesIdentityException.existingKey()
+    : super('A generated Xtream series key is already used by this playlist.');
+
+  const XtreamSeriesIdentityException.otherPlaylistKey()
+    : super('An Xtream series key is already used by another playlist.');
+}
+
+String _safeCollisionId(String id, XtreamCredentials credentials) =>
+    id == credentials.username || id == credentials.password
+    ? '[redacted]'
+    : id;
+
+String _safeCollisionTitle(String title, XtreamCredentials credentials) {
+  final secrets = {
+    credentials.username,
+    credentials.password,
+    Uri.encodeComponent(credentials.username),
+    Uri.encodeComponent(credentials.password),
+    Uri.encodeQueryComponent(credentials.username),
+    Uri.encodeQueryComponent(credentials.password),
+  }..remove('');
+  final redactions = RegExp(
+    [
+      r'(?:(?:https?|rtsp|rtmp)://|//)\S+',
+      ...secrets.map(RegExp.escape),
+    ].join('|'),
+    caseSensitive: false,
+  );
+  final safe = title
+      .replaceAll(redactions, '[redacted]')
+      .replaceAll(RegExp(r'[\x00-\x1f\x7f-\x9f\u2028\u2029]'), ' ');
+  return String.fromCharCodes(safe.runes.take(200));
+}
+
 extension _CatalogImporterXtreamSeries on CatalogImporter {
+  void _logSeriesKeyCollision(
+    (String, String) first,
+    (String, String) second,
+    XtreamCredentials credentials,
+  ) {
+    _localSeriesCollisionLogger.warning(
+      'xtream_series_key_collision',
+      context: {
+        'firstSeriesId': _safeCollisionId(first.$1, credentials),
+        'firstTitle': _safeCollisionTitle(first.$2, credentials),
+        'secondSeriesId': _safeCollisionId(second.$1, credentials),
+        'secondTitle': _safeCollisionTitle(second.$2, credentials),
+      },
+    );
+  }
+
   Future<XtreamSectionImportResult> _importXtreamSeries({
     required String playlistId,
     required int connectionRevision,
@@ -51,7 +110,11 @@ extension _CatalogImporterXtreamSeries on CatalogImporter {
         throw const CatalogImportCancelledException();
       }
       if (response.failure != null) {
-        throw XtreamCatalogImportException(response.failure!);
+        throw XtreamCatalogImportException(
+          response.failure!,
+          failedAction: response.failedAction,
+          statusCode: response.statusCode,
+        );
       }
       final current = await Future.any<XtreamCredentials?>([
         client.resolveCredentials(playlistId, connectionRevision),
@@ -140,6 +203,38 @@ WHERE s.playlist_id = ?
             candidates.putIfAbsent(identity, () => []).add(key);
           }
         }
+        final legacyMatches = <String, int>{};
+        final firstClaim = <int, (String, String)>{};
+        final contested = <int>{};
+        if (candidates.isNotEmpty) {
+          for (final entry in entries) {
+            if (reporter.isCancelled) {
+              throw const CatalogImportCancelledException();
+            }
+            if (byId.containsKey(entry.id)) continue;
+            final matches =
+                candidates[(
+                  CatalogNormalizer.normalizeText(entry.group),
+                  CatalogNormalizer.normalizeText(entry.title),
+                )];
+            if (matches == null) continue;
+            if (matches.length > 1) {
+              throw const XtreamSeriesIdentityException.ambiguousMatch();
+            }
+            final key = matches.single;
+            legacyMatches[entry.id] = key;
+            final first = firstClaim[key];
+            if (first == null) {
+              firstClaim[key] = (entry.id, entry.title);
+            } else {
+              contested.add(key);
+              _logSeriesKeyCollision(first, (
+                entry.id,
+                entry.title,
+              ), credentials);
+            }
+          }
+        }
         final rows =
             <
               ({
@@ -159,28 +254,29 @@ WHERE s.playlist_id = ?
         for (var index = 0; index < entries.length; index++) {
           final entry = entries[index];
           final previous = byId[entry.id];
-          final matches =
-              candidates[(
-                CatalogNormalizer.normalizeText(entry.group),
-                CatalogNormalizer.normalizeText(entry.title),
-              )] ??
-              const <int>[];
-          if (previous == null && matches.length > 1) {
-            throw const FormatException('Ambiguous existing series identity.');
-          }
+          final candidate = legacyMatches[entry.id];
+          final legacyKey = contested.contains(candidate) ? null : candidate;
           final key =
               previous?['series_key'] as int? ??
-              (matches.isNotEmpty
-                  ? matches.single
-                  : hash64(
-                      '$playlistId\u0000xtream-series\u0000$connectionRevision\u0000${entry.id}',
-                    ));
-          if (!seen.add(key) ||
-              (previous == null && matches.isEmpty && allKeys.contains(key))) {
-            throw const FormatException('Conflicting Xtream series identity.');
+              legacyKey ??
+              hash64(
+                '$playlistId\u0000xtream-series\u0000$connectionRevision\u0000${entry.id}',
+              );
+          if (!seen.add(key)) {
+            final first = rows.firstWhere((row) => row.key == key);
+            _logSeriesKeyCollision(
+              (first.id, first.title),
+              (entry.id, entry.title),
+              credentials,
+            );
+            throw const XtreamSeriesIdentityException.sharedKey();
+          }
+
+          if (previous == null && legacyKey == null && allKeys.contains(key)) {
+            throw const XtreamSeriesIdentityException.existingKey();
           }
           final verified = previous == null
-              ? matches.isEmpty
+              ? legacyKey == null
               : previous['membership_verified'] == 1;
           if (!allKeys.contains(key)) {
             newCount++;
@@ -209,7 +305,7 @@ WHERE s.playlist_id = ?
             [playlistId, ...chunk],
           );
           if (conflicts.isNotEmpty) {
-            throw const FormatException('Conflicting Xtream series identity.');
+            throw const XtreamSeriesIdentityException.otherPlaylistKey();
           }
         }
         final groupNames = rows
@@ -294,6 +390,34 @@ WHERE s.playlist_id = ?
           );
         }
         if (reporter.isCancelled) throw const CatalogImportCancelledException();
+        // Retire only the contested cache rows, not user data keyed by episode.
+        for (final chunk in _warmChunks(contested.toList(), 300)) {
+          if (reporter.isCancelled) {
+            throw const CatalogImportCancelledException();
+          }
+          final keys = List.filled(chunk.length, '?').join(', ');
+          final args = [playlistId, ...chunk];
+          await txn.rawInsert(
+            '''
+INSERT INTO items_fts_queue(item_id, playlist_id, operation, old_title, priority, queued_at)
+SELECT id, playlist_id, 'delete', title, kind, ?
+FROM items WHERE playlist_id = ? AND kind = 3 AND series_key IN ($keys)
+ON CONFLICT(item_id) DO UPDATE SET operation = 'delete',
+  old_title = CASE WHEN items_fts_queue.operation = 'upsert' AND items_fts_queue.old_title IS NULL
+    THEN NULL ELSE COALESCE(items_fts_queue.old_title, excluded.old_title) END,
+  priority = excluded.priority, queued_at = excluded.queued_at
+''',
+            [DateTime.now().millisecondsSinceEpoch, ...args],
+          );
+          await txn.rawDelete(
+            'DELETE FROM items WHERE playlist_id = ? AND kind = 3 AND series_key IN ($keys)',
+            args,
+          );
+          await txn.rawDelete(
+            'DELETE FROM series_v8 WHERE playlist_id = ? AND series_key IN ($keys)',
+            args,
+          );
+        }
         final removedRows = await txn.rawQuery(
           '''
 SELECT COUNT(*) AS n FROM xtream_series_sources x
@@ -302,7 +426,8 @@ WHERE x.playlist_id = ? AND NOT EXISTS
 ''',
           [playlistId, sessionId],
         );
-        final removedCount = (removedRows.single['n']! as num).toInt();
+        final removedCount =
+            (removedRows.single['n']! as num).toInt() + contested.length;
         await txn.rawInsert(
           '''
 INSERT INTO items_fts_queue(item_id, playlist_id, operation, old_title, priority, queued_at)

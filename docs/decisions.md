@@ -96,6 +96,10 @@ lazy episode loading before revisiting bounded-memory optimization. Discard the
 unfinished staging prototype; its Windows synthetic timing and memory results
 do not establish LG behavior.
 
+Xtream URL follow-up (2026-12-23): Use section imports for verified standard
+Xtream playlist URLs; keep customized URLs on M3U so provider-specific options
+are not silently ignored.
+
 ### D5 — Off-main-thread parsing (historical proposal; implemented)
 Historical initial-MVP proposal, implemented as worker download/incremental
 parsing with bounded backpressure and application-owned staging/reconciliation.

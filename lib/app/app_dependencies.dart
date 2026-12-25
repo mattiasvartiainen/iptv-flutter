@@ -102,6 +102,7 @@ class AppDependencies {
       resolveXtreamImportRevision: credentials.importRevision,
       logger: logger,
       telemetry: telemetry,
+      localSeriesCollisionLogger: localLogger,
     );
     final movieMetadata = SqliteMovieMetadataRepository(
       database: databaseAdapter,

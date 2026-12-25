@@ -52,6 +52,7 @@ class XtreamCatalogSectionResult {
     this.categories = const [],
     this.entries = const [],
     this.failure,
+    this.failedAction,
     this.statusCode,
     this.retryAfter,
     this.bytesReceived = 0,
@@ -60,6 +61,7 @@ class XtreamCatalogSectionResult {
   final List<XtreamCatalogCategory> categories;
   final List<XtreamCatalogEntry> entries;
   final XtreamAuthFailure? failure;
+  final String? failedAction;
   final int? statusCode;
   final Duration? retryAfter;
   final int bytesReceived;

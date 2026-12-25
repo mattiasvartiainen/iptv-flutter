@@ -355,8 +355,12 @@ Database configuration:
 ## 7. Xtream behavior
 
 Normal loads select the separate API path for verified, enabled Xtream Codes
-sources. Unverified Xtream sources and other playlist types use the existing
-M3U path. The source revision and resolved URL are checked before selection.
+sources and standard Xtream playlist URLs. Standard URLs use `get.php` with
+only username, password, optional `type=m3u` or `m3u_plus`, and an explicit
+`output=ts` or `output=m3u8`. The chosen Live output is preserved. Custom
+parameters, other endpoints, missing or unsupported output, unverified sources
+and other playlist types use the existing M3U path. The source revision and
+resolved URL are checked before selection.
 
 Implemented Xtream behavior:
 
@@ -377,6 +381,11 @@ Implemented Xtream behavior:
   and cached for offline use. Matching existing series by title and group alone
   remains provisional until membership is verified. Episode-level search cannot
   include episodes that have not yet been loaded.
+  If multiple Xtream IDs match the same unbound M3U series, the Series
+  transaction publishes separate provider-keyed summaries and retires only
+  that M3U summary and its cached episodes. Watch history, favorites and resume
+  records are not deleted or reassigned. Episodes for the replacements load on
+  demand, and this collision does not require a combined M3U download.
 
 Sections run under one coordinated, cancellable operation, with progress for
 each section. If a section fails, the combined M3U is downloaded and validated,
@@ -384,8 +393,8 @@ but only that section is reconciled. A failed fallback leaves that section's
 last-good content intact and returns a warning; other sections can still
 complete. An entirely failed first import reports an error. If several sections
 need fallback, the combined playlist is currently downloaded once per section.
-After a successful catalog import, verified Xtream sources separately update
-their XMLTV guide in the background. Settings also offers a per-playlist
+After a successful catalog import, verified Xtream Codes sources separately
+update their XMLTV guide in the background. Settings also offers a per-playlist
 **Update TV guide** action; the desktop Live guide shows non-blocking status.
 XMLTV is streamed and staged in batches with a 256 MiB decoded-input and two
 million programme limit. Publication replaces the previous guide in a

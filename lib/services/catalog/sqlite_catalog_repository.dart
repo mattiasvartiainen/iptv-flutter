@@ -36,6 +36,7 @@ class SqliteCatalogRepository
     resolveXtreamImportRevision,
     AppLogger logger = const DebugAppLogger(),
     AppTelemetry telemetry = const NoopAppTelemetry(),
+    AppLogger localSeriesCollisionLogger = const DebugAppLogger(),
   }) {
     final coordinator =
         importCoordinator ?? CatalogImportCoordinator(telemetry: telemetry);
@@ -61,6 +62,7 @@ class SqliteCatalogRepository
           databaseAdapter: databaseAdapter,
           coordinator: coordinator,
           telemetry: telemetry,
+          localSeriesCollisionLogger: localSeriesCollisionLogger,
         ),
         searchIndexer: searchIndexer,
         xtreamClient: xtreamClient,

@@ -69,6 +69,24 @@ XtreamSourceCandidate? detectXtreamSourceUrl(String input) {
   }
 }
 
+String? standardXtreamPlaylistOutput(String input) {
+  if (detectXtreamSourceUrl(input) == null) return null;
+  final uri = Uri.parse(input.trim());
+  if (uri.pathSegments.last != 'get.php') return null;
+  final parameters = uri.queryParametersAll;
+  if (parameters.keys.any(
+        (key) =>
+            !const {'username', 'password', 'type', 'output'}.contains(key),
+      ) ||
+      parameters.values.any((values) => values.length != 1)) {
+    return null;
+  }
+  final type = parameters['type']?.single;
+  if (type != null && type != 'm3u' && type != 'm3u_plus') return null;
+  final output = parameters['output']?.single;
+  return output == 'ts' || output == 'm3u8' ? output : null;
+}
+
 Uri? _httpUri(String value) {
   try {
     if (value.contains(RegExp(r'\s'))) return null;

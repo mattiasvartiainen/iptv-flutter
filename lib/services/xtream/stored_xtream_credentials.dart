@@ -1,6 +1,7 @@
 import '../settings/settings_repository.dart';
 import '../sources/source_contracts.dart';
 import '../sources/source_verification_candidate.dart';
+import '../sources/xtream_source_detection.dart';
 import 'xtream_authentication.dart';
 
 class StoredXtreamCredentials {
@@ -15,7 +16,9 @@ class StoredXtreamCredentials {
       throw const FormatException('Playlist source changed during import.');
     }
     if (playlist == null ||
-        config?.kind != PlaylistSourceKind.xtream ||
+        config == null ||
+        (config.kind == PlaylistSourceKind.url &&
+            standardXtreamPlaylistOutput(playlistUrl) == null) ||
         !playlist.enabled ||
         record == null ||
         record.connectionRevision != playlist.connectionRevision ||

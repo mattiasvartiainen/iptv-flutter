@@ -23,9 +23,15 @@ class XtreamSectionImportResult {
 }
 
 class XtreamCatalogImportException implements Exception {
-  const XtreamCatalogImportException(this.failure);
+  const XtreamCatalogImportException(
+    this.failure, {
+    this.failedAction,
+    this.statusCode,
+  });
 
   final XtreamAuthFailure failure;
+  final String? failedAction;
+  final int? statusCode;
 
   @override
   String toString() => 'Xtream section import failed: ${failure.name}.';
@@ -91,7 +97,11 @@ extension _CatalogImporterXtream on CatalogImporter {
         throw const CatalogImportCancelledException();
       }
       if (response.failure != null) {
-        throw XtreamCatalogImportException(response.failure!);
+        throw XtreamCatalogImportException(
+          response.failure!,
+          failedAction: response.failedAction,
+          statusCode: response.statusCode,
+        );
       }
       final currentCredentials = await Future.any<XtreamCredentials?>([
         client.resolveCredentials(playlistId, connectionRevision),

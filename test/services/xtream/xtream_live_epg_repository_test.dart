@@ -108,6 +108,109 @@ void main() {
     expect(await credentials.importRevision(playlistId, url), isNull);
   });
 
+  test('URL imports require verified standard Xtream playlist options', () async {
+    final credentials = StoredXtreamCredentials(settings);
+    final cases = [
+      (
+        query: 'type=m3u_plus&output=ts',
+        enabled: true,
+        verified: true,
+        api: true,
+        selected: true,
+      ),
+      (
+        query: 'type=m3u&output=m3u8',
+        enabled: true,
+        verified: true,
+        api: true,
+        selected: true,
+      ),
+      (
+        query: 'type=m3u_plus&output=ts&category=1',
+        enabled: true,
+        verified: true,
+        api: true,
+        selected: false,
+      ),
+      (
+        query: 'type=m3u_plus&output=ts&output=m3u8',
+        enabled: true,
+        verified: true,
+        api: true,
+        selected: false,
+      ),
+      (
+        query: 'type=m3u_plus&output=hls',
+        enabled: true,
+        verified: true,
+        api: true,
+        selected: false,
+      ),
+      (
+        query: 'type=custom&output=ts',
+        enabled: true,
+        verified: true,
+        api: true,
+        selected: false,
+      ),
+      (
+        query: 'type=m3u_plus',
+        enabled: true,
+        verified: true,
+        api: true,
+        selected: false,
+      ),
+      (
+        query: 'type=m3u_plus&output=ts',
+        enabled: false,
+        verified: true,
+        api: true,
+        selected: false,
+      ),
+      (
+        query: 'type=m3u_plus&output=ts',
+        enabled: true,
+        verified: false,
+        api: true,
+        selected: false,
+      ),
+      (
+        query: 'type=m3u_plus&output=ts',
+        enabled: true,
+        verified: true,
+        api: false,
+        selected: false,
+      ),
+    ];
+    for (var index = 0; index < cases.length; index++) {
+      final item = cases[index];
+      final id = 'url-$index';
+      final url =
+          'https://provider.test/get.php?username=user&password=pass&${item.query}';
+      final saved = await settings.upsertPlaylist(
+        PlaylistSourceConfig.url(
+          playlistId: id,
+          name: 'URL playlist',
+          url: url,
+          enabled: item.enabled,
+          verificationRecord: SourceVerificationRecord(
+            verification: item.verified
+                ? SourceVerificationState.verified
+                : SourceVerificationState.unchecked,
+            accountState: SourceAccountState.active,
+            checkedAt: DateTime.utc(2026),
+            apiEnabled: item.api,
+          ),
+        ),
+      );
+      expect(
+        await credentials.importRevision(id, url),
+        item.selected ? saved.connectionRevision : null,
+        reason: 'URL case $index',
+      );
+    }
+  });
+
   test(
     'loads now/next by verified live stream id and caches the result',
     () async {
