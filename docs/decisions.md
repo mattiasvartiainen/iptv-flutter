@@ -186,6 +186,13 @@ metadata used for data paths, Linux GTK application ID and storage locations
 unchanged. Android APK/AAB and webOS IPK filenames retain platform conventions;
 this is not an application-ID or Dart-package rename.
 
+Pre-release branding follow-up (2026-12-25): use Smulsoft in Windows
+executable and installer metadata, and `com.smulsoft.buboiptv` for Linux GTK.
+No migration is needed for unpublished test builds. Windows credentials and
+telemetry settings under the old publisher are not migrated; the installer
+AppId and installed SQLite path are unchanged. Bubo's own code uses MIT;
+bundled third-party components retain their respective terms.
+
 Windows icon follow-up (2026-12-18): the user approved using the supplied
 Bubo owl for the Windows executable icon. Replace the existing ICO resource
 with multiple resolutions derived from `images/bubo-owl.png`; the native

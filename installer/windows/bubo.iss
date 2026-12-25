@@ -23,6 +23,8 @@ AppId={#AppIdValue}
 AppName={#AppName}
 AppVersion={#AppVersion}
 VersionInfoVersion={#AppVersion}
+VersionInfoCompany={#AppPublisher}
+VersionInfoCopyright=Copyright (C) 2026 {#AppPublisher}
 AppPublisher={#AppPublisher}
 DefaultDirName={localappdata}\Programs\{#AppName}
 DefaultGroupName={#AppName}
@@ -36,6 +38,7 @@ ArchitecturesInstallIn64BitMode={#SetupArchitecture}
 UninstallDisplayIcon={app}\{#AppExeName}
 
 [Files]
+Source: "..\..\LICENSE"; DestDir: "{app}"; DestName: "Bubo-LICENSE.txt"; Flags: ignoreversion
 Source: "{#ReleaseDir}\{#AppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ReleaseDir}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ReleaseDir}\native_assets.json"; DestDir: "{app}"; Flags: ignoreversion skipifsourcedoesntexist

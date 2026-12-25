@@ -5,6 +5,12 @@ Linux desktop is a development/testing target. See the
 [documentation index](docs/README.md) for current architecture, work packages
 and historical reference documents.
 
+Bubo's own code is licensed under the [MIT License](LICENSE). Bundled
+third-party components retain their own licenses. In particular, check the
+[mpv licensing terms](https://github.com/mpv-player/mpv/blob/master/Copyright)
+and the exact binaries' build configuration and dependency licenses before
+redistributing the Windows bundles.
+
 Choose **Settings > Appearance** for Midnight (navy/cyan, default), Twilight
 (plum/violet), or Graphite (charcoal/teal). The selected theme is saved
 automatically. Desktop navigation is centered beside the supplied owl brand
@@ -27,10 +33,13 @@ Home Movies and Series previews follow their last selected catalog groups,
 including Favourites and other built-in collections.
 
 The display name is Bubo IPTV Player. Native executables are named
-`bubo_iptv.exe` on Windows and `bubo_iptv` on Linux and webOS. Internal package
-IDs and storage locations on Windows, Linux and webOS remain unchanged so
-existing playlists and settings survive. Android retains Flutter's standard
-APK/AAB filenames; webOS retains its app-ID-based IPK filename.
+`bubo_iptv.exe` on Windows and `bubo_iptv` on Linux and webOS. Windows uses
+Smulsoft as the publisher, and the Linux GTK application ID is
+`com.smulsoft.buboiptv`. Windows test builds with the old publisher metadata
+stored playlist credentials and telemetry settings under a different publisher
+directory; those aren't migrated. The installed database path and installer
+AppId are unchanged. Android retains Flutter's standard APK/AAB filenames;
+webOS retains its app-ID-based IPK filename.
 
 Android application ID and namespace are `com.smulsoft.buboiptv`, with version
 `1.0.0+1`. This replaces the development ID `com.example.iptv_flutter` and

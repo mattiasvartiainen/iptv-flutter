@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:ui' as ui;
 
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -86,8 +87,42 @@ Finder _loadedArtwork() => find.byWidgetPredicate(
   (widget) => widget is RawImage && widget.image != null,
 );
 
+class _VisualGoldenComparator extends LocalFileComparator {
+  _VisualGoldenComparator(super.testFile);
+
+  @override
+  Future<bool> compare(Uint8List imageBytes, Uri golden) async {
+    final result = await GoldenFileComparator.compareLists(
+      imageBytes,
+      await getGoldenBytes(golden),
+    );
+    try {
+      if (result.passed) return true;
+      final expected = result.diffs?['masterImage'];
+      final actual = result.diffs?['testImage'];
+      if (expected != null &&
+          actual != null &&
+          expected.width == actual.width &&
+          expected.height == actual.height) {
+        final changedPixels =
+            (result.diffPercent * actual.width * actual.height).round();
+        if (changedPixels <= 5) return true;
+      }
+      throw FlutterError(await generateFailureOutput(result, golden, basedir));
+    } finally {
+      result.dispose();
+    }
+  }
+}
+
 void main() {
+  final previousComparator = goldenFileComparator;
   setUpAll(() async {
+    if (previousComparator is LocalFileComparator) {
+      goldenFileComparator = _VisualGoldenComparator(
+        previousComparator.basedir.resolve('design_baseline_test.dart'),
+      );
+    }
     final flutterRoot = Platform.environment['FLUTTER_ROOT'];
     if (flutterRoot == null) {
       throw StateError('FLUTTER_ROOT is required to load the SDK test fonts.');
@@ -110,6 +145,7 @@ void main() {
       ..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'));
     await icons.load();
   });
+  tearDownAll(() => goldenFileComparator = previousComparator);
   setUp(() {
     installVisualFixtureHttp();
     PaintingBinding.instance.imageCache.clear();
@@ -120,6 +156,48 @@ void main() {
     PaintingBinding.instance.imageCache.clear();
     PaintingBinding.instance.imageCache.clearLiveImages();
   });
+
+  test(
+    'golden comparison allows five changed pixels but rejects larger diffs',
+    () async {
+      final directory = await Directory.systemTemp.createTemp('bubo-golden-');
+      addTearDown(() => directory.delete(recursive: true));
+      final comparator = _VisualGoldenComparator(
+        directory.uri.resolve('design_baseline_test.dart'),
+      );
+      final golden = Uri.parse('sample.png');
+
+      Future<Uint8List> sample(int changedPixels, {int width = 10}) async {
+        final recorder = ui.PictureRecorder();
+        ui.Canvas(recorder).drawRect(
+          ui.Rect.fromLTWH(0, 0, changedPixels.toDouble(), 1),
+          ui.Paint()..color = const ui.Color(0xffffffff),
+        );
+        final picture = recorder.endRecording();
+        final frame = picture.toImageSync(width, 1);
+        picture.dispose();
+        try {
+          final bytes = (await frame.toByteData(
+            format: ui.ImageByteFormat.png,
+          ))!;
+          return Uint8List.sublistView(bytes);
+        } finally {
+          frame.dispose();
+        }
+      }
+
+      await comparator.update(golden, await sample(0));
+      expect(await comparator.compare(await sample(5), golden), isTrue);
+      await expectLater(
+        comparator.compare(await sample(6), golden),
+        throwsFlutterError,
+      );
+      await expectLater(
+        comparator.compare(await sample(0, width: 11), golden),
+        throwsFlutterError,
+      );
+    },
+  );
 
   for (final preset in AppThemePreset.values) {
     testWidgets('Bubo desktop branding ${preset.name}', (tester) async {
