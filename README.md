@@ -331,18 +331,18 @@ If Bubo is already installed, rerun Setup and choose **Uninstall**. Setup
 asks for confirmation before removing the app and keeps saved app data.
 Silent installs still run without this prompt.
 
-To build both variants on GitHub, open **Actions > Build Windows installers >
-Run workflow** and enter the Windows version, such as `0.0.1`. Each architecture
-has its own downloadable installer and SHA-256 checksum in the run's
-**Artifacts**. The workflow does not create a GitHub Release or submit to WinGet.
+To release both variants on GitHub, open **Actions > Release Windows installers >
+Run workflow** and enter an unused Windows version, such as `0.0.1`. The
+workflow runs Flutter analysis and tests before building x64 and ARM64. If
+both builds pass, it verifies the checksums and publishes a GitHub Release
+tagged `v<version>` at the tested commit, with both installers and their SHA-256
+files. It does not replace a published release or move an existing tag.
 
-To publish to WinGet, attach the installer to a public, versioned GitHub
-Release and [submit a WinGet manifest](https://learn.microsoft.com/en-us/windows/package-manager/package/manifest)
+WinGet submission is separate. Once the release is publicly downloadable,
+[submit a WinGet manifest](https://learn.microsoft.com/en-us/windows/package-manager/package/manifest)
 with a separate asset URL and SHA-256 for each architecture (`x64` and `arm64`).
-The release assets alone do not make `winget install Smulsoft.BuboIPTVPlayer`
-available. Before publishing, test on a clean Windows machine without Visual
-Studio to confirm the required Microsoft Visual C++ runtime is present or
-installed as a prerequisite.
+Test on a clean Windows machine without Visual Studio to confirm the required
+Microsoft Visual C++ runtime is present or installed as a prerequisite.
 
 The local Windows media-libraries plugin keeps the upstream x64 binaries and
 uses pinned, SHA-256-verified ARM64 libmpv and ANGLE archives. Its ARM64 ANGLE

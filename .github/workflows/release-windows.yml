@@ -1,4 +1,4 @@
-name: Build Windows installers
+name: Release Windows installers
 
 on:
   workflow_dispatch:
@@ -12,27 +12,23 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: windows-release-${{ inputs.version }}
+  cancel-in-progress: false
+
+env:
+  RELEASE_VERSION: ${{ inputs.version }}
+  FLUTTER_REF: refs/tags/3.50.2
+  FLUTTER_REVISION: 7ba05ddf9b7af365a5d690bd7c42718d74a17a75
+
 jobs:
-  installer:
-    name: Windows ${{ matrix.architecture }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - architecture: x64
-            runner: windows-2025-vs2026
-          - architecture: arm64
-            runner: windows-11-arm
-    env:
-      RELEASE_VERSION: ${{ inputs.version }}
-      BUILD_ARCHITECTURE: ${{ matrix.architecture }}
-      INSTALLER_BASENAME: BuboIPTVPlayer-${{ inputs.version }}-${{ matrix.architecture }}.exe
+  validate:
+    name: Analyze and run tests
+    runs-on: windows-2025-vs2026
+    timeout-minutes: 30
     defaults:
       run:
         shell: powershell
-
     steps:
       - name: Validate version
         run: |
@@ -46,11 +42,60 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Check out Flutter 3.50.2
+      - name: Check out Flutter
         uses: actions/checkout@v6
         with:
           repository: flutter/flutter
-          ref: refs/tags/3.50.2
+          ref: ${{ env.FLUTTER_REF }}
+          path: .flutter-sdk
+          persist-credentials: false
+
+      - name: Analyze and test
+        run: |
+          $sdk = Join-Path $env:GITHUB_WORKSPACE '.flutter-sdk'
+          $revision = git -C $sdk rev-parse HEAD
+          if ($LASTEXITCODE -ne 0 -or $revision -ne $env:FLUTTER_REVISION) {
+            throw 'Unexpected Flutter SDK revision.'
+          }
+          .\tool\build-windows.test.ps1
+          $flutter = Join-Path $sdk 'bin\flutter.bat'
+          & $flutter pub get
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $flutter analyze --no-pub
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          & $flutter test --no-pub
+          exit $LASTEXITCODE
+
+  installer:
+    name: Windows ${{ matrix.architecture }}
+    needs: validate
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - architecture: x64
+            runner: windows-2025-vs2026
+          - architecture: arm64
+            runner: windows-11-arm
+    env:
+      BUILD_ARCHITECTURE: ${{ matrix.architecture }}
+      INSTALLER_BASENAME: BuboIPTVPlayer-${{ inputs.version }}-${{ matrix.architecture }}.exe
+    defaults:
+      run:
+        shell: powershell
+
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Check out Flutter
+        uses: actions/checkout@v6
+        with:
+          repository: flutter/flutter
+          ref: ${{ env.FLUTTER_REF }}
           path: .flutter-sdk
           persist-credentials: false
 
@@ -58,8 +103,8 @@ jobs:
         run: |
           $sdk = Join-Path $env:GITHUB_WORKSPACE '.flutter-sdk'
           $revision = git -C $sdk rev-parse HEAD
-          if ($LASTEXITCODE -ne 0 -or $revision -ne '7ba05ddf9b7af365a5d690bd7c42718d74a17a75') {
-            throw 'Unexpected Flutter 3.50.2 revision.'
+          if ($LASTEXITCODE -ne 0 -or $revision -ne $env:FLUTTER_REVISION) {
+            throw 'Unexpected Flutter SDK revision.'
           }
           .\tool\build-windows.ps1 -FlutterSdkPath $sdk -Architecture $env:BUILD_ARCHITECTURE `
             "--build-name=$env:RELEASE_VERSION" --dart-define=IPTV_WINDOWS_INSTALLER=true
@@ -88,3 +133,46 @@ jobs:
             artifacts/${{ env.INSTALLER_BASENAME }}
             artifacts/${{ env.INSTALLER_BASENAME }}.sha256
           if-no-files-found: error
+
+  publish:
+    name: Publish GitHub Release
+    needs: installer
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: BuboIPTVPlayer-${{ inputs.version }}-*
+          path: release
+          merge-multiple: true
+
+      - name: Verify and publish installers
+        shell: bash
+        working-directory: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets=()
+          for architecture in x64 arm64; do
+            installer="BuboIPTVPlayer-$RELEASE_VERSION-$architecture.exe"
+            test -f "$installer"
+            sha256sum --check --strict "$installer.sha256"
+            assets+=("$installer" "$installer.sha256")
+          done
+
+          tag="v$RELEASE_VERSION"
+          tag_ref="refs/tags/$tag"
+          tag_sha=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$tag" \
+            --jq ".[] | select(.ref == \"$tag_ref\") | .object.sha")
+          if [[ -z "$tag_sha" ]]; then
+            gh api --method POST "repos/$GITHUB_REPOSITORY/git/refs" \
+              -f "ref=$tag_ref" -f "sha=$GITHUB_SHA" >/dev/null
+          elif [[ "$tag_sha" != "$GITHUB_SHA" ]]; then
+            echo "::error::Tag $tag already exists and does not point directly to the tested commit."
+            exit 1
+          fi
+
+          gh release create "$tag" "${assets[@]}" --repo "$GITHUB_REPOSITORY" \
+            --verify-tag --title "Bubo IPTV Player $RELEASE_VERSION" --generate-notes
