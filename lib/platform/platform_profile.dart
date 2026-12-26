@@ -136,7 +136,8 @@ abstract base class _PlatformProfile implements PlatformProfile {
     PlaybackBackend.mediaKit => DesktopMediaKitPlaybackAdapter(
       disableVideoOutput: build_flags.disableDesktopVideoOutput,
       enableHardwareAcceleration:
-          !build_flags.disableDesktopHardwareAcceleration,
+          !(build_flags.disableDesktopHardwareAcceleration ??
+              (platform != AppPlatform.windows)),
       logger: logger,
     ),
     PlaybackBackend.fake => FakePlaybackAdapter(),

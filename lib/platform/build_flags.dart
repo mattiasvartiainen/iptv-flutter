@@ -13,10 +13,11 @@ const bool disableDesktopVideoOutput = bool.fromEnvironment(
   defaultValue: false,
 );
 
-const bool disableDesktopHardwareAcceleration = bool.fromEnvironment(
-  'IPTV_DISABLE_HW_ACCEL',
-  defaultValue: true,
-);
+const _disableHardwareAccelerationFlag = 'IPTV_DISABLE_HW_ACCEL';
+const bool? disableDesktopHardwareAcceleration =
+    bool.hasEnvironment(_disableHardwareAccelerationFlag)
+    ? bool.fromEnvironment(_disableHardwareAccelerationFlag)
+    : null;
 
 const bool autoRunPlaybackSpike = bool.fromEnvironment(
   'PLAYBACK_SPIKE_AUTORUN',

@@ -360,6 +360,12 @@ No ARM64 JDK is required: the JNI plugin is an Android path-provider dependency
 and is disabled for Windows ARM64. Native ARM64 playback still needs testing
 with representative streams.
 
+Windows playback tries GPU rendering first, with software rendering as a
+fallback if the native renderer cannot initialize GPU rendering. MediaKit
+selects video decoding automatically based on the stream and available
+hardware. For driver troubleshooting, build or run with
+`--dart-define=IPTV_DISABLE_HW_ACCEL=true` to use software rendering instead.
+
 For Windows desktop development with hot reload, run:
 
 ```powershell
